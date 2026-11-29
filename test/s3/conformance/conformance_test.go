@@ -122,6 +122,14 @@ func TestS3Conformance(t *testing.T) {
 		equal(t, "HEAD ETag", aws.ToString(head.ETag), wantETag)
 
 		total := len(first) + len(last)
+		full, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key})
+		must(t, "GET completed multipart object", err)
+		fullBody := readBody(t, full.Body)
+		if len(fullBody) != total || !bytes.Equal(fullBody[:len(first)], first) || !bytes.Equal(fullBody[len(first):], last) {
+			t.Fatalf("completed multipart object differs from the uploaded parts (got %d bytes, want %d)", len(fullBody), total)
+		}
+		equal(t, "full GET ETag", aws.ToString(full.ETag), wantETag)
+
 		start, end := len(first)-2, len(first)+2
 		got, err := client.GetObject(ctx, &s3.GetObjectInput{
 			Bucket: bucket, Key: key, Range: aws.String(fmt.Sprintf("bytes=%d-%d", start, end)),
@@ -136,11 +144,25 @@ func TestS3Conformance(t *testing.T) {
 		equal(t, "range GET ETag", aws.ToString(got.ETag), wantETag)
 		equal(t, "range bytes", string(body), "aafin")
 
+		suffix, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key, Range: aws.String("bytes=-4")})
+		must(t, "suffix range GET", err)
+		suffixBody := readBody(t, suffix.Body)
+		suffixResponse, ok := middleware.GetRawResponse(suffix.ResultMetadata).(*smithyhttp.Response)
+		if !ok || suffixResponse.StatusCode != http.StatusPartialContent {
+			t.Fatal("suffix range GET did not return HTTP 206")
+		}
+		equal(t, "suffix Content-Range", aws.ToString(suffix.ContentRange), fmt.Sprintf("bytes %d-%d/%d", total-4, total-1, total))
+		equal(t, "suffix bytes", string(suffixBody), "part")
+
 		invalid, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key, Range: aws.String(fmt.Sprintf("bytes=%d-", total))})
 		if invalid != nil {
 			invalid.Body.Close()
 		}
 		wantErrorCode(t, err, "InvalidRange")
+		var responseError *smithyhttp.ResponseError
+		if !errors.As(err, &responseError) || responseError.HTTPStatusCode() != http.StatusRequestedRangeNotSatisfiable {
+			t.Fatalf("out-of-bounds byte range should return HTTP 416, got %v", err)
+		}
 	})
 
 	t.Run("presigned_put_and_get", func(t *testing.T) {

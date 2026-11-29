@@ -43,7 +43,7 @@ s3 mini -dir=/data
 The same run in Docker:
 
 ```bash
-docker run -p 8333:8333 \
+docker run --tmpfs /tmp:rw,mode=1777 -p 8333:8333 \
   -e AWS_ACCESS_KEY_ID=admin \
   -e AWS_SECRET_ACCESS_KEY=secret \
   -e S3_BUCKET=my-bucket \

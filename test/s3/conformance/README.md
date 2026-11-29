@@ -1,8 +1,8 @@
 # S3 API conformance smoke test
 
 This test uses the Go SDK against a disposable Hanzo S3 server. It verifies
-bucket create, head, list, and delete; a two-part upload and its ETags; a
-byte-range GET across the part boundary; rejection of an out-of-bounds range;
+bucket create, head, list, and delete; a two-part upload, full download and
+ETags; cross-part and suffix byte ranges; HTTP 416 for an out-of-bounds range;
 and presigned PUT and GET for an escaped object key. Each run creates a unique
 bucket and cleans up its objects and any incomplete upload.
 
