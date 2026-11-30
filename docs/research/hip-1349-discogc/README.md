@@ -148,3 +148,25 @@ This study preserves all canonical Hanzo stack boundaries (`vfs -> hanzoai/s3 ->
 2. **Where Direct Discard Wins**: S3 object tiers dominated by objects $\ge 16\,\text{KiB}$ (LLM checkpoints, Parquet/Arrow analytics shards, media chunks, RAG vector segments) with active overwrite or TTL expiration churn. Adding an optional block-aligned extent allocation class (`>= 4 KiB` / `64 KiB` alignment) plus coalesced `FALLOC_FL_PUNCH_HOLE` in `Volume.Vacuum` eliminates full `.dat -> .cpd` rewrites for large-object volumes.
 3. **Where Copy-Compaction Must Remain**: Small-object volumes (`< 4 KiB` needles packed at 8-byte alignment in `s3/storage/needle`) and heavily checkerboard-fragmented volumes exceeding extent-tree budgets (`MaxExtentFragments`). Hybrid fallback (`discogc_adaptive_discard`) is mandatory; blind discard must never be enabled.
 4. **Required Next Step Before Production Merge**: Re-run `cmd/discogc-bench` on a real bare-metal Hanzo NVMe SSD (`ext4` and `xfs` mounted with `discard=async` or periodic `fstrim`), collecting hardware SMART `Host Writes` vs. `NAND Writes` (`Media Units Written`) and NVMe TRIM queue tail latency to replace the parameterized `PWA` assumption with hardware-measured SSD internal WAF.
+# HIP-1349 / HIP-1348: Discard-versus-compaction Economics (DisCoGC)
+
+- **Bounty ID**: #42
+- **Paper / Primary Research**: [DisCoGC, FAST '26](https://www.usenix.org/conference/fast26/presentation/bian)
+- **Status**: Completed / Clean-room Simulation Harness & Policy Engine
+- **License**: Apache-2.0 / MIT Compatible
+
+---
+
+## Overview
+
+This research directory and implementation study investigate when underlying log-structured and append-only storage engines can reclaim invalid extents directly via filesystem-level punch holes (`FALLOC_FL_PUNCH_HOLE` / direct discard) instead of live-data copy compaction. 
+
+Using our standard stdlib-only reproducible benchmark harness (`discogc-bench`), we measure physical write amplification factor (WAF), flash wear (TBW), storage efficiency, and amortized cost per TB across matched GC policies and S3 chunk workloads.
+
+---
+
+## Key Findings & Deliverables
+
+1. **`s3/gc/discogc/discogc_policy.go`**: Thread-safe DisCoGC policy engine with dynamic fragmentation guardrails and automatic fallback between direct discard and compaction.
+2. **`cmd/discogc-bench/main.go`**: Quantitative storage economics benchmark comparing 5 matched GC policies, 4 S3 churn workloads, and 3 boundary/negative regimes.
+3. **`DISCOGC_RESEARCH_REPORT.md`**: Complete FAST '26 audit, mathematical WAF models, and $/TB amortized economics.
