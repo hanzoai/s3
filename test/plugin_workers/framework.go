@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/plugin"
-	pluginworker "github.com/hanzoai/s3/s3/plugin/worker"
-	pluginwire "github.com/hanzoai/s3/s3/wire/plugin"
+	"hanzo.ai/s3/s3/admin/plugin"
+	pluginworker "hanzo.ai/s3/s3/plugin/worker"
+	pluginwire "hanzo.ai/s3/s3/wire/plugin"
 	"github.com/stretchr/testify/require"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // HarnessConfig configures the shared plugin worker test harness.

@@ -3,10 +3,10 @@ package s3server
 import (
 	"context"
 
-	"github.com/hanzoai/s3/s3/pb/remote_pb"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	remotewire "github.com/hanzoai/s3/s3/wire/remote"
-	volume_serverwire "github.com/hanzoai/s3/s3/wire/volume_server"
+	"hanzo.ai/s3/s3/pb/remote_pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	remotewire "hanzo.ai/s3/s3/wire/remote"
+	volume_serverwire "hanzo.ai/s3/s3/wire/volume_server"
 )
 
 // volume_server_store_zap.go adapts *VolumeServer (whose methods carry the gRPC

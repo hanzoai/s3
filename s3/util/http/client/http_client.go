@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/security/certreload"
-	util "github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/security/certreload"
+	util "hanzo.ai/s3/s3/util"
 	"github.com/spf13/viper"
 )
 

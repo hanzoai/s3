@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/util/version"
 )
 
 var cmdVersion = &Command{

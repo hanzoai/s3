@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
 )
 
 // Factory defines a generic factory interface

@@ -16,12 +16,12 @@ import (
 
 	"slices"
 
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/server/constants"
-	"github.com/hanzoai/s3/s3/storage/needle_map"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/server/constants"
+	"hanzo.ai/s3/s3/storage/needle_map"
 )
 
 func init() {

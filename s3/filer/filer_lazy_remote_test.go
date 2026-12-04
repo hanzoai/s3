@@ -15,14 +15,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/remote_pb"
-	"github.com/hanzoai/s3/s3/remote_storage"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/log_buffer"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/remote_pb"
+	"hanzo.ai/s3/s3/remote_storage"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/log_buffer"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 // --- minimal FilerStore stub ---

@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/hanzoai/s3/telemetry/proto"
-	"github.com/hanzoai/s3/telemetry/server/storage"
+	"hanzo.ai/s3/telemetry/proto"
+	"hanzo.ai/s3/telemetry/server/storage"
 	protobuf "google.golang.org/protobuf/proto"
 )
 

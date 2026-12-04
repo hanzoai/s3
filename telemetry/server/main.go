@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/hanzoai/s3/telemetry/server/api"
-	"github.com/hanzoai/s3/telemetry/server/dashboard"
-	"github.com/hanzoai/s3/telemetry/server/storage"
+	"hanzo.ai/s3/telemetry/server/api"
+	"hanzo.ai/s3/telemetry/server/dashboard"
+	"hanzo.ai/s3/telemetry/server/storage"
 )
 
 var (

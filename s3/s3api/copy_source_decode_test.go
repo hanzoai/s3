@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/gorilla/mux"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 func TestCopySourceWithExclamationMark(t *testing.T) {

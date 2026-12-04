@@ -14,14 +14,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/iam/integration"
-	"github.com/hanzoai/s3/s3/iam/ldap"
-	"github.com/hanzoai/s3/s3/iam/sts"
-	"github.com/hanzoai/s3/s3/iam/utils"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
-	"github.com/hanzoai/s3/s3/util/request_id"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/iam/integration"
+	"hanzo.ai/s3/s3/iam/ldap"
+	"hanzo.ai/s3/s3/iam/sts"
+	"hanzo.ai/s3/s3/iam/utils"
+	"hanzo.ai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/util/request_id"
 )
 
 // STS API constants matching AWS STS specification

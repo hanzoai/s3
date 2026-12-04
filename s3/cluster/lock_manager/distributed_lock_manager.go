@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
 )
 
 const RenewInterval = time.Second * 3

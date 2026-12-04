@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/util/wildcard"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/util/wildcard"
 )
 
 // tagsToEntry converts a map of tag key-value pairs to the entry.Extended format

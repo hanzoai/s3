@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/replication/source"
-	"github.com/hanzoai/s3/s3/util"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/replication/source"
+	"hanzo.ai/s3/s3/util"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 func TestMain(m *testing.M) {

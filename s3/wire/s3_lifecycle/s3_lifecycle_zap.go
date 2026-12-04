@@ -5,7 +5,7 @@ package s3_lifecyclewire
 import (
 	"fmt"
 
-	"github.com/zap-proto/go/rpc"
+	"zap-proto.io/go/rpc"
 )
 
 // Method ordinals for the HanzoS3LifecycleInternal service (stable 1-based wire

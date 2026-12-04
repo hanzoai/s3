@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/hanzoai/go-fuse/v2/fuse"
-	"github.com/hanzoai/s3/s3/filer/posixlock"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/filer/posixlock"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
 )
 
 // randomPosixSid returns a process-stable, cluster-unique-enough session id for

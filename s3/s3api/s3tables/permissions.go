@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/util/wildcard"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/util/wildcard"
 )
 
 // Permission represents a specific action permission

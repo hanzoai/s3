@@ -10,8 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/util"
 )
 
 type MockClient struct {

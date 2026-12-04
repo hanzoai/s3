@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/util"
 )
 
 func (s3a *S3ApiServer) mkdir(parentDirectoryPath string, dirName string, fn func(entry *filer_pb.Entry)) error {

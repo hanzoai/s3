@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/zap-proto/go/rpc"
+	"zap-proto.io/go/rpc"
 )
 
 // Method ordinals for the HanzoIdentityAccessManagement service (stable 1-based

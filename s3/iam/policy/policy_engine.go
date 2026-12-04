@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util/wildcard"
+	"hanzo.ai/s3/s3/util/wildcard"
 )
 
 // Effect represents the policy evaluation result

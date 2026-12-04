@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 // Cap the RPC so a hung volume server can't strand the layout's

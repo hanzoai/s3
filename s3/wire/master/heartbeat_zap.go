@@ -3,9 +3,9 @@
 package masterwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 
-	volume_serverwire "github.com/hanzoai/s3/s3/wire/volume_server"
+	volume_serverwire "hanzo.ai/s3/s3/wire/volume_server"
 )
 
 // --- DiskTag ---

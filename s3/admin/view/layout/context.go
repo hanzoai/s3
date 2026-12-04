@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/a-h/templ"
-	"github.com/hanzoai/s3/s3/admin/dash"
+	"hanzo.ai/s3/s3/admin/dash"
 )
 
 // ViewContext contains per-request metadata needed by layout templates.

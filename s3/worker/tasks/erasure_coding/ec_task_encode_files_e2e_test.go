@@ -12,11 +12,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/test/volume_server/framework"
-	"github.com/hanzoai/s3/test/volume_server/matrix"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/test/volume_server/framework"
+	"hanzo.ai/s3/test/volume_server/matrix"
 )
 
 // End-to-end on two servers: a volume with a real replica on server A and a

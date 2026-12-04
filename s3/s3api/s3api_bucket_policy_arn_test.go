@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // TestBuildResourceARN verifies that resource ARNs use the AWS-compatible format

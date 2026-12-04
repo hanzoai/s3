@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/s3api/s3_objectlock"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/s3api/s3_objectlock"
 )
 
 func init() {

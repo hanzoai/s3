@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/hanzoai/s3/test/kafka/internal/testutil"
+	"hanzo.ai/s3/test/kafka/internal/testutil"
 )
 
 // TestOffsetManagement tests end-to-end offset management scenarios

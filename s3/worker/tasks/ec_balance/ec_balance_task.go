@@ -7,14 +7,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/worker/types"
-	"github.com/hanzoai/s3/s3/worker/types/base"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/worker/types/base"
 )
 
 // ECBalanceTask implements a single EC shard move operation.

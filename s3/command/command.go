@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	flag "github.com/hanzoai/s3/s3/util/fla9"
+	flag "hanzo.ai/s3/s3/util/fla9"
 )
 
 var Commands = []*Command{

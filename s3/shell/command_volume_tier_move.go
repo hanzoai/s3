@@ -8,15 +8,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/storage/types"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/wdclient"
 
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/storage/volume_replica"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/volume_replica"
 )
 
 func init() {

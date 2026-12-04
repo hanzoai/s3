@@ -7,9 +7,9 @@ import (
 	"io"
 	"time"
 
-	"github.com/hanzoai/s3/s3/filer_client"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/filer_client"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
 )
 
 const (

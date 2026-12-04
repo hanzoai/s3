@@ -5,14 +5,14 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/util/version"
 
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	ui "github.com/hanzoai/s3/s3/server/volume_server_ui"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	ui "hanzo.ai/s3/s3/server/volume_server_ui"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage"
 )
 
 func (vs *VolumeServer) uiStatusHandler(w http.ResponseWriter, r *http.Request) {

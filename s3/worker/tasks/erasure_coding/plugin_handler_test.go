@@ -8,11 +8,11 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	ecstorage "github.com/hanzoai/s3/s3/storage/erasure_coding"
-	workertypes "github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	ecstorage "hanzo.ai/s3/s3/storage/erasure_coding"
+	workertypes "hanzo.ai/s3/s3/worker/types"
 )
 
 func TestDecodeErasureCodingTaskParamsFromPayload(t *testing.T) {

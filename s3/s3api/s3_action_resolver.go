@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // ResolveS3Action determines the specific S3 action from HTTP request context.

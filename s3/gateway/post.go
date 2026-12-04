@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 // heldPost is the largest POST Object file held in memory to go upstream on a

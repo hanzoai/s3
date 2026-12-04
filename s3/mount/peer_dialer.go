@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	mount_peerwire "github.com/hanzoai/s3/s3/wire/mount_peer"
-	"github.com/zap-proto/go/transport"
+	mount_peerwire "hanzo.ai/s3/s3/wire/mount_peer"
+	"zap-proto.io/go/transport"
 )
 
 // mountPeerConn is the per-peer ZAP client the announcer and fetcher use. It

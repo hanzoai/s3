@@ -10,8 +10,8 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import (
 	"fmt"
-	"github.com/hanzoai/s3/s3/admin/dash"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/admin/dash"
+	"hanzo.ai/s3/s3/util"
 )
 
 func CollectionDetails(data dash.CollectionDetailsData) templ.Component {

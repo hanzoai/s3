@@ -4,10 +4,10 @@ import (
 	"context"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/util"
 )
 
 func init() {

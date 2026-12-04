@@ -6,15 +6,15 @@ import (
 	"net"
 	"testing"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/credential"
-	_ "github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	"github.com/hanzoai/s3/s3/security"
-	s3server "github.com/hanzoai/s3/s3/server"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/credential"
+	_ "hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/security"
+	s3server "hanzo.ai/s3/s3/server"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 // TestIamGrpcStore_RoundTrip pins the production client path: IamGrpcStore dials

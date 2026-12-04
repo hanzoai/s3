@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // RequireKeyCommitmentEnv is the environment variable that flips the

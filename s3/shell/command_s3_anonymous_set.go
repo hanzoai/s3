@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 const anonymousUserName = "anonymous"

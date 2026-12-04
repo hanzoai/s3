@@ -3,19 +3,19 @@ package agent
 import (
 	"context"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/agent/agentconv"
-	"github.com/hanzoai/s3/s3/mq/client/sub_client"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
-	"github.com/hanzoai/s3/s3/util"
-	mq_agentwire "github.com/hanzoai/s3/s3/wire/mq_agent"
-	mq_schemawire "github.com/hanzoai/s3/s3/wire/mq_schema"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/agent/agentconv"
+	"hanzo.ai/s3/s3/mq/client/sub_client"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/util"
+	mq_agentwire "hanzo.ai/s3/s3/wire/mq_agent"
+	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
 )
 
 // SubscribeRecord serves the HanzoMessagingAgent SubscribeRecord bidirectional

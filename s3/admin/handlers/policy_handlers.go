@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
-	"github.com/hanzoai/s3/s3/admin/dash"
-	"github.com/hanzoai/s3/s3/admin/view/app"
-	"github.com/hanzoai/s3/s3/admin/view/layout"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/admin/dash"
+	"hanzo.ai/s3/s3/admin/view/app"
+	"hanzo.ai/s3/s3/admin/view/layout"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
 )
 
 // PolicyHandlers contains all the HTTP handlers for policy management

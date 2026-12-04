@@ -13,8 +13,8 @@
 package wirebridge
 
 import (
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	workerwire "github.com/hanzoai/s3/s3/wire/worker"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	workerwire "hanzo.ai/s3/s3/wire/worker"
 )
 
 // ---- map<string,string> helpers ----

@@ -7,20 +7,20 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/util/version"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/storage/backend/memory_map"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/storage/types"
-	"github.com/hanzoai/s3/s3/topology"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/storage/backend/memory_map"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/topology"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 func (ms *MasterServer) collectionDeleteHandler(w http.ResponseWriter, r *http.Request) {

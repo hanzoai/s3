@@ -1,7 +1,7 @@
 package base
 
 import (
-	"github.com/hanzoai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/admin/topology"
 )
 
 // FindVolumeDisk finds the disk ID where a specific volume is located on a given server.

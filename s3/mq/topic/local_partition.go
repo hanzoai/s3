@@ -8,16 +8,16 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/agent/agentconv"
-	"github.com/hanzoai/s3/s3/mq/broker/brokerpb"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/util/log_buffer"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/agent/agentconv"
+	"hanzo.ai/s3/s3/mq/broker/brokerpb"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/util/log_buffer"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
 )
 
 type LocalPartition struct {

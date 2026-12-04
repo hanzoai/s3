@@ -4,11 +4,11 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/sequence"
-	"github.com/hanzoai/s3/s3/topology"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/sequence"
+	"hanzo.ai/s3/s3/topology"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 func TestMasterIsKnownPingTarget(t *testing.T) {

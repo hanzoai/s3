@@ -12,28 +12,28 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/stats"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/stats"
 
-	"github.com/hanzoai/s3/s3/util/grace"
+	"hanzo.ai/s3/s3/util/grace"
 
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/util"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/util"
+	util_http "hanzo.ai/s3/s3/util/http"
 
-	"github.com/hanzoai/s3/s3/filer"
-	_ "github.com/hanzoai/s3/s3/filer/foundationdb"
-	_ "github.com/hanzoai/s3/s3/filer/luxdb"
-	"github.com/hanzoai/s3/s3/filer/posixlock"
-	_ "github.com/hanzoai/s3/s3/filer/sqlite"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/notification"
-	_ "github.com/hanzoai/s3/s3/notification/kafka"
-	_ "github.com/hanzoai/s3/s3/notification/log"
-	_ "github.com/hanzoai/s3/s3/notification/webhook"
-	"github.com/hanzoai/s3/s3/security"
+	"hanzo.ai/s3/s3/filer"
+	_ "hanzo.ai/s3/s3/filer/foundationdb"
+	_ "hanzo.ai/s3/s3/filer/luxdb"
+	"hanzo.ai/s3/s3/filer/posixlock"
+	_ "hanzo.ai/s3/s3/filer/sqlite"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/notification"
+	_ "hanzo.ai/s3/s3/notification/kafka"
+	_ "hanzo.ai/s3/s3/notification/log"
+	_ "hanzo.ai/s3/s3/notification/webhook"
+	"hanzo.ai/s3/s3/security"
 )
 
 type FilerOption struct {

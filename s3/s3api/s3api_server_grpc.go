@@ -3,9 +3,9 @@ package s3api
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
-	"github.com/hanzoai/s3/s3/wire/iamadapt"
+	"hanzo.ai/s3/s3/glog"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/wire/iamadapt"
 )
 
 // HanzoS3IamCacheHandler implementation over the ZAP transport.

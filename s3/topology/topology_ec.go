@@ -1,11 +1,11 @@
 package topology
 
 import (
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 type EcShardLocations struct {

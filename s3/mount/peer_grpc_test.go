@@ -5,8 +5,8 @@ import (
 	"io"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/util/chunk_cache"
-	mount_peerwire "github.com/hanzoai/s3/s3/wire/mount_peer"
+	"hanzo.ai/s3/s3/util/chunk_cache"
+	mount_peerwire "hanzo.ai/s3/s3/wire/mount_peer"
 )
 
 // newTestPeerGrpc starts a real PeerGrpcServer on a loopback port and returns a

@@ -10,7 +10,7 @@
 // The unary Channel/Client/Handler/Dispatch in worker_zap.go is a single-shot
 // fallback (one WorkerMessage -> one AdminMessage); it cannot carry the duplex
 // loop. This file IS the duplex loop, wired over the canonical
-// github.com/zap-proto/go/transport stream primitive (Stream + OpenStream +
+// zap-proto.io/go/transport stream primitive (Stream + OpenStream +
 // ListenStream), which the runtime ships as of v1.5.0. zapgen does not emit
 // streaming, so — exactly as the migration recipe prescribes — the stream is
 // hand-wired here alongside the generated unary surface, reusing the generated
@@ -29,7 +29,7 @@
 package workerwire
 
 import (
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // streamChannel is the subset of transport.Conn this stream needs to open a

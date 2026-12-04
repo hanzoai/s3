@@ -5,8 +5,8 @@ import (
 	"flag"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/types"
 	"github.com/stretchr/testify/assert"
 
 	//"google.golang.org/protobuf/proto"
@@ -16,7 +16,7 @@ import (
 
 	"github.com/golang/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 func TestParsing(t *testing.T) {

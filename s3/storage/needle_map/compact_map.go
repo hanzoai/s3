@@ -17,7 +17,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 const (

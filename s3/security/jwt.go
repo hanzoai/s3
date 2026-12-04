@@ -7,7 +7,7 @@ import (
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 type EncodedJwt string

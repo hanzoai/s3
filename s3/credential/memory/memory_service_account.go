@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 func (store *MemoryStore) CreateServiceAccount(ctx context.Context, sa *iam_pb.ServiceAccount) error {

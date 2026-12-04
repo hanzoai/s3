@@ -11,15 +11,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/cluster/lock_manager"
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/filer_client"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/kafka/protocol"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/cluster/lock_manager"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/filer_client"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/kafka/protocol"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 // CoordinatorRegistry manages consumer group coordinator assignments

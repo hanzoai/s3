@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/kms"
+	"hanzo.ai/s3/s3/kms"
 )
 
 // withMaster returns a provider whose master key is already cached, so the

@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package remote_pb;
 
-option go_package = "github.com/hanzoai/s3/s3/pb/remote_pb";
+option go_package = "hanzo.ai/s3/s3/pb/remote_pb";
 option java_package = "hanzofs.client";
 option java_outer_classname = "FilerProto";
 

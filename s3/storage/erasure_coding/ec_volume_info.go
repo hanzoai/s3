@@ -1,8 +1,8 @@
 package erasure_coding
 
 import (
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 // data structure used in master

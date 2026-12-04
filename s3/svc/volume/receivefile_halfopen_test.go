@@ -13,7 +13,7 @@ import (
 	"context"
 	"testing"
 
-	volume_server_pb "github.com/hanzoai/s3/s3/pb/volume_server_pb"
+	volume_server_pb "hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 // TestReceiveFileEmptyCloseSendClaim attacks the comment on

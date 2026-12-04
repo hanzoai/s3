@@ -20,8 +20,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	remote_pb "github.com/hanzoai/s3/s3/pb/remote_pb"
-	volume_server_pb "github.com/hanzoai/s3/s3/pb/volume_server_pb"
+	remote_pb "hanzo.ai/s3/s3/pb/remote_pb"
+	volume_server_pb "hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 // captureVolumeServer records the exact proto request the engine receives after

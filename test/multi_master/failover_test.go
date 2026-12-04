@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // These tests exercise the leaderless, deterministic pinned-writer coordination

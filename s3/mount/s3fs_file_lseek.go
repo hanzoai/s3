@@ -4,12 +4,12 @@ import (
 	"context"
 	"syscall"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 
 	"github.com/hanzoai/go-fuse/v2/fuse"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // These are non-POSIX extensions

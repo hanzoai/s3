@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
 )
 
 // TestCalculateExpectedShardSizeWithRealEncoding validates our shard size calculation

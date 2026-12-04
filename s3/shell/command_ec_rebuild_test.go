@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 // TestEcShardMapRegister tests that EC shards are properly registered

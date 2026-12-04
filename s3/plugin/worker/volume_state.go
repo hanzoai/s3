@@ -1,8 +1,8 @@
 package pluginworker
 
 import (
-	"github.com/hanzoai/s3/s3/util/wildcard"
-	workertypes "github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/util/wildcard"
+	workertypes "hanzo.ai/s3/s3/worker/types"
 )
 
 // VolumeState controls which volumes participate in detection (e.g. balance,

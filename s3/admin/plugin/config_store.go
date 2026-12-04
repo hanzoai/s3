@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )

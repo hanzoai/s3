@@ -3,7 +3,7 @@ package agentconv
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // TestRecordValueRoundTrip checks that a schema_pb.RecordValue carrying a

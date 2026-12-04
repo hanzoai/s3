@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/s3err"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 var _ = filer_pb.FilerClient(&S3ApiServer{})

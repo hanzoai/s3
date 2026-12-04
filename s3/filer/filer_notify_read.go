@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util/log_buffer"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util/log_buffer"
+	"hanzo.ai/s3/s3/wdclient"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/util"
 )
 
 type LogFileEntry struct {

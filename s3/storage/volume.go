@@ -9,15 +9,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/backend"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/backend"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/storage/types"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 type Volume struct {
@@ -419,7 +419,7 @@ func (v *Volume) ToVolumeInformationMessage() (types.NeedleId, *master_pb.Volume
 	// disk-path operation can ever succeed. Skip remote-tiered volumes, whose .dat
 	// legitimately lives in cloud storage. Only a present .dat is cached for 30s; a
 	// missing one is re-checked every heartbeat so the volume stays suppressed until
-	// the file returns. See github.com/hanzoai/s3/issues/10004
+	// the file returns. See hanzo.ai/s3/issues/10004
 	if fileCount > 0 && !v.HasRemoteFile() {
 		const diskCheckIntervalNs = 30 * int64(time.Second)
 		now := time.Now().UnixNano()

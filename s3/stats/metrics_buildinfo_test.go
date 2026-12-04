@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
-	"github.com/hanzoai/s3/s3/stats"
-	_ "github.com/hanzoai/s3/s3/util/version" // Import to trigger version init
+	"hanzo.ai/s3/s3/stats"
+	_ "hanzo.ai/s3/s3/util/version" // Import to trigger version init
 )
 
 func TestBuildInfo(t *testing.T) {

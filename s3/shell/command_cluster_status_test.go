@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 func TestPrintClusterInfo(t *testing.T) {

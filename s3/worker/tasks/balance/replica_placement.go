@@ -3,9 +3,9 @@ package balance
 import (
 	"slices"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // hostFromAddress returns the physical machine (host/IP) of a server address,

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/engine"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
 )
 
 // recorder captures dispatched (action, entry) pairs for assertion.

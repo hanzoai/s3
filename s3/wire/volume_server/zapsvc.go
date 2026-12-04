@@ -5,7 +5,7 @@
 // the generated VolumeServer wire (volume_server_zap.go: ordinals + Client +
 // Handler + Dispatch) and the zero-copy message views/builders (the *_zap.go
 // message files) to a real volume-server backend over the canonical
-// github.com/zap-proto/go transport. This is the volume_server analogue of
+// zap-proto.io/go transport. This is the volume_server analogue of
 // s3/svc/object/service.go (object) and s3/wire/s3_lifecycle/object.go (lifecycle):
 // it kills gRPC for the volume server's RPCs and replaces them with the SAME
 // wire hanzo and lux share. No struct marshaling, no protobuf, no HTTP — the
@@ -42,8 +42,8 @@ package volume_serverwire
 import (
 	"context"
 
-	"github.com/zap-proto/go/rpc"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/rpc"
+	"zap-proto.io/go/transport"
 )
 
 // VolumeServerStore is the backend the ZAP volume-server service delegates to.

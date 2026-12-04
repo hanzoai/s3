@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/hanzoai/s3/s3/util"
-	mountwire "github.com/hanzoai/s3/s3/wire/mount"
+	"hanzo.ai/s3/s3/util"
+	mountwire "hanzo.ai/s3/s3/wire/mount"
 )
 
 func init() {

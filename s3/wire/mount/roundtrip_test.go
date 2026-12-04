@@ -25,7 +25,7 @@ func (m *memMounter) Configure(collectionCapacity int64) error {
 	return nil
 }
 
-// TestRoundTrip proves Configure over the canonical github.com/zap-proto/go
+// TestRoundTrip proves Configure over the canonical zap-proto.io/go
 // transport across a real TCP socket: the request crosses the wire as a ZAP RPC
 // envelope carrying a zero-copy mountwire.ConfigureRequest, and the empty
 // ConfigureResponse comes back — no HTTP, no protobuf, no gRPC.

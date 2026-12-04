@@ -5,14 +5,14 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/filer_client"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/filer_client"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 // NewHanzoMQBrokerHandler creates a new handler with HanzoMQ broker integration

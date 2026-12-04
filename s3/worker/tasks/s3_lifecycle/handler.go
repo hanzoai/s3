@@ -7,20 +7,20 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 	"golang.org/x/time/rate"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	pluginworker "github.com/hanzoai/s3/s3/plugin/worker"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/dailyrun"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/dispatcher"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/engine"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/scheduler"
-	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	pluginworker "hanzo.ai/s3/s3/plugin/worker"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/dailyrun"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/dispatcher"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/scheduler"
+	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
 )
 
 func init() {

@@ -3,10 +3,10 @@ module s3-rdma-sidecar
 go 1.27.1
 
 require (
-	github.com/hanzoai/s3 v0.0.0-00010101000000-000000000000
 	github.com/sirupsen/logrus v1.9.4
 	github.com/spf13/cobra v1.8.0
 	github.com/vmihailenco/msgpack/v5 v5.4.1
+	hanzo.ai/s3 v0.0.0-00010101000000-000000000000
 )
 
 require (
@@ -44,4 +44,4 @@ require (
 //
 // To build this module, ensure the main Hanzo S3 repository is checked out
 // as a sibling directory to this `s3-rdma-sidecar` directory.
-replace github.com/hanzoai/s3 => ../
+replace hanzo.ai/s3 => ../

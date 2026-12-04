@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // OffsetSubscriber handles offset-based subscription logic

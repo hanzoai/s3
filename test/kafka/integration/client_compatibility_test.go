@@ -9,7 +9,7 @@ import (
 	"github.com/IBM/sarama"
 	"github.com/segmentio/kafka-go"
 
-	"github.com/hanzoai/s3/test/kafka/internal/testutil"
+	"hanzo.ai/s3/test/kafka/internal/testutil"
 )
 
 // TestClientCompatibility tests compatibility with different Kafka client libraries and versions

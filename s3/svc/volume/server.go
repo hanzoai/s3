@@ -3,7 +3,7 @@
 //
 // server.go is the server-side mirror of client.go: a vsw.VolumeServerStore that
 // wraps the existing gRPC-shaped volume server (volume_server_pb.VolumeServerServer)
-// so it answers over the canonical github.com/zap-proto/go transport. Each unary
+// so it answers over the canonical zap-proto.io/go transport. Each unary
 // RPC is one hop each way: wire request buffer -> <Rpc>ReqFromWire -> the existing
 // VolumeServerServer method -> <Rpc>RespToWire -> wire response buffer. The 11
 // streaming RPCs are served in stream_server.go.
@@ -19,8 +19,8 @@ package volume
 import (
 	"context"
 
-	volume_server_pb "github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	vsw "github.com/hanzoai/s3/s3/wire/volume_server"
+	volume_server_pb "hanzo.ai/s3/s3/pb/volume_server_pb"
+	vsw "hanzo.ai/s3/s3/wire/volume_server"
 )
 
 // serverBackend adapts a volume_server_pb.VolumeServerServer to vsw.VolumeServerStore.

@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/sequence"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/sequence"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 // TestRaceConditionStress simulates the original issue scenario:

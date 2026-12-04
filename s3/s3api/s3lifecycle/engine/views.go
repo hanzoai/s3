@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // currentEngine is the package-level pointer the wiring will eventually

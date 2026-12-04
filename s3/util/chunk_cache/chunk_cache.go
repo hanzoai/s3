@@ -5,9 +5,9 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 var ErrorOutOfBounds = errors.New("attempt to read out of bounds")

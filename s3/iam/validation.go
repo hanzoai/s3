@@ -3,7 +3,7 @@ package iam
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 // ValidateCallerSuppliedAccessKeyId checks that a caller-supplied AccessKeyId

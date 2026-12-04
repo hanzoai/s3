@@ -14,7 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/client_golang/prometheus/push"
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // SetVersionInfo sets the version information for the BuildInfo metric

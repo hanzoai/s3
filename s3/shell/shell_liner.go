@@ -11,14 +11,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/grace"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/grace"
 
 	"github.com/peterh/liner"
-	flag "github.com/hanzoai/s3/s3/util/fla9"
+	flag "hanzo.ai/s3/s3/util/fla9"
 	"golang.org/x/term"
 )
 

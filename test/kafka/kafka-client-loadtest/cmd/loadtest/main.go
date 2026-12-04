@@ -17,12 +17,12 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/config"
-	"github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/consumer"
-	"github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/metrics"
-	"github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/producer"
-	"github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/schema"
-	"github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/tracker"
+	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/config"
+	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/consumer"
+	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/metrics"
+	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/producer"
+	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/schema"
+	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/tracker"
 )
 
 var (

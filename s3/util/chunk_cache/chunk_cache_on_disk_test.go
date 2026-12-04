@@ -6,7 +6,7 @@ import (
 	"math/rand"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/util/mem"
+	"hanzo.ai/s3/s3/util/mem"
 )
 
 func TestOnDisk(t *testing.T) {
@@ -110,7 +110,7 @@ func TestOnDisk(t *testing.T) {
 				--- FAIL: TestOnDisk (0.19s)
 				    chunk_cache_on_disk_test.go:73: failed to write to and read from cache: 4
 				FAIL
-				FAIL	github.com/hanzoai/s3/s3/util/chunk_cache	0.199s
+				FAIL	hanzo.ai/s3/s3/util/chunk_cache	0.199s
 			*/
 			continue
 		}

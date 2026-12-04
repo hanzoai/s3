@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	iamlib "github.com/hanzoai/s3/s3/iam"
-	"github.com/hanzoai/s3/s3/iam/integration"
-	"github.com/hanzoai/s3/s3/iam/policy"
-	"github.com/hanzoai/s3/s3/iam/sts"
+	iamlib "hanzo.ai/s3/s3/iam"
+	"hanzo.ai/s3/s3/iam/integration"
+	"hanzo.ai/s3/s3/iam/policy"
+	"hanzo.ai/s3/s3/iam/sts"
 )
 
 // stubIntegration is the smallest IAMManagerProvider that lets the OIDC

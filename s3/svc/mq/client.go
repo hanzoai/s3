@@ -6,7 +6,7 @@
 // that owns the per-RPC <Rpc>ReqToWire/<Rpc>RespFromWire converters — so the
 // contract is bridged in exactly ONE place. It implements
 // mq_pb.HanzoMessagingClient but routes every call over a
-// github.com/zap-proto/go transport.Conn instead of gRPC:
+// zap-proto.io/go transport.Conn instead of gRPC:
 //
 //   - the 14 unary RPCs go through mq_brokerwire.HanzoMessagingClient (over the
 //     conn's Call channel), translating *mq_pb.<Rpc>Request <-> ZAP buffer <->
@@ -26,11 +26,11 @@ package mq
 import (
 	"context"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	mq_pb "github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/pb/rpc"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
+	mq_pb "hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/rpc"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
 )
 
 // client binds a transport.Conn to the mq_pb.HanzoMessagingClient contract. unary

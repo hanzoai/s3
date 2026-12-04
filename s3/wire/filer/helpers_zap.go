@@ -5,7 +5,7 @@ package filerwire
 import (
 	"encoding/binary"
 
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // setNestedObject embeds a pre-built child message (a standalone New<Child>

@@ -5,7 +5,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 )
 
 var (

@@ -3,13 +3,13 @@ package version
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
 )
 
 // Hanzo S3 versions on its own v1 line. The inherited 4.34 numbering tracked a
 // different project, and it was never resolvable as a Go version either: the
-// module path is github.com/hanzoai/s3 with no major suffix, so only v1.x.x
+// module path is hanzo.ai/s3 with no major suffix, so only v1.x.x
 // tags can be required by a dependent — which is why importers had to pin
 // pseudo-versions. One line now covers the module tag, the image tag, and the
 // number the binary reports.

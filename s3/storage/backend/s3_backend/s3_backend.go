@@ -7,15 +7,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 
 	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/aws/aws-sdk-go/service/s3/s3iface"
 	"github.com/google/uuid"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/storage/backend"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/storage/backend"
 )
 
 func init() {

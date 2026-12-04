@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/hanzoai/go-fuse/v2/fuse"
-	"github.com/hanzoai/s3/s3/filer/posixlock"
+	"hanzo.ai/s3/s3/filer/posixlock"
 )
 
 func TestPosixLockTypeMapping(t *testing.T) {

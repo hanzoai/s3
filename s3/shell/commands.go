@@ -6,15 +6,15 @@ import (
 	"io"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/storage/needle_map"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/storage/needle_map"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/wdclient"
-	"github.com/hanzoai/s3/s3/wdclient/exclusive_locks"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/wdclient/exclusive_locks"
 )
 
 type ShellOptions struct {

@@ -9,17 +9,17 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/agent/agentconv"
-	"github.com/hanzoai/s3/s3/mq/broker/brokerpb"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
-	"github.com/hanzoai/s3/s3/util/buffered_queue"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
-	mq_schemawire "github.com/hanzoai/s3/s3/wire/mq_schema"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/agent/agentconv"
+	"hanzo.ai/s3/s3/mq/broker/brokerpb"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/util/buffered_queue"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
+	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
+	"zap-proto.io/go/transport"
 )
 
 type EachPartitionError struct {

@@ -3,7 +3,7 @@ package s3api
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/cors"
+	"hanzo.ai/s3/s3/s3api/cors"
 )
 
 func TestBucketMetadataStruct(t *testing.T) {

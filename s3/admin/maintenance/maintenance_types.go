@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
 )
 
 // AdminClient interface defines what the maintenance system needs from the admin server

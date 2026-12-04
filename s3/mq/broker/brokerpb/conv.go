@@ -10,10 +10,10 @@
 package brokerpb
 
 import (
-	"github.com/hanzoai/s3/s3/mq/agent/agentconv"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
-	mq_schemawire "github.com/hanzoai/s3/s3/wire/mq_schema"
+	"hanzo.ai/s3/s3/mq/agent/agentconv"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
+	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
 )
 
 // --- DataMessage ---

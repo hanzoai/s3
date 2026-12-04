@@ -3,7 +3,7 @@ package e2e
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/test/kafka/internal/testutil"
+	"hanzo.ai/s3/test/kafka/internal/testutil"
 )
 
 // TestComprehensiveE2E tests complete end-to-end workflows

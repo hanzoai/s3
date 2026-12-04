@@ -3,11 +3,11 @@ package repl_util
 import (
 	"sync"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/kms"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/kms"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api"
+	"hanzo.ai/s3/s3/util"
 )
 
 var (

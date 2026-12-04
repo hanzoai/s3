@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/admin/topology"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/pb/master_pb"
 	"github.com/stretchr/testify/require"
 )
 

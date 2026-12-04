@@ -1,6 +1,6 @@
 package s3err
 
-import "github.com/hanzoai/s3/s3/util/constants"
+import "hanzo.ai/s3/s3/util/constants"
 
 /*
  * MinIO Go Library for Amazon S3 Compatible Cloud Storage

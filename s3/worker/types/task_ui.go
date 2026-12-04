@@ -3,7 +3,7 @@ package types
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
 )
 
 // TaskConfig defines the interface for task configurations

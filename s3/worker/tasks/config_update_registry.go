@@ -3,8 +3,8 @@ package tasks
 import (
 	"sync"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // ConfigUpdateFunc is a function type for updating task configurations

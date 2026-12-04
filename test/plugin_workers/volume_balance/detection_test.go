@@ -8,14 +8,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	pluginworker "github.com/hanzoai/s3/s3/plugin/worker"
-	"github.com/hanzoai/s3/s3/worker/tasks/balance"
-	pluginworkers "github.com/hanzoai/s3/test/plugin_workers"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	pluginworker "hanzo.ai/s3/s3/plugin/worker"
+	"hanzo.ai/s3/s3/worker/tasks/balance"
+	pluginworkers "hanzo.ai/s3/test/plugin_workers"
 )
 
 func TestVolumeBalanceDetectionIntegration(t *testing.T) {

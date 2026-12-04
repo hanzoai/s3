@@ -3,9 +3,9 @@ package dash
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/wdclient"
-	"github.com/hanzoai/s3/s3/wdclient/exclusive_locks"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/wdclient/exclusive_locks"
 )
 
 const adminPresenceClientName = "admin-server"

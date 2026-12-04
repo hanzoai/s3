@@ -121,7 +121,7 @@ func (m *memFiler) MountList(MountListRequest) ([]byte, error) {
 }
 
 // TestUnaryRoundTrip proves CreateEntry then LookupDirectoryEntry over the
-// canonical github.com/zap-proto/go transport across a real TCP socket: the
+// canonical zap-proto.io/go transport across a real TCP socket: the
 // bytes cross the wire as ZAP RPC envelopes carrying zero-copy filerwire
 // payloads — no HTTP, no protobuf, no struct marshaling.
 func TestUnaryRoundTrip(t *testing.T) {

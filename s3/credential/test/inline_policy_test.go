@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
 
-	_ "github.com/hanzoai/s3/s3/credential/filer_etc"
-	_ "github.com/hanzoai/s3/s3/credential/memory"
-	_ "github.com/hanzoai/s3/s3/credential/postgres"
+	_ "hanzo.ai/s3/s3/credential/filer_etc"
+	_ "hanzo.ai/s3/s3/credential/memory"
+	_ "hanzo.ai/s3/s3/credential/postgres"
 )
 
 func TestInlinePolicyOperations(t *testing.T) {

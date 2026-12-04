@@ -4,9 +4,9 @@ import (
 	"net/http"
 
 	"github.com/gorilla/sessions"
-	"github.com/hanzoai/s3/s3/admin/dash"
-	"github.com/hanzoai/s3/s3/admin/view/layout"
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/admin/dash"
+	"hanzo.ai/s3/s3/admin/view/layout"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // AuthHandlers contains authentication-related HTTP handlers

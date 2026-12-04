@@ -3,7 +3,7 @@
 package filerwire
 
 import (
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // Streaming surface for the HanzoFiler service.

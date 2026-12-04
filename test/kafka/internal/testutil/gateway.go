@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/mq/kafka/gateway"
-	"github.com/hanzoai/s3/s3/mq/kafka/schema"
+	"hanzo.ai/s3/s3/mq/kafka/gateway"
+	"hanzo.ai/s3/s3/mq/kafka/schema"
 )
 
 // GatewayTestServer wraps the gateway server with common test utilities

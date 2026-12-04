@@ -4,10 +4,10 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/pgxutil"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/pgxutil"
 )
 
 const (

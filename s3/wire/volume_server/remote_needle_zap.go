@@ -3,9 +3,9 @@
 package volume_serverwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 
-	remotewire "github.com/hanzoai/s3/s3/wire/remote"
+	remotewire "hanzo.ai/s3/s3/wire/remote"
 )
 
 // --- FetchAndWriteNeedleReplica (FetchAndWriteNeedleRequest.Replica) ---

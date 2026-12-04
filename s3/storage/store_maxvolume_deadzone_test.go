@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/types"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/util"
 )
 
 // With auto max (OriginalMaxVolumeCount == 0) and a large volumeSizeLimit,

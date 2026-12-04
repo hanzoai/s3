@@ -3,7 +3,7 @@ package s3api
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 // fakeObjectWriteLock reports a fixed held/not-held state, which is the only

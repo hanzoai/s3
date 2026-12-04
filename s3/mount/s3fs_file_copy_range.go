@@ -13,13 +13,13 @@ import (
 	"github.com/hanzoai/go-fuse/v2/fuse"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/util"
-	util_http "github.com/hanzoai/s3/s3/util/http"
-	request_id "github.com/hanzoai/s3/s3/util/request_id"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/util"
+	util_http "hanzo.ai/s3/s3/util/http"
+	request_id "hanzo.ai/s3/s3/util/request_id"
 )
 
 type serverSideWholeFileCopyOutcome uint8

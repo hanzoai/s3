@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
+	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/kafka/protocol"
-	"github.com/hanzoai/s3/s3/mq/kafka/schema"
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/kafka/protocol"
+	"hanzo.ai/s3/s3/mq/kafka/schema"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // resolveAdvertisedAddress resolves the appropriate address to advertise to Kafka clients

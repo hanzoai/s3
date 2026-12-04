@@ -11,10 +11,10 @@ import (
 
 	"github.com/spf13/viper"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/util"
-	util_http_client "github.com/hanzoai/s3/s3/util/http/client"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/util"
+	util_http_client "hanzo.ai/s3/s3/util/http/client"
 )
 
 func LoadClientTLSFromFile(configFile string, component string) (pb.DialOption, error) {

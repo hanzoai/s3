@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/iam/providers"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/iam/providers"
 )
 
 // OIDCProvider implements OpenID Connect authentication

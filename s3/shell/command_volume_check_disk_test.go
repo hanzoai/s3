@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage/needle_map"
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage/needle_map"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 // TestDoVolumeCheckDiskDoesNotResurrectAbsentNeedle verifies that a needle

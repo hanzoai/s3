@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/klauspost/reedsolomon"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 // ECContext encapsulates erasure coding parameters for encoding/decoding operations

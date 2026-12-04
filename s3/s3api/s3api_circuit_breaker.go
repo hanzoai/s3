@@ -10,14 +10,14 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
-	"github.com/hanzoai/s3/s3/stats"
-	s3wire "github.com/hanzoai/s3/s3/wire/s3"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/stats"
+	s3wire "hanzo.ai/s3/s3/wire/s3"
 )
 
 type CircuitBreaker struct {

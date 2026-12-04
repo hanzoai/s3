@@ -5,10 +5,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/filer_client"
-	"github.com/hanzoai/s3/s3/mq/offset"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/filer_client"
+	"hanzo.ai/s3/s3/mq/offset"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // BrokerOffsetManager manages offset assignment for all partitions in a broker

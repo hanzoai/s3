@@ -5,7 +5,7 @@ package mq_brokerwire
 import (
 	"encoding/binary"
 
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // Shared list/element and nested-object helpers for every message

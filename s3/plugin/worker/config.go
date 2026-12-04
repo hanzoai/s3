@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	workertypes "github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	workertypes "hanzo.ai/s3/s3/worker/types"
 )
 
 // ReadStringConfig reads a string-valued plugin config field, returning fallback

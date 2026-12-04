@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/hanzoai/s3/s3/util/constants"
+	"hanzo.ai/s3/s3/util/constants"
 )
 
 // APIError structure

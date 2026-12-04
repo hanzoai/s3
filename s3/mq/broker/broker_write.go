@@ -7,12 +7,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq"
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
 )
 
 func (b *MessageQueueBroker) appendToFile(targetFile string, data []byte) error {

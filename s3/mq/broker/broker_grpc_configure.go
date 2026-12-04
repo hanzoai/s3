@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/pub_balancer"
-	"github.com/hanzoai/s3/s3/mq/schema"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/pub_balancer"
+	"hanzo.ai/s3/s3/mq/schema"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
 	"google.golang.org/protobuf/proto"
 )
 

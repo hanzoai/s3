@@ -1,7 +1,7 @@
 package maintenance
 
 import (
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
 )
 
 // DefaultMaintenanceConfigProto returns default configuration as protobuf

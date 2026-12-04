@@ -4,10 +4,10 @@ import (
 	"log/slog"
 	"math/rand/v2"
 
-	"github.com/hanzoai/s3/s3/mq/agent/agentconv"
-	"github.com/hanzoai/s3/s3/mq/client/pub_client"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	mq_agentwire "github.com/hanzoai/s3/s3/wire/mq_agent"
+	"hanzo.ai/s3/s3/mq/agent/agentconv"
+	"hanzo.ai/s3/s3/mq/client/pub_client"
+	"hanzo.ai/s3/s3/mq/topic"
+	mq_agentwire "hanzo.ai/s3/s3/wire/mq_agent"
 )
 
 // StartPublishSession implements the mq_agentwire.HanzoMessagingAgent unary

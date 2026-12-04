@@ -7,7 +7,7 @@
 // the SAME Channel/Client/Handler/Dispatch shape, the SAME zero-copy doctrine
 // (the bytes ARE the message: masterwire.New* to build, masterwire.Wrap* to
 // read — no struct, no marshal, no protobuf), carried over the canonical
-// github.com/zap-proto/go transport.
+// zap-proto.io/go transport.
 //
 // Layering (one and only one way):
 //   - Backend is the engine contract, in engine terms — the real master
@@ -34,7 +34,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // ErrStreamingNotWired is returned by the streaming RPCs (SendHeartbeat,

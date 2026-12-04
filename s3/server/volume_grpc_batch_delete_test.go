@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/security"
+	"hanzo.ai/s3/s3/security"
 )
 
 // TestCheckGrpcAdminAuth_FailsClosedOverZap pins the v2026.3.1 hotfix contract for

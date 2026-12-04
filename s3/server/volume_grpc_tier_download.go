@@ -7,11 +7,11 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/storage"
-	"github.com/hanzoai/s3/s3/storage/backend"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/storage"
+	"hanzo.ai/s3/s3/storage/backend"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 // VolumeTierMoveDatFromRemote copy dat file from a remote tier to local volume server

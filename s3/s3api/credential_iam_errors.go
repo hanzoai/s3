@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"github.com/aws/aws-sdk-go/service/iam"
-	"github.com/hanzoai/s3/s3/credential"
+	"hanzo.ai/s3/s3/credential"
 )
 
 // CredentialErrToIamErrCode maps a credential store error to the appropriate

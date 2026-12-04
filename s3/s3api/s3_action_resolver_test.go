@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // TestMapBaseActionToS3Format_ServicePrefixPassthrough verifies that actions

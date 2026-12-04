@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/iam/policy"
+	"hanzo.ai/s3/s3/iam/policy"
 )
 
 // NormalizeSessionPolicy validates and normalizes inline session policy JSON.

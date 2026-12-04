@@ -5,7 +5,7 @@ package volume_serverwire
 import (
 	"encoding/binary"
 
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // embedMessage copies a standalone sub-message's body into b (8-byte aligned)

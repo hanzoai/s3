@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/notification"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/log_buffer"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/notification"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/log_buffer"
+	"hanzo.ai/s3/s3/wdclient"
 	"google.golang.org/protobuf/proto"
 )
 

@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/util"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/util"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 func init() {

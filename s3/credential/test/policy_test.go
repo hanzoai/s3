@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
 
 	// Import all store implementations to register them
-	_ "github.com/hanzoai/s3/s3/credential/filer_etc"
-	_ "github.com/hanzoai/s3/s3/credential/memory"
-	_ "github.com/hanzoai/s3/s3/credential/postgres"
+	_ "hanzo.ai/s3/s3/credential/filer_etc"
+	_ "hanzo.ai/s3/s3/credential/memory"
+	_ "hanzo.ai/s3/s3/credential/postgres"
 )
 
 // TestPolicyManagement tests policy management across all credential stores

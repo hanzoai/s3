@@ -3,10 +3,10 @@ package super_block
 import (
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/util"
 )
 
 const (

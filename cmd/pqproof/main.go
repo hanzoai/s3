@@ -8,11 +8,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/zap-proto/go/rpc"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/rpc"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/pb"
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 const addr = "127.0.0.1:18888"

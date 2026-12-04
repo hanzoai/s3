@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // FetchMessagesStateless fetches messages using the Kafka-style stateless FetchMessage RPC

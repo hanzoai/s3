@@ -7,9 +7,9 @@ import (
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
-	"github.com/hanzoai/s3/test/volume_server/framework"
-	"github.com/hanzoai/s3/test/volume_server/matrix"
-	"github.com/hanzoai/s3/s3/security"
+	"hanzo.ai/s3/test/volume_server/framework"
+	"hanzo.ai/s3/test/volume_server/matrix"
+	"hanzo.ai/s3/s3/security"
 )
 
 func TestJWTAuthForWriteAndRead(t *testing.T) {

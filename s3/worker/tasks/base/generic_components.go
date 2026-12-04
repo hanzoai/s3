@@ -3,7 +3,7 @@ package base
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // GenericDetector implements TaskDetector using function-based logic

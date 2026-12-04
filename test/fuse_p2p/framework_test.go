@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/test/testutil"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/test/testutil"
 	"github.com/stretchr/testify/require"
 )
 

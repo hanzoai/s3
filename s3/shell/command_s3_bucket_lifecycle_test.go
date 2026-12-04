@@ -3,8 +3,8 @@ package shell
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/lifecycle_xml"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/lifecycle_xml"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // parseOneRule reads a shell-written policy back through the path the S3 API

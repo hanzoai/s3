@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
 )
 
 type IAMPolicy struct {

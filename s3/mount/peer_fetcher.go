@@ -10,11 +10,11 @@ import (
 	"sort"
 	"time"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
-	mount_peerwire "github.com/hanzoai/s3/s3/wire/mount_peer"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
+	mount_peerwire "hanzo.ai/s3/s3/wire/mount_peer"
 )
 
 // errPeerReadSkipped signals that the read didn't go through the peer

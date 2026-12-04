@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/topology"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	workertypes "github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	workertypes "hanzo.ai/s3/s3/worker/types"
 )
 
 // CollectVolumeMetricsFromMasters dials the provided master addresses in order

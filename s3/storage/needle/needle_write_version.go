@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
-	. "github.com/hanzoai/s3/s3/storage/types"
+	. "hanzo.ai/s3/s3/storage/types"
 )
 
 func writeNeedleByVersion(version Version, n *Needle, offset uint64, bytesBuffer *bytes.Buffer) (size Size, actualSize int64, err error) {

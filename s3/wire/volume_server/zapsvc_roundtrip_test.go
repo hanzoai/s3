@@ -190,7 +190,7 @@ func (f *fakeVolumeServer) ReceiveFile(s ReceiveFileServerStream) error {
 }
 
 // TestVolumeServerUnaryRoundTrip proves a unary RPC (VolumeStatus) over the
-// canonical github.com/zap-proto/go transport across a real TCP socket: the
+// canonical zap-proto.io/go transport across a real TCP socket: the
 // request crosses as a ZAP RPC envelope carrying the zero-copy
 // VolumeStatusRequest payload, the server dispatches it, and the
 // VolumeStatusResponse comes back the same way — no HTTP, no protobuf, no struct

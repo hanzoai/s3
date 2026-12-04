@@ -3,7 +3,7 @@
 package mq_brokerwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // Subscriber<->coordinator messages. Each oneof variant message is its own

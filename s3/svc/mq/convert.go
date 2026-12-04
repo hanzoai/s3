@@ -14,12 +14,12 @@
 package mq
 
 import (
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	mq_pb "github.com/hanzoai/s3/s3/pb/mq_pb"
-	schema_pb "github.com/hanzoai/s3/s3/pb/schema_pb"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
-	mq_schemawire "github.com/hanzoai/s3/s3/wire/mq_schema"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	mq_pb "hanzo.ai/s3/s3/pb/mq_pb"
+	schema_pb "hanzo.ai/s3/s3/pb/schema_pb"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
+	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
 )
 
 // --- schema_pb.Topic ---

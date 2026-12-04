@@ -3,7 +3,7 @@ package topic
 import (
 	"sync"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 type LocalTopic struct {

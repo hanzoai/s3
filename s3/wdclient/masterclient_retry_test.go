@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/svc/master"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
-	masterstream "github.com/hanzoai/s3/s3/wire/master/masterstream"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/svc/master"
+	masterwire "hanzo.ai/s3/s3/wire/master"
+	masterstream "hanzo.ai/s3/s3/wire/master/masterstream"
+	"zap-proto.io/go/transport"
 )
 
 // fakeLookupServer returns Unavailable for the first N calls, then succeeds.

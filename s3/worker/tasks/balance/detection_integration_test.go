@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 const (

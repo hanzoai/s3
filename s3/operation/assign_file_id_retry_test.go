@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/svc/master"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
+	"hanzo.ai/s3/s3/svc/master"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	masterwire "hanzo.ai/s3/s3/wire/master"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // fakeAssignBackend is a masterwire.Backend whose Assign returns Unavailable for

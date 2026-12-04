@@ -8,7 +8,7 @@ import (
 	"io"
 	"testing"
 
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
 )
 
 // stubFiler is an in-memory Server for the streaming round-trip test. It does
@@ -83,7 +83,7 @@ func (f *stubFiler) SubscribeLocalMetadata(filerwire.SubscribeMetadataRequest, *
 }
 
 // TestListEntriesServerStream proves the ListEntries server-stream over the
-// canonical github.com/zap-proto/go transport across a real TCP socket: each
+// canonical zap-proto.io/go transport across a real TCP socket: each
 // entry crosses as a zero-copy filerwire buffer framed as a stream message — no
 // HTTP, no protobuf, no struct marshaling.
 func TestListEntriesServerStream(t *testing.T) {

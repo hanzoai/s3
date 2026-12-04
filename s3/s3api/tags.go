@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/s3api/s3tables"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/s3api/s3tables"
+	"hanzo.ai/s3/s3/util"
 )
 
 type Tag struct {

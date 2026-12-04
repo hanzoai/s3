@@ -7,7 +7,7 @@ package lifecycletest
 import (
 	"sync"
 
-	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
+	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
 )
 
 // Outcome is what the fake returns for a single LifecycleDelete call.

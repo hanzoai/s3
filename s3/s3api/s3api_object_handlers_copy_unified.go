@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
-	s3server "github.com/hanzoai/s3/s3/server"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api/s3err"
+	s3server "hanzo.ai/s3/s3/server"
 )
 
 // executeUnifiedCopyStrategy executes the appropriate copy strategy based on encryption state

@@ -11,15 +11,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/mq/client/pub_client"
-	"github.com/hanzoai/s3/s3/mq/pub_balancer"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/mq/client/pub_client"
+	"hanzo.ai/s3/s3/mq/pub_balancer"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
+	"zap-proto.io/go/transport"
 )
 
 type UserEvent struct {

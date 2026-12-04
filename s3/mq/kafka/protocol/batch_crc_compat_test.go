@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/mq/kafka/integration"
+	"hanzo.ai/s3/s3/mq/kafka/integration"
 )
 
 // TestBatchConstruction tests that our batch construction produces valid CRC

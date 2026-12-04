@@ -9,10 +9,10 @@ package pb
 // any conversion logic.
 
 import (
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/svc/filer"
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/svc/filer"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // NewZapFilerClient wraps an established transport.Conn as a

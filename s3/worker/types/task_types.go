@@ -3,8 +3,8 @@ package types
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
 )
 
 // TaskType represents the type of maintenance task

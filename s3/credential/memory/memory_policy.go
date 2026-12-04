@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
 )
 
 // GetPolicies retrieves all IAM policies from memory

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 // TestVerifySignedHeadersCoverage_Unit exercises the helper directly.

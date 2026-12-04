@@ -9,9 +9,9 @@ import (
 	"hash/crc32"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/kafka/compression"
-	"github.com/hanzoai/s3/s3/mq/kafka/integration"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/kafka/compression"
+	"hanzo.ai/s3/s3/mq/kafka/integration"
 )
 
 // MultiBatchFetcher handles fetching multiple record batches with size limits

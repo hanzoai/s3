@@ -1,8 +1,8 @@
 package erasure_coding
 
 import (
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // isStubReplica reports whether a regular replica's .dat is too small to hold

@@ -5,7 +5,7 @@
 // glue that binds the generated Dispatch/Client (s3_lifecycle_zap.go) to a real
 // engine backend. This is the lifecycle peer of s3/svc/object/service.go for the
 // object service: requests/responses are the zero-copy s3_lifecyclewire message
-// buffers, carried over the canonical github.com/zap-proto/go transport and
+// buffers, carried over the canonical zap-proto.io/go transport and
 // dispatched by the generated HanzoS3LifecycleInternal service. No struct
 // marshaling, no protobuf, no HTTP — the bytes ARE the message.
 //
@@ -21,7 +21,7 @@
 package s3_lifecyclewire
 
 import (
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // LifecycleDeleteResult is the value a LifecycleDeleter returns: the verdict

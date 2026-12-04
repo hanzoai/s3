@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	stats_collect "github.com/hanzoai/s3/s3/stats"
+	"hanzo.ai/s3/s3/glog"
+	stats_collect "hanzo.ai/s3/s3/stats"
 )
 
 // NewMaintenanceQueue creates a new maintenance queue

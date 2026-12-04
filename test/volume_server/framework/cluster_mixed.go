@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/hanzoai/s3/test/testutil"
-	"github.com/hanzoai/s3/test/volume_server/matrix"
+	"hanzo.ai/s3/test/testutil"
+	"hanzo.ai/s3/test/volume_server/matrix"
 )
 
 // MixedVolumeCluster wraps a Go master + a mix of Go and Rust volume servers

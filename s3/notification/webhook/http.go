@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/glog"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 const (

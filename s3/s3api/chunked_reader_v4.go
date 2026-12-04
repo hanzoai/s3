@@ -32,8 +32,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/s3err"
 
 	"github.com/dustin/go-humanize"
 	"github.com/hanzos3/crc64nvme"

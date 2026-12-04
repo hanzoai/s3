@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 const dirStatusTimeout = 5 * time.Second

@@ -3,7 +3,7 @@ package worker
 import (
 	"sync"
 
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // Registry manages workers and their statistics

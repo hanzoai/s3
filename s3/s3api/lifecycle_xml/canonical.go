@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // Parse decodes a BucketLifecycleConfiguration XML body into the wire-form

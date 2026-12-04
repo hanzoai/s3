@@ -5,10 +5,10 @@ import (
 	"net"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding/ecbalancer"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/erasure_coding/ecbalancer"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // The EC balance policy itself is tested in the shared ecbalancer package; these

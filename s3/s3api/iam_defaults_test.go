@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/iam/integration"
+	"hanzo.ai/s3/s3/iam/integration"
 	"github.com/stretchr/testify/assert"
 )
 

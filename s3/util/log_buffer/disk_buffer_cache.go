@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // DiskBufferCache is a small LRU cache for recently-read historical data buffers

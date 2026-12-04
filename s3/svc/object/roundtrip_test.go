@@ -40,7 +40,7 @@ func (m *memStore) Get(bucket, key string) ([]byte, string, string, error) {
 	return o.data, o.ct, o.etag, nil
 }
 
-// TestRoundTrip proves Put then Get over the canonical github.com/zap-proto/go
+// TestRoundTrip proves Put then Get over the canonical zap-proto.io/go
 // transport across a real TCP socket: the bytes cross the wire as ZAP RPC
 // envelopes carrying zero-copy objectwire payloads — no HTTP, no protobuf.
 func TestRoundTrip(t *testing.T) {

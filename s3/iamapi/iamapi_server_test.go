@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

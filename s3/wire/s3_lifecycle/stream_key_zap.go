@@ -3,7 +3,7 @@
 package s3_lifecyclewire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // StreamKeyWhich enumerates the StreamKey oneof "key" variants. The values

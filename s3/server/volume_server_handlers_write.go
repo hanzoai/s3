@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/topology"
-	"github.com/hanzoai/s3/s3/util/buffer_pool"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/topology"
+	"hanzo.ai/s3/s3/util/buffer_pool"
 )
 
 func (vs *VolumeServer) PostHandler(w http.ResponseWriter, r *http.Request) {

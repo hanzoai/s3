@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 type sliceNeedleStream struct {

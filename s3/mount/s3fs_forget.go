@@ -1,7 +1,7 @@
 package mount
 
 import (
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 )
 
 // Forget is called when the kernel discards entries from its

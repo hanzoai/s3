@@ -7,10 +7,10 @@ import (
 
 	dto "github.com/prometheus/client_model/go"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
 )
 
 func histogramState(t *testing.T) (count uint64, perBucket map[float64]uint64) {

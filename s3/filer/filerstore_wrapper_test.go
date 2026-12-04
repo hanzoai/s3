@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

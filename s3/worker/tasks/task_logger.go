@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // TaskLogger provides file-based logging for individual tasks

@@ -7,7 +7,7 @@ import (
 	"crypto/rand"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // TestSSES3MultipartChunkViewDecryption tests that multipart SSE-S3 objects use per-chunk IVs

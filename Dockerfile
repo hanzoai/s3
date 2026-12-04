@@ -1,7 +1,8 @@
 # Hanzo S3 — S3-compatible object storage (Hanzo engine).
-# Builds the `s3` binary from github.com/hanzoai/s3 (rebranded Hanzo).
+# Builds the `s3` binary from hanzo.ai/s3 (rebranded Hanzo).
 FROM golang:1.27.1-alpine AS build
 ENV GOTOOLCHAIN=auto
+ENV GOPRIVATE=hanzo.ai/*,zap-proto.io/*,github.com/hanzoai/*
 RUN apk add --no-cache git
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -10,7 +11,7 @@ COPY . .
 ARG VERSION=dev
 ARG COMMIT=unknown
 RUN CGO_ENABLED=0 go build -trimpath \
-      -ldflags "-s -w -X github.com/hanzoai/s3/s3/util/version.COMMIT=${COMMIT}" \
+      -ldflags "-s -w -X hanzo.ai/s3/s3/util/version.COMMIT=${COMMIT}" \
       -o /out/s3 ./s3
 
 # One directory in an empty image: the static binary and the data directory it

@@ -8,7 +8,7 @@ import (
 	"sort"
 
 	"github.com/aws/aws-sdk-go/service/iam"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // Hash computes a SHA1 hash of the input string.

@@ -3,8 +3,8 @@ package broker
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/mq/pub_balancer"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/mq/pub_balancer"
+	"hanzo.ai/s3/s3/pb/mq_pb"
 )
 
 // PublisherToPubBalancer receives connections from brokers and collects stats

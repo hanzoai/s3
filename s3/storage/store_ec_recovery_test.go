@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/klauspost/reedsolomon"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 // mockEcVolume creates a mock EC volume for testing

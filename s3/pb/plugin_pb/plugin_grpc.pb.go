@@ -15,7 +15,7 @@ package plugin_pb
 import (
 	context "context"
 
-	"github.com/hanzoai/s3/s3/pb/rpc"
+	"hanzo.ai/s3/s3/pb/rpc"
 )
 
 const (

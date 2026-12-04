@@ -1,8 +1,8 @@
 package pub_balancer
 
 import (
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb"
 )
 
 /*

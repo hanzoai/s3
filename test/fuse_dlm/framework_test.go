@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/cluster/lock_manager"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	masterclient "github.com/hanzoai/s3/s3/svc/master"
+	"hanzo.ai/s3/s3/cluster/lock_manager"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	masterclient "hanzo.ai/s3/s3/svc/master"
 	"github.com/stretchr/testify/require"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 const filerGroup = "fuse-dlm-test"

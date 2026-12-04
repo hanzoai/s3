@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/cluster/lock_manager"
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/cluster/lock_manager"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // The gateway must resolve a lock key to the same primary the filers do,

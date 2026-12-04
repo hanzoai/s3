@@ -10,14 +10,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/util/version"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/security"
-	s3server "github.com/hanzoai/s3/s3/server"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/security"
+	s3server "hanzo.ai/s3/s3/server"
+	"hanzo.ai/s3/s3/util"
 )
 
 var (

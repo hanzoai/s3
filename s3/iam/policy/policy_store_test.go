@@ -10,15 +10,15 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/svc/filer"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/filerstub"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
-	"github.com/hanzoai/s3/s3/wire/filer/filerstream"
+	"hanzo.ai/s3/s3/svc/filer"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filerstub"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
+	"hanzo.ai/s3/s3/wire/filer/filerstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 	"google.golang.org/protobuf/proto"
 )
 

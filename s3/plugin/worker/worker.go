@@ -13,15 +13,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	pluginwire "github.com/hanzoai/s3/s3/wire/plugin"
-	pluginzapbridge "github.com/hanzoai/s3/s3/wire/plugin/zapbridge"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	pluginwire "hanzo.ai/s3/s3/wire/plugin"
+	pluginzapbridge "hanzo.ai/s3/s3/wire/plugin/zapbridge"
 )
 
 const (

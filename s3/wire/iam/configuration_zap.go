@@ -3,7 +3,7 @@
 package iamwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // Configuration management request/response messages.

@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/gorilla/mux"
-	"github.com/hanzoai/s3/s3/kms"
-	"github.com/hanzoai/s3/s3/kms/local"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/kms"
+	"hanzo.ai/s3/s3/kms/local"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // TestKeyPair represents a test SSE-C key pair

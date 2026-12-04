@@ -4,8 +4,8 @@ import (
 	"time"
 
 	"github.com/hanzoai/go-fuse/v2/fuse"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/util"
 )
 
 // asyncFlushItem holds the data needed for a background flush work item.

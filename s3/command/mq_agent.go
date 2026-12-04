@@ -1,13 +1,13 @@
 package command
 
 import (
-	"github.com/hanzoai/s3/s3/mq/agent"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/mq/agent"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/util"
 )
 
 var (

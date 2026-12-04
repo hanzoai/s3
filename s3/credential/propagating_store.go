@@ -6,18 +6,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
-	"github.com/hanzoai/s3/s3/wdclient"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
-	"github.com/hanzoai/s3/s3/wire/iamadapt"
-	s3wire "github.com/hanzoai/s3/s3/wire/s3"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/wdclient"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/wire/iamadapt"
+	s3wire "hanzo.ai/s3/s3/wire/s3"
 )
 
 var _ CredentialStore = &PropagatingCredentialStore{}

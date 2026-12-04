@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/gc/discogc"
+	"hanzo.ai/s3/s3/gc/discogc"
 )
 
 type BenchmarkReport struct {

@@ -3,8 +3,8 @@ package needle
 import (
 	"testing"
 
-	. "github.com/hanzoai/s3/s3/storage/types"
-	"github.com/hanzoai/s3/s3/util"
+	. "hanzo.ai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/util"
 )
 
 // .dat files written by volume server versions prior to 3.09 (before commit

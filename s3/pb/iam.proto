@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package iam_pb;
 
-option go_package = "github.com/hanzoai/s3/s3/pb/iam_pb";
+option go_package = "hanzo.ai/s3/s3/pb/iam_pb";
 option java_package = "hanzofs.client";
 option java_outer_classname = "IamProto";
 

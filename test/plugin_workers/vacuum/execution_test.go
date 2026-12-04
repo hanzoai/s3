@@ -8,12 +8,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	pluginworker "github.com/hanzoai/s3/s3/plugin/worker"
-	"github.com/hanzoai/s3/s3/worker/tasks/vacuum"
-	pluginworkers "github.com/hanzoai/s3/test/plugin_workers"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	pluginworker "hanzo.ai/s3/s3/plugin/worker"
+	"hanzo.ai/s3/s3/worker/tasks/vacuum"
+	pluginworkers "hanzo.ai/s3/test/plugin_workers"
 )
 
 func vacuumJobSpec(volumeID uint32, server string) *plugin_pb.JobSpec {

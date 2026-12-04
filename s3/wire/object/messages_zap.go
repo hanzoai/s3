@@ -2,7 +2,7 @@
 // See the file LICENSE for licensing terms.
 //
 // Zero-copy ZAP wire messages for the HanzoS3Object service, on the canonical
-// github.com/zap-proto/go runtime (same lineage as the iam/filer/master wire
+// zap-proto.io/go runtime (same lineage as the iam/filer/master wire
 // packages). Each variable-length field (string/bytes) occupies an 8-byte tail
 // pointer slot in the fixed object region; offsets run in declaration order.
 // The bytes ARE the message — no struct, no marshal, no protobuf.
@@ -10,7 +10,7 @@
 package objectwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // --- GetObjectRequest ---

@@ -3,7 +3,7 @@ package cluster
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 )
 
 type GroupMembers struct {

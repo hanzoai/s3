@@ -3,7 +3,7 @@
 package workerwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // WorkerMessage.message oneof tags (proto field numbers, stable wire ids).

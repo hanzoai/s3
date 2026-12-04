@@ -3,7 +3,7 @@ package super_block
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 type ReplicaPlacement struct {

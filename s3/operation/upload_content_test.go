@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 type scriptedHTTPResponse struct {

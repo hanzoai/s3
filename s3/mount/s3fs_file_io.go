@@ -2,7 +2,7 @@ package mount
 
 import (
 	"github.com/hanzoai/go-fuse/v2/fuse"
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 /**

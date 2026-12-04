@@ -6,7 +6,7 @@
 // package that owns the per-RPC <Rpc>ReqToWire/<Rpc>RespFromWire converters — so
 // the contract is bridged in exactly ONE place. It implements
 // volume_server_pb.VolumeServerClient but routes every call over a
-// github.com/zap-proto/go transport.Conn instead of gRPC:
+// zap-proto.io/go transport.Conn instead of gRPC:
 //
 //   - the 26 unary RPCs go through the generated vsw.VolumeServerClient (over the
 //     conn's Call channel), translating *volume_server_pb.<Rpc>Request <-> ZAP
@@ -26,11 +26,11 @@ package volume
 import (
 	"context"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/pb/rpc"
-	volume_server_pb "github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	vsw "github.com/hanzoai/s3/s3/wire/volume_server"
+	"hanzo.ai/s3/s3/pb/rpc"
+	volume_server_pb "hanzo.ai/s3/s3/pb/volume_server_pb"
+	vsw "hanzo.ai/s3/s3/wire/volume_server"
 )
 
 // zapVolumeClient binds a transport.Conn to the VolumeServerClient contract.

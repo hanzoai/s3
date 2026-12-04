@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 // These pin one property: a download that failed is not remembered. The error

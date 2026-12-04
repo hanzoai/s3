@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/hanzoai/s3/s3/compression/polarstore"
+	"hanzo.ai/s3/s3/compression/polarstore"
 )
 
 type WorkloadMetrics struct {

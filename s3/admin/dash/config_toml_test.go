@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/worker/tasks/balance"
-	"github.com/hanzoai/s3/s3/worker/tasks/erasure_coding"
-	"github.com/hanzoai/s3/s3/worker/tasks/vacuum"
+	"hanzo.ai/s3/s3/worker/tasks/balance"
+	"hanzo.ai/s3/s3/worker/tasks/erasure_coding"
+	"hanzo.ai/s3/s3/worker/tasks/vacuum"
 	"github.com/spf13/viper"
 )
 

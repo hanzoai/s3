@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/parquet-go/parquet-go"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // ToRecordValue converts a parquet.Row to a schema_pb.RecordValue

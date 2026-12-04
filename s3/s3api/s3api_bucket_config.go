@@ -14,16 +14,16 @@ import (
 	"github.com/aws/aws-sdk-go/service/s3"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/kms"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api/cors"
-	"github.com/hanzoai/s3/s3/s3api/lifecycle_xml"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
-	s3wire "github.com/hanzoai/s3/s3/wire/s3"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/kms"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api/cors"
+	"hanzo.ai/s3/s3/s3api/lifecycle_xml"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3err"
+	s3wire "hanzo.ai/s3/s3/wire/s3"
 )
 
 // BucketConfig represents cached bucket configuration

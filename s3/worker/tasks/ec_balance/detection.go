@@ -5,17 +5,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding/ecbalancer"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	storagetypes "github.com/hanzoai/s3/s3/storage/types"
-	"github.com/hanzoai/s3/s3/util/wildcard"
-	"github.com/hanzoai/s3/s3/worker/tasks/base"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/erasure_coding/ecbalancer"
+	"hanzo.ai/s3/s3/storage/super_block"
+	storagetypes "hanzo.ai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/util/wildcard"
+	"hanzo.ai/s3/s3/worker/tasks/base"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // Detection builds an EC balance topology snapshot from the cluster's active

@@ -14,7 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/hanzoai/s3/test/testutil"
+	"hanzo.ai/s3/test/testutil"
 	"github.com/testcontainers/testcontainers-go"
 )
 

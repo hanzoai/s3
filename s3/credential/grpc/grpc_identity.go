@@ -3,9 +3,9 @@ package grpc
 import (
 	"context"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 func (store *IamGrpcStore) LoadConfiguration(ctx context.Context) (*iam_pb.S3ApiConfiguration, error) {

@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 // memIam is an in-memory IamStore for the round-trip test. It implements the
@@ -239,7 +239,7 @@ func (m *memIam) GetServiceAccountByAccessKey(req []byte) ([]byte, error) {
 }
 
 // TestRoundTrip proves the HanzoIdentityAccessManagement service end-to-end over
-// the canonical github.com/zap-proto/go transport across a real TCP socket: the
+// the canonical zap-proto.io/go transport across a real TCP socket: the
 // bytes cross the wire as ZAP RPC envelopes carrying zero-copy iamwire payloads,
 // correlated by PromiseID — no HTTP, no protobuf on the wire, no gRPC.
 func TestRoundTrip(t *testing.T) {

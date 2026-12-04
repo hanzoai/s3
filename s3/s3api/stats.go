@@ -5,11 +5,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/util/version"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
-	stats_collect "github.com/hanzoai/s3/s3/stats"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3err"
+	stats_collect "hanzo.ai/s3/s3/stats"
 )
 
 func track(f http.HandlerFunc, action string) http.HandlerFunc {

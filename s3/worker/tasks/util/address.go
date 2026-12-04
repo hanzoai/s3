@@ -3,8 +3,8 @@ package util
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/admin/topology"
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // ResolveServerAddress resolves a server ID to its network address using the active topology

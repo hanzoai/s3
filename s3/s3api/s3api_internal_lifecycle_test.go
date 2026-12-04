@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
-	stats_collect "github.com/hanzoai/s3/s3/stats"
-	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
+	stats_collect "hanzo.ai/s3/s3/stats"
+	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 

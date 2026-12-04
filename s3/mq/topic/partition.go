@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 const PartitionCount = 4096

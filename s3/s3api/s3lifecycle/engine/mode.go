@@ -3,7 +3,7 @@ package engine
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // RuleMode mirrors the durable s3_lifecycle_pb.LifecycleState.RuleMode enum;

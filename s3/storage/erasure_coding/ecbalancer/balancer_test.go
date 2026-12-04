@@ -3,8 +3,8 @@ package ecbalancer
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/super_block"
 )
 
 func bits(ids ...int) erasure_coding.ShardBits {

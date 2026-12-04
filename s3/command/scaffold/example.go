@@ -4,7 +4,7 @@ import (
 	_ "embed"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/cluster/maintenance"
+	"hanzo.ai/s3/s3/cluster/maintenance"
 )
 
 func init() {

@@ -8,15 +8,15 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/remote_pb"
-	"github.com/hanzoai/s3/s3/remote_storage"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/remote_pb"
+	"hanzo.ai/s3/s3/remote_storage"
+	"hanzo.ai/s3/s3/util"
 
 	"github.com/viant/ptrie"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 const REMOTE_STORAGE_CONF_SUFFIX = ".conf"

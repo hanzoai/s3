@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/maintenance"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/admin/maintenance"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 // Core cluster topology structures

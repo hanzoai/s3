@@ -3,7 +3,7 @@
 //
 // server.go is the server-side mirror of client.go: a filerwire.Backend that
 // wraps the existing gRPC-shaped filer (filer_pb.HanzoFilerServer) so it answers
-// over the canonical github.com/zap-proto/go transport. Each unary RPC is one
+// over the canonical zap-proto.io/go transport. Each unary RPC is one
 // hop each way: wire request view -> <Rpc>ReqFromView -> the existing
 // filer_pb.HanzoFilerServer method -> <Rpc>RespToWire -> wire response bytes.
 // This is the second half of the filer strangler: with NewServerBackend wired
@@ -23,8 +23,8 @@ import (
 	"errors"
 	"strings"
 
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
 )
 
 // serverBackend adapts a filer_pb.HanzoFilerServer to filerwire.Backend.

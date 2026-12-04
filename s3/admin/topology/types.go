@@ -1,6 +1,6 @@
 package topology
 
-import "github.com/hanzoai/s3/s3/storage/erasure_coding"
+import "hanzo.ai/s3/s3/storage/erasure_coding"
 
 // TaskType represents different types of maintenance operations
 type TaskType string

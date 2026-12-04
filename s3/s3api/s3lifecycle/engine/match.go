@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 type EventShape int

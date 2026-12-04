@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zap-proto/go/rpc"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/rpc"
+	"zap-proto.io/go/transport"
 )
 
 // echoServer answers every unary request with StatusOK under the caller's own

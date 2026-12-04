@@ -10,7 +10,7 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import "fmt"
 import "strings"
-import "github.com/hanzoai/s3/s3/admin/dash"
+import "hanzo.ai/s3/s3/admin/dash"
 
 func Topics(data dash.TopicsData) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/hanzoai/s3/s3/security"
+	"hanzo.ai/s3/s3/security"
 )
 
 func TestFilerServer_maybeCheckJwtAuthorization_Scoped(t *testing.T) {

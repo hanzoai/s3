@@ -25,10 +25,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	volume_server_pb "github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	vsw "github.com/hanzoai/s3/s3/wire/volume_server"
+	volume_server_pb "hanzo.ai/s3/s3/pb/volume_server_pb"
+	vsw "hanzo.ai/s3/s3/wire/volume_server"
 )
 
 // ctxGatedVolumeServer's VolumeTailSender blocks until the stream context is

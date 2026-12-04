@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/shell"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/shell"
+	"hanzo.ai/s3/s3/util"
 )
 
 var (

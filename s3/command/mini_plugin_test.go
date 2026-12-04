@@ -3,8 +3,8 @@ package command
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/worker/tasks/vacuum"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/worker/tasks/vacuum"
 )
 
 func TestMiniDefaultPluginJobTypes(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // streamSrv pairs DispatchHanzoFilerStream (the unary dispatch is nil for these

@@ -85,7 +85,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	flag "github.com/hanzoai/s3/s3/util/fla9"
+	flag "hanzo.ai/s3/s3/util/fla9"
 )
 
 // severity identifies the sort of log: info, warning etc. It also implements

@@ -3,7 +3,7 @@ package schema
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 	"github.com/stretchr/testify/assert"
 )
 

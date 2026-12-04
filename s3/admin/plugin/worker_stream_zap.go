@@ -5,9 +5,9 @@ import (
 	"errors"
 	"io"
 
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	pluginzapbridge "github.com/hanzoai/s3/s3/wire/plugin/zapbridge"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	pluginzapbridge "hanzo.ai/s3/s3/wire/plugin/zapbridge"
+	"zap-proto.io/go/transport"
 )
 
 // WorkerStreamServer is the server view of one PluginControlService.WorkerStream

@@ -3,10 +3,10 @@ package sts
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/iam/ldap"
-	"github.com/hanzoai/s3/s3/iam/oidc"
-	"github.com/hanzoai/s3/s3/iam/providers"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/iam/ldap"
+	"hanzo.ai/s3/s3/iam/oidc"
+	"hanzo.ai/s3/s3/iam/providers"
 )
 
 // ProviderFactory creates identity providers from configuration

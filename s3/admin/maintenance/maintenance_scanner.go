@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // NewMaintenanceScanner creates a new maintenance scanner

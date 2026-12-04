@@ -9,17 +9,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/filer"
-	filersvc "github.com/hanzoai/s3/s3/svc/filer"
-	"github.com/hanzoai/s3/s3/mount/meta_cache"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/filerstub"
-	"github.com/hanzoai/s3/s3/util"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
-	"github.com/hanzoai/s3/s3/wire/filer/filerstream"
+	"hanzo.ai/s3/s3/filer"
+	filersvc "hanzo.ai/s3/s3/svc/filer"
+	"hanzo.ai/s3/s3/mount/meta_cache"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filerstub"
+	"hanzo.ai/s3/s3/util"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
+	"hanzo.ai/s3/s3/wire/filer/filerstream"
 	"github.com/hanzoai/go-fuse/v2/fuse"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 type createEntryTestServer struct {

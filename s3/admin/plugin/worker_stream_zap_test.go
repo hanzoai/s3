@@ -4,10 +4,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	pluginwire "github.com/hanzoai/s3/s3/wire/plugin"
-	pluginzapbridge "github.com/hanzoai/s3/s3/wire/plugin/zapbridge"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	pluginwire "hanzo.ai/s3/s3/wire/plugin"
+	pluginzapbridge "hanzo.ai/s3/s3/wire/plugin/zapbridge"
+	"zap-proto.io/go/transport"
 )
 
 // TestServeWorkerStream_EndToEnd drives the plugin's PluginControlService over

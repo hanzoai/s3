@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 // A volume removed by the heartbeat capacity path (not RecordAssign) must

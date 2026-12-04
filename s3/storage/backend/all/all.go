@@ -5,5 +5,5 @@
 package all
 
 import (
-	_ "github.com/hanzoai/s3/s3/storage/backend/s3_backend"
+	_ "hanzo.ai/s3/s3/storage/backend/s3_backend"
 )

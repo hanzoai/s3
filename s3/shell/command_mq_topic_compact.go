@@ -5,13 +5,13 @@ import (
 	"io"
 	"time"
 
-	"github.com/hanzoai/s3/s3/filer_client"
-	"github.com/hanzoai/s3/s3/mq/logstore"
-	"github.com/hanzoai/s3/s3/mq/schema"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/filer_client"
+	"hanzo.ai/s3/s3/mq/logstore"
+	"hanzo.ai/s3/s3/mq/schema"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 func init() {

@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/sequence"
-	"github.com/hanzoai/s3/s3/topology"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/sequence"
+	"hanzo.ai/s3/s3/topology"
 )
 
 // The cluster RPC surface is retained after the raft rip so existing clients

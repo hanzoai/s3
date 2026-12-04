@@ -17,22 +17,22 @@ import (
 	"syscall"
 	"time"
 
-	flag "github.com/hanzoai/s3/s3/util/fla9"
+	flag "hanzo.ai/s3/s3/util/fla9"
 
 	"github.com/gorilla/mux"
 	"github.com/gorilla/sessions"
 	"github.com/spf13/viper"
 
-	"github.com/hanzoai/s3/s3/admin"
-	"github.com/hanzoai/s3/s3/admin/dash"
-	"github.com/hanzoai/s3/s3/admin/handlers"
-	_ "github.com/hanzoai/s3/s3/credential/filer_etc" // Register filer_etc credential store
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/security"
-	stats_collect "github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/grace"
+	"hanzo.ai/s3/s3/admin"
+	"hanzo.ai/s3/s3/admin/dash"
+	"hanzo.ai/s3/s3/admin/handlers"
+	_ "hanzo.ai/s3/s3/credential/filer_etc" // Register filer_etc credential store
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/security"
+	stats_collect "hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/grace"
 )
 
 var (

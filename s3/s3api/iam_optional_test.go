@@ -3,7 +3,7 @@ package s3api
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/credential"
+	"hanzo.ai/s3/s3/credential"
 	"github.com/stretchr/testify/assert"
 )
 

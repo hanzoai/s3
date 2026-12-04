@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/sub_coordinator"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/sub_coordinator"
+	"hanzo.ai/s3/s3/pb/mq_pb"
 )
 
 // SubscriberToSubCoordinator coordinates the subscribers

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // secondsPerDay is the conversion factor between Lifecycle Expiration.Days

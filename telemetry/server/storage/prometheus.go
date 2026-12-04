@@ -6,7 +6,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
-	"github.com/hanzoai/s3/telemetry/proto"
+	"hanzo.ai/s3/telemetry/proto"
 )
 
 type PrometheusStorage struct {

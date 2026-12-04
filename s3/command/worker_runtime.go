@@ -14,15 +14,15 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	pluginworker "github.com/hanzoai/s3/s3/plugin/worker"
-	_ "github.com/hanzoai/s3/s3/plugin/worker/handlers" // register all handler subpackages
-	"github.com/hanzoai/s3/s3/security"
-	statsCollect "github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/version"
-	"github.com/hanzoai/s3/s3/worker"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	pluginworker "hanzo.ai/s3/s3/plugin/worker"
+	_ "hanzo.ai/s3/s3/plugin/worker/handlers" // register all handler subpackages
+	"hanzo.ai/s3/s3/security"
+	statsCollect "hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/worker"
 )
 
 const defaultPluginWorkerJobTypes = "all"

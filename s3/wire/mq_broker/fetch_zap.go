@@ -3,7 +3,7 @@
 package mq_brokerwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // Stateless fetch, close, SQL-unflushed and partition-range messages.

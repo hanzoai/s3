@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/util/log_buffer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/util/log_buffer"
 )
 
 // LogBufferStart tracks the starting buffer offset for a live log file

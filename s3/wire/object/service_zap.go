@@ -2,7 +2,7 @@
 // See the file LICENSE for licensing terms.
 //
 // HanzoS3Object service — object-level Get/Put over the canonical ZAP RPC
-// envelope (github.com/zap-proto/go/rpc). Same Channel/Client/Handler/Dispatch
+// envelope (zap-proto.io/go/rpc). Same Channel/Client/Handler/Dispatch
 // shape the iam/filer/master service wire emits. Request/response payloads are
 // the opaque objectwire message buffers above; the transport ships them as ZAP
 // bytes correlated by PromiseID.
@@ -12,7 +12,7 @@ package objectwire
 import (
 	"fmt"
 
-	"github.com/zap-proto/go/rpc"
+	"zap-proto.io/go/rpc"
 )
 
 // Method ordinals for the HanzoS3Object service (stable 1-based wire ids).

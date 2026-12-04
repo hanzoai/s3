@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // AssignTask moves a task from pending to assigned and reserves capacity

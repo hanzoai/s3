@@ -5,9 +5,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/wdclient"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/wdclient"
+	masterwire "hanzo.ai/s3/s3/wire/master"
 )
 
 const (

@@ -9,7 +9,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // TestSSES3MultipartUploadStoresDerivedIV verifies the critical fix where

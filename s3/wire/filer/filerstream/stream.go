@@ -12,7 +12,7 @@
 // zapgen does NOT emit streaming (its method grammar has no `stream` keyword),
 // so the generated filerwire service exposes only single-frame unary stubs for
 // the streaming ordinals. This adapter wires the REAL duplex primitive shipped
-// by github.com/zap-proto/go/transport v1.5.0+ (Conn.OpenStream on the client,
+// by zap-proto.io/go/transport v1.5.0+ (Conn.OpenStream on the client,
 // transport.ListenStream + a StreamHandler on the server, Stream.Send/Recv on
 // both ends). The reserved filerwire ordinals are reused as each stream's
 // open-method id, so the wire numbering stays stable and the unary stub and this
@@ -41,8 +41,8 @@ import (
 	"context"
 	"io"
 
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
-	"github.com/zap-proto/go/transport"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
+	"zap-proto.io/go/transport"
 )
 
 // Ordinals each streaming RPC opens with — the SAME ids the generated unary

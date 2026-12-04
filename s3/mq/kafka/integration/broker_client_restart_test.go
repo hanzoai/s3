@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
 )
 
 // MockSubscribeStream implements mq_pb.HanzoMessaging_SubscribeMessageClient for testing

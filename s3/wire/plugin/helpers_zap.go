@@ -5,7 +5,7 @@ package pluginwire
 import (
 	"math"
 
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // float64bits returns the IEEE-754 bit pattern of f, for packing a double into

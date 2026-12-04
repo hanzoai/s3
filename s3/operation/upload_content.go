@@ -18,16 +18,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util/request_id"
+	"hanzo.ai/s3/s3/util/request_id"
 	"github.com/valyala/bytebufferpool"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/util"
-	util_http "github.com/hanzoai/s3/s3/util/http"
-	util_http_client "github.com/hanzoai/s3/s3/util/http/client"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
+	util_http "hanzo.ai/s3/s3/util/http"
+	util_http_client "hanzo.ai/s3/s3/util/http/client"
 )
 
 type UploadOption struct {

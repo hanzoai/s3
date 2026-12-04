@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/util"
 )
 
 // DialOption is the grpc-free client dial option threaded through the s3 RPC

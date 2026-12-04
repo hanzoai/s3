@@ -4,19 +4,19 @@
 // client and google.golang.org/grpc. Those belong to a test harness, not to
 // anything s3 ships, and while this sat in the root module every binary
 // inherited them.
-module github.com/hanzoai/s3/test/s3/spark
+module hanzo.ai/s3/test/s3/spark
 
-go 1.26.8
+go 1.27.1
 
 // testutil lives in the parent repo; resolve it from the tree, not the registry.
-replace github.com/hanzoai/s3 => ../../..
+replace hanzo.ai/s3 => ../../..
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.43.0
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.30
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.106.0
-	github.com/hanzoai/s3 v0.0.0-00010101000000-000000000000
 	github.com/testcontainers/testcontainers-go v0.43.0
+	hanzo.ai/s3 v0.0.0-00010101000000-000000000000
 )
 
 require (
@@ -48,7 +48,7 @@ require (
 	github.com/go-logr/logr v1.4.3 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
+	github.com/google/uuid v1.6.1-0.20241114170450-2d3c2a9cc518 // indirect
 	github.com/klauspost/compress v1.18.6 // indirect
 	github.com/lufia/plan9stats v0.0.0-20260216142805-b3301c5f2a88 // indirect
 	github.com/magiconair/properties v1.8.10 // indirect
@@ -76,7 +76,7 @@ require (
 	go.opentelemetry.io/otel v1.44.0 // indirect
 	go.opentelemetry.io/otel/metric v1.44.0 // indirect
 	go.opentelemetry.io/otel/trace v1.44.0 // indirect
-	golang.org/x/crypto v0.52.0 // indirect
-	golang.org/x/sys v0.45.0 // indirect
+	golang.org/x/crypto v0.54.0 // indirect
+	golang.org/x/sys v0.47.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

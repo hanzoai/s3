@@ -3,7 +3,7 @@ package dash
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 // TestCollectCollectionStatsECUnevenShards verifies that EC shards spread

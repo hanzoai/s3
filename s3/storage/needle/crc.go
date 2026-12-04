@@ -6,7 +6,7 @@ import (
 
 	"hash/crc32"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 )
 
 var table = crc32.MakeTable(crc32.Castagnoli)

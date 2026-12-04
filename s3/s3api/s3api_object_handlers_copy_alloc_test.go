@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 // TestDownloadChunkData_AllocationBound is a regression guard for

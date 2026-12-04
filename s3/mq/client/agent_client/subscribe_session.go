@@ -3,12 +3,12 @@ package agent_client
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/mq/agent/agentconv"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
-	mq_agentwire "github.com/hanzoai/s3/s3/wire/mq_agent"
-	mq_schemawire "github.com/hanzoai/s3/s3/wire/mq_schema"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/mq/agent/agentconv"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb/schema_pb"
+	mq_agentwire "hanzo.ai/s3/s3/wire/mq_agent"
+	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
+	"zap-proto.io/go/transport"
 )
 
 type SubscribeOption struct {

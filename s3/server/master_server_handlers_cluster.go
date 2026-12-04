@@ -3,9 +3,9 @@ package s3server
 import (
 	"net/http"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 // ClusterStatusResult is the JSON shape served at /cluster/status. It replaces

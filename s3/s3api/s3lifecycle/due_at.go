@@ -3,7 +3,7 @@ package s3lifecycle
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 )
 
 // DaysToDuration converts a "days" lifecycle threshold into a wall-clock

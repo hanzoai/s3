@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/credential"
-	_ "github.com/hanzoai/s3/s3/credential/memory" // register the memory credential store
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/credential"
+	_ "hanzo.ai/s3/s3/credential/memory" // register the memory credential store
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
 )
 
 // TestGetObjectStoreUserDetailsIncludesInlinePolicies verifies that inline user

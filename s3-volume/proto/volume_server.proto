@@ -1,7 +1,7 @@
 syntax = "proto3";
 
 package volume_server_pb;
-option go_package = "github.com/hanzoai/s3/s3/pb/volume_server_pb";
+option go_package = "hanzo.ai/s3/s3/pb/volume_server_pb";
 
 import "remote.proto";
 

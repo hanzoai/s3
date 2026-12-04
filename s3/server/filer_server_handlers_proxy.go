@@ -4,10 +4,10 @@ import (
 	"context"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/glog"
-	util_http "github.com/hanzoai/s3/s3/util/http"
-	"github.com/hanzoai/s3/s3/util/mem"
-	"github.com/hanzoai/s3/s3/util/request_id"
+	"hanzo.ai/s3/s3/glog"
+	util_http "hanzo.ai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/util/mem"
+	"hanzo.ai/s3/s3/util/request_id"
 
 	"io"
 	"math/rand/v2"

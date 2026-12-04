@@ -7,11 +7,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/svc/master"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
+	"hanzo.ai/s3/s3/svc/master"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	masterwire "hanzo.ai/s3/s3/wire/master"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // MasterServer provides a stub master that serves topology (VolumeList)

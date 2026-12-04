@@ -110,7 +110,7 @@ func (a *fakeAgent) SubscribeRecord(stream SubscribeRecordServerStream) error {
 }
 
 // TestUnaryRoundTrip proves StartPublishSession then ClosePublishSession over
-// the canonical github.com/zap-proto/go transport across a real TCP socket: the
+// the canonical zap-proto.io/go transport across a real TCP socket: the
 // bytes cross the wire as ZAP RPC envelopes carrying zero-copy mq_agent
 // payloads — no HTTP, no protobuf.
 func TestUnaryRoundTrip(t *testing.T) {

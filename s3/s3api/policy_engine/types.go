@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	s3const "github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/util/wildcard"
+	"hanzo.ai/s3/s3/glog"
+	s3const "hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/util/wildcard"
 )
 
 // Policy Engine Types

@@ -13,8 +13,8 @@ package mq_brokerwire
 import (
 	"testing"
 
-	mq_schemawire "github.com/hanzoai/s3/s3/wire/mq_schema"
-	"github.com/zap-proto/go/rpc"
+	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
+	"zap-proto.io/go/rpc"
 )
 
 // TestFindBrokerLeaderRoundTrip exercises the simplest unary pair: a single

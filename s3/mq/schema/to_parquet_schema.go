@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	parquet "github.com/parquet-go/parquet-go"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 func ToParquetSchema(topicName string, recordType *schema_pb.RecordType) (*parquet.Schema, error) {

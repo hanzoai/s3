@@ -3,7 +3,7 @@
 package mq_schemawire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // --- Topic ---

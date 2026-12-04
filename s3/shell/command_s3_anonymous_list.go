@@ -8,7 +8,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 func init() {

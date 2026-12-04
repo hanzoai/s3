@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/zap-proto/go/rpc"
+	"zap-proto.io/go/rpc"
 )
 
 // Method ordinals for the WorkerService service (stable 1-based wire ids,

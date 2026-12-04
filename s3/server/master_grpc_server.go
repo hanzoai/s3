@@ -8,19 +8,19 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/hanzoai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/cluster"
 
-	"github.com/hanzoai/s3/s3/cluster/maintenance"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/backend"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/cluster/maintenance"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/backend"
+	"hanzo.ai/s3/s3/util"
 
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/topology"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/topology"
 )
 
 func (ms *MasterServer) RegisterUuids(heartbeat *master_pb.Heartbeat) (duplicated_uuids []string, err error) {

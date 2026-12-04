@@ -19,8 +19,8 @@
 package volume
 
 import (
-	volume_server_pb "github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	vsw "github.com/hanzoai/s3/s3/wire/volume_server"
+	volume_server_pb "hanzo.ai/s3/s3/pb/volume_server_pb"
+	vsw "hanzo.ai/s3/s3/wire/volume_server"
 )
 
 // --- unary request decoders + response encoders (37) ---

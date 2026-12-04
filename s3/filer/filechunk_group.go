@@ -7,9 +7,9 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util/chunk_cache"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util/chunk_cache"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 type ChunkGroup struct {

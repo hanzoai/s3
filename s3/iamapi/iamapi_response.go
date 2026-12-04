@@ -4,7 +4,7 @@ package iamapi
 // for backwards compatibility with existing code.
 
 import (
-	iamlib "github.com/hanzoai/s3/s3/iam"
+	iamlib "hanzo.ai/s3/s3/iam"
 )
 
 // Type aliases for IAM response types from shared package

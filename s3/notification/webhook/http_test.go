@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 func init() {

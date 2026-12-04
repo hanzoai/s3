@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 var RetryWaitTime = 6 * time.Second

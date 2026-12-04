@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // Persister loads and stores per-shard cursor state. The contract:

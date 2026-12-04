@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/config"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/admin/config"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // TaskDefinition encapsulates everything needed to define a complete task type

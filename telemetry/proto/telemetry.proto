@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package telemetry;
 
-option go_package = "github.com/hanzoai/s3/telemetry/proto";
+option go_package = "hanzo.ai/s3/telemetry/proto";
 
 // TelemetryData represents cluster-level telemetry information
 message TelemetryData {

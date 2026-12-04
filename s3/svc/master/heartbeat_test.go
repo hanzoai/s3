@@ -6,7 +6,7 @@ package master
 import (
 	"testing"
 
-	master_pb "github.com/hanzoai/s3/s3/pb/master_pb"
+	master_pb "hanzo.ai/s3/s3/pb/master_pb"
 )
 
 // TestHeartbeatReqRepeatedFieldsRoundTrip pins the five repeated fields the

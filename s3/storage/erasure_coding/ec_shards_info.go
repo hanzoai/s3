@@ -9,7 +9,7 @@ import (
 	"sync"
 
 	"github.com/dustin/go-humanize"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 // ShardBits is a bitmap representing which shards are present (bit 0 = shard 0, etc.)

@@ -15,14 +15,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/dash"
-	"github.com/hanzoai/s3/s3/admin/view/app"
-	"github.com/hanzoai/s3/s3/admin/view/layout"
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/http/client"
+	"hanzo.ai/s3/s3/admin/dash"
+	"hanzo.ai/s3/s3/admin/view/app"
+	"hanzo.ai/s3/s3/admin/view/layout"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/http/client"
 	"google.golang.org/protobuf/proto"
 )
 

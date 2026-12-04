@@ -5,7 +5,7 @@ package mountwire
 import (
 	"fmt"
 
-	"github.com/zap-proto/go/rpc"
+	"zap-proto.io/go/rpc"
 )
 
 // Method ordinals for the HanzoMount service (stable 1-based wire ids,
