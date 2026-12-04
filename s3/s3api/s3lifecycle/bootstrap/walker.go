@@ -15,8 +15,15 @@ import (
 	"github.com/hanzoai/s3/s3/glog"
 	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
 	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/engine"
-	"github.com/hanzoai/s3/s3/stats"
+	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/stats"
 )
+
+// ...
+
+	Checkpoint struct {
+		LastScannedPath string
+		Completed       bool
+	}
 
 // Entry is the routing-relevant slice of a filer entry. SuccessorModTime
 // and NoncurrentIndex are populated only on versioned-bucket walks; the
@@ -76,6 +83,12 @@ type WalkOptions struct {
 // actions. SCAN_AT_DATE actions are skipped (their bootstrap is scheduled
 // separately).
 func Walk(ctx context.Context, snap *engine.Snapshot, bucket string, list ListFunc, dispatch Dispatcher, opts WalkOptions) (Checkpoint, error) {
+	total := 0
+	// TODO: Get total entries for bucket? For now, we only instrument completion progress.
+	// We'll report progress based on completed entries vs total if available.
+	stats.S3LifecycleBootstrapProgressGauge.WithLabelValues(bucket).Set(0)
+	defer stats.S3LifecycleBootstrapProgressGauge.WithLabelValues(bucket).Set(1)
+
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now().UTC()

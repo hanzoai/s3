@@ -730,6 +730,30 @@ var (
 			Help:      "Per-shard timestamp (UnixNano) of the most recent successful walker fire. 0 means the shard hasn't completed a walk yet.",
 		}, []string{"shard"})
 
+	S3LifecycleBlockerCountGauge = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: Namespace,
+			Subsystem: "s3_lifecycle",
+			Name:      "blocker_count",
+			Help:      "Current number of active lifecycle blocker records by stream kind and bucket.",
+		}, []string{"stream_kind", "bucket"})
+
+	S3LifecycleRetryCounter = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: Namespace,
+			Subsystem: "s3_lifecycle",
+			Name:      "retry_total",
+			Help:      "Total count of LifecycleDelete retries per stream/key.",
+		}, []string{"stream_kind", "bucket"})
+
+	S3LifecycleBootstrapProgressGauge = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: Namespace,
+			Subsystem: "s3_lifecycle",
+			Name:      "bootstrap_progress_ratio",
+			Help:      "Bootstrap completion ratio (0.0 to 1.0) for active bucket walks.",
+		}, []string{"bucket"})
+
 	AdminMaintenanceTasksByStatus = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: Namespace,
@@ -891,6 +915,9 @@ func init() {
 	Gather.MustRegister(S3LifecycleDailyRunShardDurationSeconds)
 	Gather.MustRegister(S3LifecycleDailyRunEventsScanned)
 	Gather.MustRegister(S3LifecycleDailyRunLastWalkedNs)
+	Gather.MustRegister(S3LifecycleBlockerCountGauge)
+	Gather.MustRegister(S3LifecycleRetryCounter)
+	Gather.MustRegister(S3LifecycleBootstrapProgressGauge)
 
 	Gather.MustRegister(UploadErrorCounter)
 

@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/bootstrap"
+	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/stats"
 	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/engine"
-	"github.com/hanzoai/s3/s3/stats"
 	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
 	"golang.org/x/time/rate"
 )
@@ -75,12 +75,16 @@ func (d *WalkerDispatcher) Delete(ctx context.Context, action *engine.CompiledAc
 	}
 	res, err := d.Client.LifecycleDelete(ctx, in)
 	if err != nil {
+		stats.S3LifecycleRetryCounter.Inc()
 		// "RPC_ERROR" matches the streaming dispatcher and processMatches
 		// labels so transport-class failures aggregate under one key.
 		stats.S3LifecycleDispatchCounter.WithLabelValues(action.Bucket, kindLabel, "RPC_ERROR").Inc()
 		return fmt.Errorf("walker dispatch %s/%s %s: %w", action.Bucket, objectPath, action.Key.ActionKind, err)
 	}
 	stats.S3LifecycleDispatchCounter.WithLabelValues(action.Bucket, kindLabel, outcomeLabel(res.Outcome)).Inc()
+	if res.Outcome == s3_lifecyclewire.LifecycleDeleteOutcomeBlocked {
+		stats.S3LifecycleBlockerCountGauge.Inc()
+	}
 	switch res.Outcome {
 	case s3_lifecyclewire.LifecycleDeleteOutcomeDone,
 		s3_lifecyclewire.LifecycleDeleteOutcomeNoopResolved,

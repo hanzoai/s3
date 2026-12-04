@@ -8,6 +8,7 @@ import (
 
 	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
 	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/router"
+	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/stats"
 	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
 )
 
@@ -37,9 +38,13 @@ func dispatchWithRetry(ctx context.Context, client LifecycleClient, m router.Mat
 	backoff := transportRetryInitial
 	var lastErr error
 	for attempt := 1; attempt <= transportRetryAttempts; attempt++ {
+		stats.S3LifecycleRetryCounter.Inc()
 		res, err := client.LifecycleDelete(ctx, in)
 		if err == nil {
-			return res.Outcome, nil
+			if res.Outcome == s3_lifecyclewire.LifecycleDeleteOutcomeBlocked {
+			stats.S3LifecycleBlockerCountGauge.Inc()
+		}
+		return res.Outcome, nil
 		}
 		// Context cancellation is shutdown, not a transport flake.
 		// Surface it immediately so the caller halts and tomorrow
