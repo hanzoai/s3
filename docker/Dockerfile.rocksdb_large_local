@@ -5,7 +5,7 @@ RUN mkdir -p /go/src/github.com/hanzo/
 ADD . /go/src/github.com/hanzoai/s3
 RUN ls -al /go/src/github.com/hanzo/ && \
   cd /go/src/github.com/hanzoai/s3/s3 \
-  && export LDFLAGS="-X github.com/hanzoai/s3/s3/util/version.COMMIT=$(git rev-parse --short HEAD)" \
+  && export LDFLAGS="-X hanzo.ai/s3/s3/util/version.COMMIT=$(git rev-parse --short HEAD)" \
   && go install -tags "5BytesOffset rocksdb" -ldflags "-extldflags -static ${LDFLAGS}"
 
 

@@ -8,7 +8,7 @@ import (
 
 	gorocksdb "github.com/linxGnu/grocksdb"
 
-	"github.com/hanzoai/s3/s3/filer"
+	"hanzo.ai/s3/s3/filer"
 )
 
 type TTLFilter struct {

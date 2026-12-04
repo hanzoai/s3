@@ -8,14 +8,14 @@
 // Dispatch/Serve for the server side, and Dial/NewClient/Client for callers.
 //
 // The bytes ARE the message: requests/responses cross the wire as zero-copy
-// mountwire buffers over the canonical github.com/zap-proto/go transport — no
+// mountwire buffers over the canonical zap-proto.io/go transport — no
 // struct, no marshal, no protobuf, no gRPC. The real S3 mount endpoint
 // (HanzoMount gRPC server) implements Mounter; tests use an in-memory stub.
 
 package mountwire
 
 import (
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // Mounter is the backend the ZAP mount service delegates to. It is the engine's

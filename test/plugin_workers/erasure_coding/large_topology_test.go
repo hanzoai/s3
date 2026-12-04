@@ -8,13 +8,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	pluginworker "github.com/hanzoai/s3/s3/plugin/worker"
-	"github.com/hanzoai/s3/s3/worker/tasks/erasure_coding"
-	pluginworkers "github.com/hanzoai/s3/test/plugin_workers"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	pluginworker "hanzo.ai/s3/s3/plugin/worker"
+	"hanzo.ai/s3/s3/worker/tasks/erasure_coding"
+	pluginworkers "hanzo.ai/s3/test/plugin_workers"
 )
 
 func TestErasureCodingDetectionLargeTopology(t *testing.T) {

@@ -11,13 +11,13 @@ import (
 	"github.com/luxfi/database/factory"
 	log "github.com/luxfi/log"
 
-	"github.com/hanzoai/s3/s3/storage/idx"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/storage/idx"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/util"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/storage/needle_map"
-	. "github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/storage/needle_map"
+	. "hanzo.ai/s3/s3/storage/types"
 )
 
 // needleMapBackend is the lux-canonical key-value backend for the on-disk

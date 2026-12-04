@@ -3,7 +3,7 @@ package mount
 import (
 	"sync"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 type LockedEntry struct {

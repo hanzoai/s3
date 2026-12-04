@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/worker/tasks"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/worker/tasks"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // BaseTypedTask provides a base implementation for typed tasks with logger support

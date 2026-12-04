@@ -13,7 +13,7 @@
 // the streaming ordinals, and masterwire.Dispatch short-circuits them with
 // ErrStreamingNotWired rather than degrading a stream to one request->one
 // response. This adapter wires the REAL duplex primitive shipped by
-// github.com/zap-proto/go/transport (Conn.OpenStream on the client,
+// zap-proto.io/go/transport (Conn.OpenStream on the client,
 // transport.ListenStream + a StreamHandler on the server, Stream.Send/Recv on
 // both ends). The reserved masterwire ordinals are reused as each stream's
 // open-method id, so the wire numbering stays stable and the unary stub and this
@@ -35,8 +35,8 @@ import (
 	"context"
 	"io"
 
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
-	"github.com/zap-proto/go/transport"
+	masterwire "hanzo.ai/s3/s3/wire/master"
+	"zap-proto.io/go/transport"
 )
 
 // Ordinals each streaming RPC opens with — the SAME ids the generated unary

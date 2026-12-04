@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/super_block"
 )
 
 func init() {

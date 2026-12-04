@@ -10,10 +10,10 @@ import (
 
 	"github.com/karlseguin/ccache/v2"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/iam/policy"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/iam/policy"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // RoleStore defines the interface for storing IAM role definitions

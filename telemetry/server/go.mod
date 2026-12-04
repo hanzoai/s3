@@ -1,11 +1,11 @@
-module github.com/hanzoai/s3/telemetry/server
+module hanzo.ai/s3/telemetry/server
 
 go 1.27.1
 
 require (
-	github.com/hanzoai/s3 v0.0.0-00010101000000-000000000000
 	github.com/prometheus/client_golang v1.23.2
 	google.golang.org/protobuf v1.36.11
+	hanzo.ai/s3 v0.0.0-00010101000000-000000000000
 )
 
 require (
@@ -19,4 +19,4 @@ require (
 	golang.org/x/sys v0.47.0 // indirect
 )
 
-replace github.com/hanzoai/s3 => ../..
+replace hanzo.ai/s3 => ../..

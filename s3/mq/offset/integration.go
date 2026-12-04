@@ -5,9 +5,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
-	mq_agentwire "github.com/hanzoai/s3/s3/wire/mq_agent"
-	mq_schemawire "github.com/hanzoai/s3/s3/wire/mq_schema"
+	"hanzo.ai/s3/s3/pb/schema_pb"
+	mq_agentwire "hanzo.ai/s3/s3/wire/mq_agent"
+	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
 )
 
 // SMQOffsetIntegration provides integration between offset management and SMQ broker

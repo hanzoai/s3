@@ -7,9 +7,9 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
 )
 
 // BrokerConnectToBalancer connects to the broker balancer and sends stats

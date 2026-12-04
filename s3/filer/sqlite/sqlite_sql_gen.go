@@ -5,7 +5,7 @@ package sqlite
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/filer/abstract_sql"
+	"hanzo.ai/s3/s3/filer/abstract_sql"
 )
 
 // SqlGenSqlite generates the SQL dialect used by the SQLite filer store.

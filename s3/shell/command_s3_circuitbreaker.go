@@ -10,11 +10,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	s3wire "github.com/hanzoai/s3/s3/wire/s3"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	s3wire "hanzo.ai/s3/s3/wire/s3"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // LoadConfig and SaveConfig are the persistence seam for the circuit-breaker

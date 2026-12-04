@@ -3,7 +3,7 @@
 package mq_agentwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // Messages for the HanzoMessagingAgent service. Singular message fields

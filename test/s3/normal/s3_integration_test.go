@@ -24,11 +24,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/hanzoai/s3/test/testutil"
-	"github.com/hanzoai/s3/test/volume_server/framework"
-	"github.com/hanzoai/s3/s3/command"
-	"github.com/hanzoai/s3/s3/glog"
-	flag "github.com/hanzoai/s3/s3/util/fla9"
+	"hanzo.ai/s3/test/testutil"
+	"hanzo.ai/s3/test/volume_server/framework"
+	"hanzo.ai/s3/s3/command"
+	"hanzo.ai/s3/s3/glog"
+	flag "hanzo.ai/s3/s3/util/fla9"
 )
 
 const (

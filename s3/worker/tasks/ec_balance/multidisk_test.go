@@ -3,8 +3,8 @@ package ec_balance
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
 )
 
 // These cover the worker execution layer (ec_balance_task.go). The shard-balance

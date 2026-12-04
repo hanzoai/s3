@@ -3,7 +3,7 @@ package reader
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 func key(b string, kind s3lifecycle.ActionKind) s3lifecycle.ActionKey {

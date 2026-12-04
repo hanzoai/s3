@@ -1,7 +1,7 @@
 package maintenance
 
 import (
-	"github.com/hanzoai/s3/s3/admin/config"
+	"hanzo.ai/s3/s3/admin/config"
 )
 
 // Type aliases for backward compatibility

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/iam/policy"
-	"github.com/hanzoai/s3/s3/iam/sts"
+	"hanzo.ai/s3/s3/iam/policy"
+	"hanzo.ai/s3/s3/iam/sts"
 )
 
 func newAuditableManager(t *testing.T) (*IAMManager, *MemoryAuditSink) {

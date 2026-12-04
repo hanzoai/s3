@@ -8,12 +8,12 @@ import (
 	"path"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
-	stats_collect "github.com/hanzoai/s3/s3/stats"
-	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
+	stats_collect "hanzo.ai/s3/s3/stats"
+	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
 )
 
 // Compile-time check: S3ApiServer is the live LifecycleDeleter backing the

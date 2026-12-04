@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/broker/brokerpb"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/broker/brokerpb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
+	"zap-proto.io/go/transport"
 )
 
 type KeyedTimestamp struct {

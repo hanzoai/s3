@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	"github.com/aws/aws-sdk-go/service/iam"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 func newErrorResponse(errCode string, errMsg string, requestID string) ErrorResponse {

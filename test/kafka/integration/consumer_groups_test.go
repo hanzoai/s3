@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/IBM/sarama"
-	"github.com/hanzoai/s3/test/kafka/internal/testutil"
+	"hanzo.ai/s3/test/kafka/internal/testutil"
 )
 
 // TestConsumerGroups tests consumer group functionality

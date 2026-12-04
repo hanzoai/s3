@@ -9,7 +9,7 @@ ldflags_extra ?= -extldflags -static
 
 binary:
 	export SWCOMMIT=$(shell git rev-parse --short HEAD)
-	export SWLDFLAGS="-X github.com/hanzoai/s3/s3/util/version.COMMIT=$(SWCOMMIT)"
+	export SWLDFLAGS="-X hanzo.ai/s3/s3/util/version.COMMIT=$(SWCOMMIT)"
 	cd ../s3 && CGO_ENABLED=$(cgo) GOOS=linux go build $(options) -tags "$(tags)" -ldflags "-s -w $(ldflags_extra) $(SWLDFLAGS)" -o s3_binary && mv s3_binary ../docker/s3
 	cd ../other/mq_client_example/agent_pub_record && CGO_ENABLED=$(cgo) GOOS=linux go build && mv agent_pub_record ../../../docker/
 	cd ../other/mq_client_example/agent_sub_record && CGO_ENABLED=$(cgo) GOOS=linux go build && mv agent_sub_record ../../../docker/

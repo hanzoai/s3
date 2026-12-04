@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/mq/kafka/consumer"
+	"hanzo.ai/s3/s3/mq/kafka/consumer"
 )
 
 // Heartbeat API (key 12) - Consumer group heartbeat

@@ -13,8 +13,8 @@ import (
 
 	"s3-rdma-sidecar/pkg/rdma"
 
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/types"
 	"github.com/sirupsen/logrus"
 )
 

@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
+	masterwire "hanzo.ai/s3/s3/wire/master"
 )
 
 const (

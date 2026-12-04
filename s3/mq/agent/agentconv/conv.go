@@ -12,8 +12,8 @@
 package agentconv
 
 import (
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
-	mq_schemawire "github.com/hanzoai/s3/s3/wire/mq_schema"
+	"hanzo.ai/s3/s3/pb/schema_pb"
+	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
 )
 
 // --- Topic ---

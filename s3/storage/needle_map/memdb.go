@@ -10,9 +10,9 @@ import (
 	"github.com/syndtr/goleveldb/leveldb/opt"
 	"github.com/syndtr/goleveldb/leveldb/storage"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/storage/idx"
-	. "github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/storage/idx"
+	. "hanzo.ai/s3/s3/storage/types"
 )
 
 // This map uses in memory level db

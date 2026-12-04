@@ -3,7 +3,7 @@ package s3_lifecycle
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 const (

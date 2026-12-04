@@ -3,11 +3,11 @@ package broker
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/log_buffer"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/log_buffer"
 )
 
 // OffsetAssignmentFunc is a function type for assigning offsets to messages

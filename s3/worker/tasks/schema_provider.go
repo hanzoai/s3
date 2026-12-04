@@ -3,7 +3,7 @@ package tasks
 import (
 	"sync"
 
-	"github.com/hanzoai/s3/s3/admin/config"
+	"hanzo.ai/s3/s3/admin/config"
 )
 
 // TaskConfigSchema defines the schema for task configuration

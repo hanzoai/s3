@@ -10,27 +10,27 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/util/version"
 
 	"slices"
 
 	"github.com/gorilla/mux"
 	"github.com/spf13/viper"
 
-	stats_collect "github.com/hanzoai/s3/s3/stats"
+	stats_collect "hanzo.ai/s3/s3/stats"
 
-	"github.com/hanzoai/s3/s3/util/grace"
+	"hanzo.ai/s3/s3/util/grace"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/svc/master"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/security"
-	s3server "github.com/hanzoai/s3/s3/server"
-	"github.com/hanzoai/s3/s3/storage/backend"
-	"github.com/hanzoai/s3/s3/util"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
-	masterstream "github.com/hanzoai/s3/s3/wire/master/masterstream"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/svc/master"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/security"
+	s3server "hanzo.ai/s3/s3/server"
+	"hanzo.ai/s3/s3/storage/backend"
+	"hanzo.ai/s3/s3/util"
+	masterwire "hanzo.ai/s3/s3/wire/master"
+	masterstream "hanzo.ai/s3/s3/wire/master/masterstream"
+	"zap-proto.io/go/transport"
 )
 
 var (

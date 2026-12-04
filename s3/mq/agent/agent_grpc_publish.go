@@ -3,9 +3,9 @@ package agent
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/mq/agent/agentconv"
-	mq_agentwire "github.com/hanzoai/s3/s3/wire/mq_agent"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/mq/agent/agentconv"
+	mq_agentwire "hanzo.ai/s3/s3/wire/mq_agent"
+	"zap-proto.io/go/transport"
 )
 
 // PublishRecord serves the HanzoMessagingAgent PublishRecord bidirectional

@@ -6,7 +6,7 @@ import (
 
 	"github.com/luxfi/database"
 
-	"github.com/hanzoai/s3/s3/filer"
+	"hanzo.ai/s3/s3/filer"
 )
 
 func (store *LuxDBStore) KvPut(ctx context.Context, key []byte, value []byte) (err error) {

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/linkedin/goavro/v2"
-	schema_pb "github.com/hanzoai/s3/s3/pb/schema_pb"
+	schema_pb "hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // LoadTestMessage represents the test message structure

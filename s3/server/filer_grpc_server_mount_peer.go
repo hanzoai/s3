@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // mountPeerRegistrySweepInterval is how often the filer evicts expired mount

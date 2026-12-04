@@ -7,11 +7,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/util/chunk_cache"
-	util_http "github.com/hanzoai/s3/s3/util/http"
-	"github.com/hanzoai/s3/s3/util/mem"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/util/chunk_cache"
+	util_http "hanzo.ai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/util/mem"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 type ReaderCache struct {

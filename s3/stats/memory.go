@@ -3,7 +3,7 @@ package stats
 import (
 	"runtime"
 
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 func MemStat() *volume_server_pb.MemStatus {

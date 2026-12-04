@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/sequence"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/sequence"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 // MockGrpcDialOption simulates grpc connection for testing

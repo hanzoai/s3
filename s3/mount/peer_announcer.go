@@ -6,8 +6,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	mount_peerwire "github.com/hanzoai/s3/s3/wire/mount_peer"
+	"hanzo.ai/s3/s3/glog"
+	mount_peerwire "hanzo.ai/s3/s3/wire/mount_peer"
 )
 
 // PeerAnnouncer batches and flushes ChunkAnnounce RPCs to the

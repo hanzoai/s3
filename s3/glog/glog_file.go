@@ -29,7 +29,7 @@ import (
 	"sync"
 	"time"
 
-	flag "github.com/hanzoai/s3/s3/util/fla9"
+	flag "hanzo.ai/s3/s3/util/fla9"
 )
 
 // MaxSize is the maximum size of a log file in bytes.

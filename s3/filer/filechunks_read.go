@@ -4,7 +4,7 @@ import (
 	"container/list"
 	"slices"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 func readResolvedChunks(chunks []*filer_pb.FileChunk, startOffset int64, stopOffset int64) (visibles *IntervalList[*VisibleInterval]) {

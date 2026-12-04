@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync/atomic"
 
-	reqid "github.com/hanzoai/s3/s3/util/request_id"
+	reqid "hanzo.ai/s3/s3/util/request_id"
 )
 
 const requestIDField = "request_id"

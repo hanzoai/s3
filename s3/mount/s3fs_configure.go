@@ -3,7 +3,7 @@ package mount
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // Configure implements mountwire.Mounter — it applies a quota change pushed over

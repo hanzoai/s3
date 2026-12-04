@@ -7,11 +7,11 @@ import (
 	"io"
 	"time"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/filer_client"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/filer_client"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // ConsumerGroupPosition represents a consumer's position in a partition

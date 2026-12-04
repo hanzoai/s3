@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 // ErrNotWriter is returned by allocation and the metadata-mutating master RPCs

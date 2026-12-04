@@ -4,9 +4,9 @@ import (
 	"net"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 
-	"github.com/hanzoai/s3/s3/stats"
+	"hanzo.ai/s3/s3/stats"
 )
 
 // Listener wraps a net.Listener, and gives a place to store the timeout

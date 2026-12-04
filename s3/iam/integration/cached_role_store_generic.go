@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/iam/policy"
-	"github.com/hanzoai/s3/s3/iam/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/iam/policy"
+	"hanzo.ai/s3/s3/iam/util"
 )
 
 // RoleStoreAdapter adapts RoleStore interface to CacheableStore[*RoleDefinition]

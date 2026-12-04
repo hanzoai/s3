@@ -4,9 +4,9 @@ import (
 	"fmt"
 
 	cmap "github.com/orcaman/concurrent-map/v2"
-	"github.com/hanzoai/s3/s3/filer_client"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/filer_client"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 type TopicConsumerGroups struct {

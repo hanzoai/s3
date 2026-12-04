@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/credential"
-	_ "github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/credential"
+	_ "hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 func TestGetRequestDataReader_ChunkedEncodingWithoutIAM(t *testing.T) {

@@ -9,11 +9,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/test/volume_server/framework"
-	"github.com/hanzoai/s3/test/volume_server/matrix"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/test/volume_server/framework"
+	"hanzo.ai/s3/test/volume_server/matrix"
 )
 
 // One reachable replica + one unreachable: the reachable delete still

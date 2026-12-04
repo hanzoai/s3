@@ -10,7 +10,7 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import (
 	"fmt"
-	"github.com/hanzoai/s3/s3/admin/dash"
+	"hanzo.ai/s3/s3/admin/dash"
 )
 
 func S3Buckets(data dash.S3BucketsData) templ.Component {

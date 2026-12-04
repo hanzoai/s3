@@ -3,7 +3,7 @@
 package workerwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // TaskParams.task_params oneof tags (proto field numbers, stable wire ids).

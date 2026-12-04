@@ -5,14 +5,14 @@ import (
 	"io"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util/mem"
+	"hanzo.ai/s3/s3/util/mem"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/backend"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	. "github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/backend"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/super_block"
+	. "hanzo.ai/s3/s3/storage/types"
 )
 
 const PagedReadLimit = 1024 * 1024

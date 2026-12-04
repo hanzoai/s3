@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	jsonpb "google.golang.org/protobuf/encoding/protojson"
 )
 

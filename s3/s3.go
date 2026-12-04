@@ -13,14 +13,14 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	s3server "github.com/hanzoai/s3/s3/server"
-	"github.com/hanzoai/s3/s3/util"
-	flag "github.com/hanzoai/s3/s3/util/fla9"
+	s3server "hanzo.ai/s3/s3/server"
+	"hanzo.ai/s3/s3/util"
+	flag "hanzo.ai/s3/s3/util/fla9"
 
 	"github.com/getsentry/sentry-go"
-	"github.com/hanzoai/s3/s3/command"
-	"github.com/hanzoai/s3/s3/glog"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/command"
+	"hanzo.ai/s3/s3/glog"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 var IsDebug *bool

@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/hanzoai/s3/s3/admin/dash"
+	"hanzo.ai/s3/s3/admin/dash"
 )
 
 func IcebergNamespaces(data dash.IcebergNamespacesData) templ.Component {

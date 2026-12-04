@@ -13,10 +13,10 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/sftpd/auth"
-	"github.com/hanzoai/s3/s3/sftpd/user"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/sftpd/auth"
+	"hanzo.ai/s3/s3/sftpd/user"
 )
 
 // SFTPService holds configuration for the SFTP service.

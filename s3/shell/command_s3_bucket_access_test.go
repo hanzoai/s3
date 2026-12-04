@@ -6,7 +6,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 func TestUpdateBucketActions_SetActions(t *testing.T) {

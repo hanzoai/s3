@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
-	"github.com/hanzoai/s3/s3/security"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/security"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 // IamGrpcServer implements the IAM service on the filer over the ZAP transport.

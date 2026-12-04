@@ -7,7 +7,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // echoAdmin is an in-package WorkerStreamServer used by the round-trip test: it
@@ -67,7 +67,7 @@ func (e echoAdmin) reply(stream *AdminStream, reqEnv []byte) {
 }
 
 // TestWorkerStreamRoundTrip proves the WorkerService.WorkerStream bidi stream
-// over the canonical github.com/zap-proto/go transport across a real TCP
+// over the canonical zap-proto.io/go transport across a real TCP
 // socket: WorkerMessage frames cross up, AdminMessage frames cross back, all as
 // zero-copy ZAP buffers — no HTTP, no protobuf, no marshal.
 func TestWorkerStreamRoundTrip(t *testing.T) {

@@ -14,14 +14,14 @@ import (
 	"sync"
 
 	"github.com/aws/aws-sdk-go/service/iam"
-	"github.com/hanzoai/s3/s3/glog"
-	iamlib "github.com/hanzoai/s3/s3/iam"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	"github.com/hanzoai/s3/s3/s3api"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
-	"github.com/hanzoai/s3/s3/util/request_id"
+	"hanzo.ai/s3/s3/glog"
+	iamlib "hanzo.ai/s3/s3/iam"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/s3api"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/util/request_id"
 )
 
 // Constants from shared package

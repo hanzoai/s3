@@ -15,9 +15,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	pluginwire "github.com/hanzoai/s3/s3/wire/plugin"
-	zap "github.com/zap-proto/go"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	pluginwire "hanzo.ai/s3/s3/wire/plugin"
+	zap "zap-proto.io/go"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"

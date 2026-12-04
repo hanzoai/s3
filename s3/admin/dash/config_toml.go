@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/worker/tasks/balance"
-	"github.com/hanzoai/s3/s3/worker/tasks/base"
-	"github.com/hanzoai/s3/s3/worker/tasks/erasure_coding"
-	"github.com/hanzoai/s3/s3/worker/tasks/vacuum"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/worker/tasks/balance"
+	"hanzo.ai/s3/s3/worker/tasks/base"
+	"hanzo.ai/s3/s3/worker/tasks/erasure_coding"
+	"hanzo.ai/s3/s3/worker/tasks/vacuum"
 )
 
 // TomlConfig is the subset of viper used to read admin.toml values.

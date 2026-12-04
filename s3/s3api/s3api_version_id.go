@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	s3_constants "github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/glog"
+	s3_constants "hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // Version ID format constants

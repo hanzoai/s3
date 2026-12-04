@@ -5,7 +5,7 @@ package messaging_pb;
 import "mq_schema.proto";
 import "filer.proto";
 
-option go_package = "github.com/hanzoai/s3/s3/pb/mq_pb";
+option go_package = "hanzo.ai/s3/s3/pb/mq_pb";
 option java_package = "hanzofs.mq";
 option java_outer_classname = "MessageQueueProto";
 

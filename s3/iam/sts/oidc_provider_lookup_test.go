@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/iam/providers"
+	"hanzo.ai/s3/s3/iam/providers"
 )
 
 // stubIdentityProvider is the minimal IdentityProvider needed to drive

@@ -7,8 +7,8 @@
 package mq_pb
 
 import (
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	schema_pb "github.com/hanzoai/s3/s3/pb/schema_pb"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	schema_pb "hanzo.ai/s3/s3/pb/schema_pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"

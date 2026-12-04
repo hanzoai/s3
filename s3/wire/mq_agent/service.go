@@ -3,7 +3,7 @@
 //
 // Native ZAP service adapter for HanzoMessagingAgent — the hand-written glue
 // that binds the generated mq_agent wire messages to a real message-queue
-// backend over the canonical github.com/zap-proto/go transport. This is the
+// backend over the canonical zap-proto.io/go transport. This is the
 // mq_agent analogue of s3/object/service.go: it kills gRPC for the agent's
 // four RPCs and replaces them with the SAME wire hanzo and lux share.
 //
@@ -29,8 +29,8 @@
 package mq_agentwire
 
 import (
-	"github.com/zap-proto/go/rpc"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/rpc"
+	"zap-proto.io/go/transport"
 )
 
 // MessagingAgentStore is the backend the ZAP agent service delegates to. It is

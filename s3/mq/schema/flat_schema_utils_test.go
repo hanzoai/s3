@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 func TestSplitFlatSchemaToKeyValue(t *testing.T) {

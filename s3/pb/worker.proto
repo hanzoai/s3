@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package worker_pb;
 
-option go_package = "github.com/hanzoai/s3/s3/pb/worker_pb";
+option go_package = "hanzo.ai/s3/s3/pb/worker_pb";
 
 // WorkerService provides bidirectional communication between admin and worker
 service WorkerService {

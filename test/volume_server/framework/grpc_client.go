@@ -3,10 +3,10 @@ package framework
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/svc/volume"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/svc/volume"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // DialVolumeServer dials the volume server over the native ZAP transport (gRPC is

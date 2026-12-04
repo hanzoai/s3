@@ -3,10 +3,10 @@ package storage
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/stats"
+	"hanzo.ai/s3/s3/stats"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 func (s *Store) CheckCompactVolume(volumeId needle.VolumeId) (float64, error) {

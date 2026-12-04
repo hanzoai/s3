@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/hanzoai/s3/telemetry/proto"
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/telemetry/proto"
+	"hanzo.ai/s3/s3/glog"
 	protobuf "google.golang.org/protobuf/proto"
 )
 

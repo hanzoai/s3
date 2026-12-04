@@ -20,15 +20,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/hanzoai/s3/test/testutil"
-	"github.com/hanzoai/s3/test/volume_server/framework"
-	"github.com/hanzoai/s3/s3/cluster/lock_manager"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	masterclient "github.com/hanzoai/s3/s3/svc/master"
+	"hanzo.ai/s3/test/testutil"
+	"hanzo.ai/s3/test/volume_server/framework"
+	"hanzo.ai/s3/s3/cluster/lock_manager"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	masterclient "hanzo.ai/s3/s3/svc/master"
 	"github.com/stretchr/testify/require"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 const (

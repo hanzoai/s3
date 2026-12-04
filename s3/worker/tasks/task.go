@@ -1,8 +1,8 @@
 package tasks
 
 import (
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // UnsupportedTaskTypeError represents an error for unsupported task types

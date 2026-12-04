@@ -3,7 +3,7 @@ package mount
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 )
 
 func TestFileHandleFullPathFallsBackAfterForget(t *testing.T) {

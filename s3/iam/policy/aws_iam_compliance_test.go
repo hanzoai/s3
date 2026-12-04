@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/util/wildcard"
+	"hanzo.ai/s3/s3/util/wildcard"
 	"github.com/stretchr/testify/assert"
 )
 

@@ -5,8 +5,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 func ReadEntry(masterClient *wdclient.MasterClient, filerClient filer_pb.HanzoFilerClient, dir, name string, byteBuffer *bytes.Buffer) error {

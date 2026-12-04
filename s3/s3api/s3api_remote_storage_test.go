@@ -11,17 +11,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/filerstub"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	filersvc "github.com/hanzoai/s3/s3/svc/filer"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
-	"github.com/hanzoai/s3/s3/wire/filer/filerstream"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filerstub"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	filersvc "hanzo.ai/s3/s3/svc/filer"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
+	"hanzo.ai/s3/s3/wire/filer/filerstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // TestIsInRemoteOnly tests the IsInRemoteOnly method on filer_pb.Entry

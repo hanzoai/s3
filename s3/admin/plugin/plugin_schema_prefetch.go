@@ -5,8 +5,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 const descriptorPrefetchTimeout = 20 * time.Second

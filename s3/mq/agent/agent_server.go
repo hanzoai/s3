@@ -3,9 +3,9 @@ package agent
 import (
 	"sync"
 
-	"github.com/hanzoai/s3/s3/mq/client/pub_client"
-	"github.com/hanzoai/s3/s3/mq/client/sub_client"
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/mq/client/pub_client"
+	"hanzo.ai/s3/s3/mq/client/sub_client"
+	"hanzo.ai/s3/s3/pb"
 )
 
 type SessionId int64

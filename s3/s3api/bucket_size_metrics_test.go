@@ -3,7 +3,7 @@ package s3api
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 // TestCollectCollectionInfoFromTopologyEC verifies that EC-encoded volumes

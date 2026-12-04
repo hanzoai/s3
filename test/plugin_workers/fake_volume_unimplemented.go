@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 // unimplementedVolumeServer fills the volume_server_pb.VolumeServerServer methods

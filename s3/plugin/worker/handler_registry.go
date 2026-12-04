@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // JobCategory groups job types by resource profile so that workers can be

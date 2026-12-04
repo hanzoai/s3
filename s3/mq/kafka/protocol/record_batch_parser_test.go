@@ -3,7 +3,7 @@ package protocol
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/mq/kafka/compression"
+	"hanzo.ai/s3/s3/mq/kafka/compression"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

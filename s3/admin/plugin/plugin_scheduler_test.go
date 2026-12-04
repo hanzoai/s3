@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 func TestLoadSchedulerPolicyUsesAdminConfig(t *testing.T) {

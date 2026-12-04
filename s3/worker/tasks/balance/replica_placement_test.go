@@ -3,10 +3,10 @@ package balance
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/admin/topology"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 func rp(t *testing.T, code string) *super_block.ReplicaPlacement {

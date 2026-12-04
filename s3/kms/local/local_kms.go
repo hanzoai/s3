@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/kms"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/kms"
+	"hanzo.ai/s3/s3/util"
 )
 
 // LocalKMSProvider implements a local, in-memory KMS for development and testing

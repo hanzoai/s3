@@ -1,8 +1,8 @@
 package vacuum
 
 import (
-	"github.com/hanzoai/s3/s3/worker/tasks/base"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/worker/tasks/base"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // Scheduling implements the scheduling logic for vacuum tasks

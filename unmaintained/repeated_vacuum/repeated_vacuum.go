@@ -8,11 +8,11 @@ import (
 	"math/rand"
 	"time"
 
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/util"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/util"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 var (

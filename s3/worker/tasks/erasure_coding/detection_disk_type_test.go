@@ -3,9 +3,9 @@ package erasure_coding
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding/ecbalancer"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/erasure_coding/ecbalancer"
+	"hanzo.ai/s3/s3/worker/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

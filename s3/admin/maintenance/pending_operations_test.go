@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 func TestPendingOperations_ConflictDetection(t *testing.T) {

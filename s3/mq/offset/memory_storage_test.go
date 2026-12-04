@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // recordEntry holds a record with timestamp for TTL cleanup

@@ -15,22 +15,22 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/kms"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
-	"github.com/hanzoai/s3/s3/util/wildcard"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/kms"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/util/wildcard"
+	"hanzo.ai/s3/s3/wdclient"
 
 	// Import KMS providers to register them
-	_ "github.com/hanzoai/s3/s3/kms/local"
-	_ "github.com/hanzoai/s3/s3/kms/lux"
+	_ "hanzo.ai/s3/s3/kms/local"
+	_ "hanzo.ai/s3/s3/kms/lux"
 )
 
 type Action string

@@ -3,8 +3,8 @@ package s3server
 import (
 	"context"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 func (fs *FilerServer) KvGet(ctx context.Context, req *filer_pb.KvGetRequest) (*filer_pb.KvGetResponse, error) {

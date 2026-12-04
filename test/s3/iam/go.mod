@@ -1,4 +1,4 @@
-module github.com/hanzoai/s3/test/s3/iam
+module hanzo.ai/s3/test/s3/iam
 
 go 1.26.8
 

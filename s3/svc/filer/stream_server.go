@@ -19,9 +19,9 @@ package filer
 import (
 	"context"
 
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
-	"github.com/hanzoai/s3/s3/wire/filer/filerstream"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
+	"hanzo.ai/s3/s3/wire/filer/filerstream"
 )
 
 // ListEntriesRespToWire builds a zero-copy ListEntriesResponse wire frame.

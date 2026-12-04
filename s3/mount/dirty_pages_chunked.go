@@ -5,9 +5,9 @@ import (
 	"io"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mount/page_writer"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mount/page_writer"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 type ChunkedDirtyPages struct {

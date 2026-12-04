@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	pluginwire "github.com/hanzoai/s3/s3/wire/plugin"
+	pluginwire "hanzo.ai/s3/s3/wire/plugin"
 )
 
 // stubAdmin is an in-memory Admin for the round-trip test. It does NOT touch
@@ -82,7 +82,7 @@ func (a *stubAdmin) ServeWorker(init pluginwire.WorkerToAdminMessage, s *ServerS
 }
 
 // TestWorkerStreamRoundTrip proves the bidirectional PluginControlService
-// stream over the canonical github.com/zap-proto/go transport across a real TCP
+// stream over the canonical zap-proto.io/go transport across a real TCP
 // socket: every frame crosses as a zero-copy pluginwire buffer framed as a
 // stream message — no HTTP, no protobuf, no struct marshaling.
 func TestWorkerStreamRoundTrip(t *testing.T) {

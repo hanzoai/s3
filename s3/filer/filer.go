@@ -9,23 +9,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3bucket"
+	"hanzo.ai/s3/s3/s3api/s3bucket"
 
-	"github.com/hanzoai/s3/s3/cluster/lock_manager"
-	"github.com/hanzoai/s3/s3/filer/empty_folder_cleanup"
+	"hanzo.ai/s3/s3/cluster/lock_manager"
+	"hanzo.ai/s3/s3/filer/empty_folder_cleanup"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/log_buffer"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/log_buffer"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 const (

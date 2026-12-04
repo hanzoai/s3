@@ -7,7 +7,7 @@ import (
 
 	"github.com/gorilla/mux"
 	"github.com/gorilla/sessions"
-	"github.com/hanzoai/s3/s3/admin/dash"
+	"hanzo.ai/s3/s3/admin/dash"
 )
 
 func TestSetupRoutes_RegistersPluginSchedulerStatesAPI_NoAuth(t *testing.T) {

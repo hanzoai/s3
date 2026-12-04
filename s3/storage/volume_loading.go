@@ -4,14 +4,14 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/storage/types"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/backend"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/backend"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/util"
 )
 
 func loadVolumeWithoutIndex(dirname string, collection string, id needle.VolumeId, needleMapKind NeedleMapKind, ver needle.Version) (v *Volume, err error) {

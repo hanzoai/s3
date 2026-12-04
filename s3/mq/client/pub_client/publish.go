@@ -5,10 +5,10 @@ import (
 	"time"
 
 	"github.com/golang/protobuf/proto"
-	"github.com/hanzoai/s3/s3/mq/pub_balancer"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/mq/pub_balancer"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/util"
 )
 
 func (p *TopicPublisher) Publish(key, value []byte) error {

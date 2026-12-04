@@ -4,9 +4,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/sequence"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/sequence"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 func addr(s string) pb.ServerAddress { return pb.ServerAddress(s) }

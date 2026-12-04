@@ -3,10 +3,10 @@ package mount
 import (
 	"sync/atomic"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 var _ = filer_pb.FilerClient(&WFS{})

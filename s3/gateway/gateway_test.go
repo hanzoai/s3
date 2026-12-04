@@ -21,10 +21,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
-	"github.com/hanzoai/s3/s3/credential"
-	_ "github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/s3api"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/credential"
+	_ "hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/s3api"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 var (

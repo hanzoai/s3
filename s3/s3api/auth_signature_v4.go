@@ -34,11 +34,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/hanzoai/s3/s3/glog"
-	s3_iam "github.com/hanzoai/s3/s3/iam"
+	"hanzo.ai/s3/s3/glog"
+	s3_iam "hanzo.ai/s3/s3/iam"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 func (iam *IdentityAccessManagement) reqSignatureV4Verify(r *http.Request) (*Identity, s3err.ErrorCode) {

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/topology"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/topology"
 )
 
 // ErrSchainNotWired is returned by the schain-backed Coordinator's allocation

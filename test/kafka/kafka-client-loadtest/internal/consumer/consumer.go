@@ -13,10 +13,10 @@ import (
 
 	"github.com/IBM/sarama"
 	"github.com/linkedin/goavro/v2"
-	"github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/config"
-	"github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/metrics"
-	pb "github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/schema/pb"
-	"github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/tracker"
+	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/config"
+	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/metrics"
+	pb "hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/schema/pb"
+	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/tracker"
 	"google.golang.org/protobuf/proto"
 )
 

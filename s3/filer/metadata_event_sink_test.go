@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/log_buffer"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/log_buffer"
 )
 
 func TestNotifyUpdateEventRecordsRequestMetadataEvent(t *testing.T) {

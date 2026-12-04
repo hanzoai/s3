@@ -4,8 +4,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/super_block"
 )
 
 // Corrupt .idx made NewSortedFileNeedleMap return a typed-nil into v.nm;

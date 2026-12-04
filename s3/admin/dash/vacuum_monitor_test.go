@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 
-	adminplugin "github.com/hanzoai/s3/s3/admin/plugin"
+	adminplugin "hanzo.ai/s3/s3/admin/plugin"
 )
 
 // TestVacuumMonitorStateTransitions verifies the state transition logic that

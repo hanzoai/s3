@@ -11,9 +11,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 func logEntriesAt(tsNs ...int64) []*filer_pb.LogEntry {

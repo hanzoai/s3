@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/iam/integration"
-	"github.com/hanzoai/s3/s3/iam/policy"
-	"github.com/hanzoai/s3/s3/iam/sts"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/iam/integration"
+	"hanzo.ai/s3/s3/iam/policy"
+	"hanzo.ai/s3/s3/iam/sts"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3err"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

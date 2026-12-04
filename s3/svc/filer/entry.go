@@ -4,7 +4,7 @@
 // Package filerzap is the gRPC→ZAP migration layer for the filer service: it
 // converts the protobuf filer aggregate types (filer_pb) to and from their
 // zero-copy ZAP wire encodings (filerwire), so the filer can serve and be
-// called over the canonical github.com/zap-proto/go transport instead of gRPC.
+// called over the canonical zap-proto.io/go transport instead of gRPC.
 //
 // The Entry graph (Entry → FuseAttributes, []FileChunk → FileId, RemoteEntry,
 // extended map) is the single most-referenced shape in the filer's 34-method
@@ -17,8 +17,8 @@
 package filer
 
 import (
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
 )
 
 // --- FileId ---

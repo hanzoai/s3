@@ -1,9 +1,9 @@
 package ecbalancer
 
 import (
-	"github.com/hanzoai/s3/s3/admin/topology"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
 )
 
 // FromActiveTopology builds a Topology snapshot from the cluster's ActiveTopology

@@ -1,8 +1,8 @@
 package example
 
 import (
-	"github.com/hanzoai/s3/s3/mq/schema"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/mq/schema"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 type MyRecord struct {

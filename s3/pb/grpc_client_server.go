@@ -10,18 +10,18 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/svc/mq"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/svc/mq"
+	"hanzo.ai/s3/s3/util"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/svc/master"
-	"github.com/hanzoai/s3/s3/svc/volume"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/svc/master"
+	"hanzo.ai/s3/s3/svc/volume"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 var (

@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/util/chunk_cache"
-	"github.com/hanzoai/s3/s3/util/mem"
-	mount_peerwire "github.com/hanzoai/s3/s3/wire/mount_peer"
-	zap "github.com/zap-proto/go"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/util/chunk_cache"
+	"hanzo.ai/s3/s3/util/mem"
+	mount_peerwire "hanzo.ai/s3/s3/wire/mount_peer"
+	zap "zap-proto.io/go"
+	"zap-proto.io/go/transport"
 )
 
 // fetchChunkStreamSize is the frame size used when server-streaming a chunk's

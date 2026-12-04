@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/linkedin/goavro/v2"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // AvroDecoder handles Avro schema decoding and conversion to HanzoMQ format

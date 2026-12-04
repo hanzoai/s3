@@ -9,13 +9,13 @@ import (
 
 	"github.com/spf13/viper"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/util"
 )
 
 var (

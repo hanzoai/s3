@@ -8,9 +8,9 @@ import (
 	"io"
 	"os"
 
-	"github.com/hanzoai/s3/s3/s3api/policy_engine"
-	"github.com/hanzoai/s3/s3/util"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/s3api/policy_engine"
+	"hanzo.ai/s3/s3/util"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 func init() {

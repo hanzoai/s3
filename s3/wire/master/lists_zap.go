@@ -3,7 +3,7 @@
 package masterwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // Shared list/element helpers for every message builder/reader in the package.

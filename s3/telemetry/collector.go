@@ -3,10 +3,10 @@ package telemetry
 import (
 	"time"
 
-	"github.com/hanzoai/s3/telemetry/proto"
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/topology"
+	"hanzo.ai/s3/telemetry/proto"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/topology"
 )
 
 // Collector gathers telemetry data from a Hanzo cluster

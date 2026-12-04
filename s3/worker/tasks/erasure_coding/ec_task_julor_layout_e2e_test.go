@@ -11,13 +11,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/test/volume_server/framework"
-	"github.com/hanzoai/s3/test/volume_server/matrix"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/test/volume_server/framework"
+	"hanzo.ai/s3/test/volume_server/matrix"
+	"zap-proto.io/go/transport"
 )
 
 // Reproduces the issue-9478 volume-13 layout end to end on a multi-server,

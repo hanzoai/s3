@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/storage/needle_map"
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/storage/needle_map"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 func TestBuildUnionFromMultipleIndexDatabases(t *testing.T) {

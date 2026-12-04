@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/gorilla/mux"
-	"github.com/hanzoai/s3/s3/admin/plugin"
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/admin/plugin"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 func TestExpirePluginJobAPI(t *testing.T) {

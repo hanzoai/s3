@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package skiplist;
 
-option go_package = "github.com/hanzoai/s3/s3/util/skiplist";
+option go_package = "hanzo.ai/s3/s3/util/skiplist";
 
 message SkipListProto {
   repeated SkipListElementReference start_levels = 1;

@@ -7,11 +7,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/mem"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/mem"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 // chunkPipeResult represents a prefetched chunk streaming through a pipe.

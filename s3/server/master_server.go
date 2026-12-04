@@ -13,25 +13,25 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/cluster/maintenance"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/telemetry"
+	"hanzo.ai/s3/s3/cluster/maintenance"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/telemetry"
 
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/pb"
 
 	"github.com/gorilla/mux"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/sequence"
-	"github.com/hanzoai/s3/s3/shell"
-	"github.com/hanzoai/s3/s3/topology"
-	"github.com/hanzoai/s3/s3/util"
-	util_http "github.com/hanzoai/s3/s3/util/http"
-	"github.com/hanzoai/s3/s3/util/version"
-	"github.com/hanzoai/s3/s3/wdclient"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/sequence"
+	"hanzo.ai/s3/s3/shell"
+	"hanzo.ai/s3/s3/topology"
+	"hanzo.ai/s3/s3/util"
+	util_http "hanzo.ai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/wdclient"
 )
 
 const (

@@ -3,8 +3,8 @@ package worker
 import (
 	"fmt"
 
-	wtasks "github.com/hanzoai/s3/s3/worker/tasks"
-	wtypes "github.com/hanzoai/s3/s3/worker/types"
+	wtasks "hanzo.ai/s3/s3/worker/tasks"
+	wtypes "hanzo.ai/s3/s3/worker/types"
 )
 
 // taskLoggerAdapter adapts a tasks.TaskLogger to the types.Logger interface used by tasks

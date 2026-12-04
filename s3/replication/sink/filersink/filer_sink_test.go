@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // entry builds a file entry with the given mtime and size for the update-action

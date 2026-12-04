@@ -5,7 +5,7 @@ package mq_brokerwire
 import (
 	"fmt"
 
-	"github.com/zap-proto/go/rpc"
+	"zap-proto.io/go/rpc"
 )
 
 // Method ordinals for the HanzoMessaging service (stable 1-based wire ids,

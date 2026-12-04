@@ -3,7 +3,7 @@
 package pluginwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // This file carries the detection / execution / job-lifecycle cluster plus the

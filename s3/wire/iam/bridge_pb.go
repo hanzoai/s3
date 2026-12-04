@@ -11,7 +11,7 @@ package iamwire
 //   T (view)   -> *iam_pb.T (<name>FromView): decode an incoming ZAP message.
 
 import (
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 // ---- pb -> Input ----

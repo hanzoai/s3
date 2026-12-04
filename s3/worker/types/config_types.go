@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // WorkerConfig represents the configuration for a worker

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"io"
 
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
-	"github.com/zap-proto/go/transport"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
+	"zap-proto.io/go/transport"
 )
 
 func init() {

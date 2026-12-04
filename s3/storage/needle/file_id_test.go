@@ -3,7 +3,7 @@ package needle
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 func TestParseFileIdFromString(t *testing.T) {

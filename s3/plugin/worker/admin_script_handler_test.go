@@ -8,8 +8,8 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 func TestAdminScriptFilerAddressKeepsGrpcPortOffConvention(t *testing.T) {

@@ -1,8 +1,8 @@
 package shell
 
 import (
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
-	"github.com/zap-proto/go/transport"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
+	"zap-proto.io/go/transport"
 )
 
 // withIamClient invokes fn against the filer's IAM service over the ZAP

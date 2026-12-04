@@ -6,12 +6,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	stats_collect "github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/worker/tasks/balance"
-	"github.com/hanzoai/s3/s3/worker/tasks/erasure_coding"
-	"github.com/hanzoai/s3/s3/worker/tasks/vacuum"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	stats_collect "hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/worker/tasks/balance"
+	"hanzo.ai/s3/s3/worker/tasks/erasure_coding"
+	"hanzo.ai/s3/s3/worker/tasks/vacuum"
 )
 
 // buildPolicyFromTaskConfigs loads task configurations from separate files and builds a MaintenancePolicy

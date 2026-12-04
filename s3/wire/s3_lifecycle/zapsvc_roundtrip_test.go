@@ -63,7 +63,7 @@ func (f *fakeDeleter) LifecycleDelete(req LifecycleDeleteRequest) (LifecycleDele
 }
 
 // TestLifecycleDeleteRoundTrip proves LifecycleDelete over the canonical
-// github.com/zap-proto/go transport across a real TCP socket: the request
+// zap-proto.io/go transport across a real TCP socket: the request
 // crosses the wire as a ZAP RPC envelope carrying the zero-copy
 // LifecycleDeleteRequest payload (scalars + enum + nested EntryIdentity), the
 // server dispatches it to the backend, and the LifecycleDeleteResponse comes

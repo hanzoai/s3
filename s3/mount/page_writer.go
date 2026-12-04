@@ -1,8 +1,8 @@
 package mount
 
 import (
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mount/page_writer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mount/page_writer"
 )
 
 type PageWriter struct {

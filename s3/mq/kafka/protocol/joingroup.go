@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq/kafka/consumer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq/kafka/consumer"
 )
 
 // JoinGroup API (key 11) - Consumer group protocol

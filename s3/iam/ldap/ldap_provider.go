@@ -12,8 +12,8 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 	"github.com/mitchellh/mapstructure"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/iam/providers"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/iam/providers"
 )
 
 // LDAPConfig holds configuration for LDAP provider

@@ -3,11 +3,11 @@ package pub_balancer
 import (
 	"fmt"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/pb"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
-	mq_schemawire "github.com/hanzoai/s3/s3/wire/mq_schema"
+	"hanzo.ai/s3/s3/pb"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
+	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
 )
 
 // PubBalancer <= PublisherToPubBalancer() <= Broker <=> Publish()

@@ -9,9 +9,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/mem"
-	"github.com/hanzoai/s3/s3/util/request_id"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/mem"
+	"hanzo.ai/s3/s3/util/request_id"
 
 	"io"
 	"net/http"
@@ -19,10 +19,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 
-	"github.com/hanzoai/s3/s3/security"
-	util_http_client "github.com/hanzoai/s3/s3/util/http/client"
+	"hanzo.ai/s3/s3/security"
+	util_http_client "hanzo.ai/s3/s3/util/http/client"
 )
 
 var ErrNotFound = fmt.Errorf("not found")
@@ -95,7 +95,7 @@ func Post(url string, values url.Values) ([]byte, error) {
 	return b, nil
 }
 
-// github.com/hanzoai/s3/unmaintained/repeated_vacuum/repeated_vacuum.go
+// hanzo.ai/s3/unmaintained/repeated_vacuum/repeated_vacuum.go
 // may need increasing http.Client.Timeout
 func Get(url string) ([]byte, bool, error) {
 	return GetAuthenticated(url, "")

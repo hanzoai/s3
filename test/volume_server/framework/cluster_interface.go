@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/hanzoai/s3/test/volume_server/matrix"
+	"hanzo.ai/s3/test/volume_server/matrix"
 )
 
 // TestCluster is the common interface for single-volume cluster harnesses.

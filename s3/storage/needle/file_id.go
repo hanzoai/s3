@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	. "github.com/hanzoai/s3/s3/storage/types"
+	. "hanzo.ai/s3/s3/storage/types"
 )
 
 type FileId struct {

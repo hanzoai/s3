@@ -8,17 +8,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	"github.com/hanzoai/s3/s3/filer_client"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/mq"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
-	mqsvc "github.com/hanzoai/s3/s3/svc/mq"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/filer_client"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/mq"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
+	mqsvc "hanzo.ai/s3/s3/svc/mq"
+	"hanzo.ai/s3/s3/util"
 )
 
 const (

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // PartitionOffsetManager manages sequential offset assignment for a single partition

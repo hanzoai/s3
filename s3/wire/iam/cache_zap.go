@@ -3,7 +3,7 @@
 package iamwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // S3 IAM cache-management messages (unidirectional propagation from filer to

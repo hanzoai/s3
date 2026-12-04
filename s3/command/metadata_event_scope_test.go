@@ -3,8 +3,8 @@ package command
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 func TestMetadataEventDirectoryMembershipUsesDirectoryBoundaries(t *testing.T) {

@@ -3,8 +3,8 @@ package mount
 import (
 	"context"
 
-	"github.com/hanzoai/s3/s3/mount/meta_cache"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/mount/meta_cache"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 	"google.golang.org/protobuf/proto"
 )
 

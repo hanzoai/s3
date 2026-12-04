@@ -9,17 +9,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/constants"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/constants"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 var (

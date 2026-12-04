@@ -5,9 +5,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/storage"
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/storage"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
 )
 
 // VolumeListExport is a full-cluster volume report, downloadable from the admin

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 func mkMatch(due time.Time, key string) Match {

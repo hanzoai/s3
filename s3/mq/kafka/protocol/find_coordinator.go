@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // CoordinatorRegistryInterface defines the interface for coordinator registry operations

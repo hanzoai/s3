@@ -5,7 +5,7 @@
 //
 // It is the reference implementation of the platform law (internal = ZAP only):
 // requests/responses are zero-copy ZAP schemas (s3/wire/object), carried over
-// the canonical github.com/zap-proto/go transport and dispatched by the
+// the canonical zap-proto.io/go transport and dispatched by the
 // generated HanzoS3Object service — the SAME wire hanzo and lux share. No
 // struct, no marshal, no protobuf, no per-service one-off transport.
 package object
@@ -13,8 +13,8 @@ package object
 import (
 	"crypto/tls"
 
-	objectwire "github.com/hanzoai/s3/s3/wire/object"
-	"github.com/zap-proto/go/transport"
+	objectwire "hanzo.ai/s3/s3/wire/object"
+	"zap-proto.io/go/transport"
 )
 
 // ObjectStore is the backend the ZAP service delegates to. The real S3 engine

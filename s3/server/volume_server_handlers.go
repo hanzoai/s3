@@ -8,13 +8,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/version"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/stats"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/stats"
 )
 
 /*

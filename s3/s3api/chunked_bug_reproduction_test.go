@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 // TestChunkedEncodingMixedFormat tests the fix for GitHub issue #6847

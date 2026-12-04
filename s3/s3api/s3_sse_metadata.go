@@ -4,7 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // StoreSSECIVInMetadata stores the SSE-C IV in entry metadata as raw bytes.

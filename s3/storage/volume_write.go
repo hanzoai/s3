@@ -7,10 +7,10 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/storage/backend"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	. "github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/storage/backend"
+	"hanzo.ai/s3/s3/storage/needle"
+	. "hanzo.ai/s3/s3/storage/types"
 )
 
 var ErrorNotFound = errors.New("not found")

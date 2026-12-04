@@ -1,8 +1,8 @@
 package http
 
 import (
-	"github.com/hanzoai/s3/s3/glog"
-	util_http_client "github.com/hanzoai/s3/s3/util/http/client"
+	"hanzo.ai/s3/s3/glog"
+	util_http_client "hanzo.ai/s3/s3/util/http/client"
 )
 
 var (

@@ -1,8 +1,8 @@
 package handlers
 
 import (
-	"github.com/hanzoai/s3/s3/admin/config"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/admin/config"
+	"hanzo.ai/s3/s3/pb/worker_pb"
 )
 
 // TaskConfig defines the interface that all task configuration types must implement

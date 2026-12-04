@@ -11,8 +11,8 @@ import (
 	context "context"
 	"errors"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 var errUnimplemented = errors.New("filerstub: method not implemented")

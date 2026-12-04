@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/storage/idx"
-	"github.com/hanzoai/s3/s3/storage/needle_map"
-	"github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/storage/idx"
+	"hanzo.ai/s3/s3/storage/needle_map"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 // TestSaveToIdxWritesOffsetOrder guards that s3 fix rebuilds the .idx as an

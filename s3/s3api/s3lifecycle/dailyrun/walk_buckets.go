@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/bootstrap"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/engine"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/bootstrap"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
 )
 
 // WalkBuckets runs bootstrap.Walk for each bucket using a per-bucket

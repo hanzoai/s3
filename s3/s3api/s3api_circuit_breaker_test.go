@@ -7,9 +7,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
-	s3wire "github.com/hanzoai/s3/s3/wire/s3"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3err"
+	s3wire "hanzo.ai/s3/s3/wire/s3"
 )
 
 type TestLimitCase struct {

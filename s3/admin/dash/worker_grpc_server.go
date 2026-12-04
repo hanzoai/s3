@@ -10,14 +10,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/maintenance"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	stats_collect "github.com/hanzoai/s3/s3/stats"
-	pluginwire "github.com/hanzoai/s3/s3/wire/plugin"
-	workerwire "github.com/hanzoai/s3/s3/wire/worker"
-	"github.com/hanzoai/s3/s3/worker/wirebridge"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/admin/maintenance"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	stats_collect "hanzo.ai/s3/s3/stats"
+	pluginwire "hanzo.ai/s3/s3/wire/plugin"
+	workerwire "hanzo.ai/s3/s3/wire/worker"
+	"hanzo.ai/s3/s3/worker/wirebridge"
+	"zap-proto.io/go/transport"
 )
 
 const (

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 )
 
 // ResolvePeerAdvertiseAddr returns the host:port this mount should

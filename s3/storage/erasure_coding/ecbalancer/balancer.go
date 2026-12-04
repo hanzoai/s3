@@ -10,8 +10,8 @@ import (
 	"math"
 	"sort"
 
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/super_block"
 )
 
 // Topology is a snapshot of EC shard placement to plan against. Build it with

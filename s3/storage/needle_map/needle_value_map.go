@@ -1,7 +1,7 @@
 package needle_map
 
 import (
-	. "github.com/hanzoai/s3/s3/storage/types"
+	. "hanzo.ai/s3/s3/storage/types"
 )
 
 type NeedleValueMap interface {

@@ -18,19 +18,19 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/util/request_id"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/util/request_id"
 
-	"github.com/hanzoai/s3/s3/filer"
+	"hanzo.ai/s3/s3/filer"
 
 	"github.com/gorilla/mux"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 var serverStats *stats.ServerStats

@@ -3,11 +3,11 @@
 package backend
 
 import (
-	"github.com/hanzoai/s3/s3/storage/backend/memory_map"
+	"hanzo.ai/s3/s3/storage/backend/memory_map"
 	"golang.org/x/sys/windows"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/storage/backend/memory_map/os_overloads"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/storage/backend/memory_map/os_overloads"
 )
 
 func CreateVolumeFile(fileName string, preallocate int64, memoryMapSizeMB uint32) (BackendStorageFile, error) {

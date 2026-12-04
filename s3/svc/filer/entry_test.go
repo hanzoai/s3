@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"testing"
 
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // TestEntryRoundTrip proves the proto→ZAP→proto Entry conversion is lossless

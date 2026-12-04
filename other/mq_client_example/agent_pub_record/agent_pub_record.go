@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hanzoai/s3/other/mq_client_example/example"
-	"github.com/hanzoai/s3/s3/mq/client/agent_client"
-	"github.com/hanzoai/s3/s3/mq/schema"
+	"hanzo.ai/s3/other/mq_client_example/example"
+	"hanzo.ai/s3/s3/mq/client/agent_client"
+	"hanzo.ai/s3/s3/mq/schema"
 )
 
 var (

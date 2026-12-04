@@ -3,8 +3,8 @@ package dispatcher
 import (
 	"context"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // FilerStore is the small subset of filer-client operations the

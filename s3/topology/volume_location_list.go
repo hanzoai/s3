@@ -3,7 +3,7 @@ package topology
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 type VolumeLocationList struct {

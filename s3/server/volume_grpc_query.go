@@ -3,7 +3,7 @@ package s3server
 import (
 	"errors"
 
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 // Query is the experimental SELECT-over-needles RPC. It is not implemented; the

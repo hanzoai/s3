@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/sftpd/user"
+	"hanzo.ai/s3/s3/sftpd/user"
 	"golang.org/x/crypto/ssh"
 )
 

@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/filer_client"
-	"github.com/hanzoai/s3/s3/mq/kafka/integration"
-	"github.com/hanzoai/s3/s3/mq/kafka/protocol"
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	schema_pb "github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/filer_client"
+	"hanzo.ai/s3/s3/mq/kafka/integration"
+	"hanzo.ai/s3/s3/mq/kafka/protocol"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	schema_pb "hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // mockRecord implements the SMQRecord interface for testing

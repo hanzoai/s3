@@ -23,11 +23,11 @@ import (
 
 	"github.com/gorilla/mux"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
-	"github.com/hanzoai/s3/s3/util/request_id"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/util/request_id"
 )
 
 // Gateway is an http.Handler for the S3 API.

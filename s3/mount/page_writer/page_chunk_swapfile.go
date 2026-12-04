@@ -6,9 +6,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/mem"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/mem"
 )
 
 var (

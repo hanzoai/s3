@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/hanzoai/s3/s3/placement/acos"
+	"hanzo.ai/s3/s3/placement/acos"
 )
 
 func main() {

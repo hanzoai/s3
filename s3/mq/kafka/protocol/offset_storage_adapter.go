@@ -1,7 +1,7 @@
 package protocol
 
 import (
-	"github.com/hanzoai/s3/s3/mq/kafka/consumer_offset"
+	"hanzo.ai/s3/s3/mq/kafka/consumer_offset"
 )
 
 // offsetStorageAdapter adapts consumer_offset.OffsetStorage to ConsumerOffsetStorage interface

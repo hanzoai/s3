@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/iam/policy"
-	"github.com/hanzoai/s3/s3/iam/utils"
+	"hanzo.ai/s3/s3/iam/policy"
+	"hanzo.ai/s3/s3/iam/utils"
 )
 
 // ValidateTrustPolicyForPrincipal validates if a principal is allowed to assume a role

@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	_ "github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	_ "hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 // An advanced -iam.config file (STS/OIDC/roles) carries no inline identities, so the

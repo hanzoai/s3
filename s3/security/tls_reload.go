@@ -3,7 +3,7 @@ package security
 import (
 	"crypto/tls"
 
-	"github.com/hanzoai/s3/s3/security/certreload"
+	"hanzo.ai/s3/s3/security/certreload"
 )
 
 // NewReloadingServerCertificate returns a GetCertificate callback for

@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/topology"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/topology"
 )
 
 func (ms *MasterServer) lookupVolumeId(vids []string, collection string) (volumeLocations map[string]operation.LookupResult) {

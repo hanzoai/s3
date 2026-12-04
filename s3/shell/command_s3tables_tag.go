@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/hanzoai/s3/s3/s3api/s3tables"
+	"hanzo.ai/s3/s3/s3api/s3tables"
 )
 
 func init() {

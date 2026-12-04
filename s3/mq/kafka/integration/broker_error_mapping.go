@@ -3,7 +3,7 @@ package integration
 import (
 	"strings"
 
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
 )
 
 // Kafka Protocol Error Codes (copied from protocol package to avoid import cycle)

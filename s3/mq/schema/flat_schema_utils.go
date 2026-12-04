@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // SplitFlatSchemaToKeyValue takes a flat RecordType and key column names,

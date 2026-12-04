@@ -3,12 +3,12 @@ package maintenance
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/topology"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/worker/tasks"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/worker/tasks"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // MaintenanceIntegration bridges the task system with existing maintenance

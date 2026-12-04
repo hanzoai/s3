@@ -10,8 +10,8 @@ import (
 	"net"
 	"strconv"
 
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 // CacheZapPortOffset is the fixed offset added to an S3 server's gRPC port to

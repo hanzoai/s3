@@ -3,8 +3,8 @@ package grpc
 import (
 	"context"
 
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 func (store *IamGrpcStore) CreateServiceAccount(ctx context.Context, sa *iam_pb.ServiceAccount) error {

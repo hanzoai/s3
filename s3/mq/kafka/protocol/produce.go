@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/mq/kafka/compression"
-	"github.com/hanzoai/s3/s3/mq/kafka/schema"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/mq/kafka/compression"
+	"hanzo.ai/s3/s3/mq/kafka/schema"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 	"google.golang.org/protobuf/proto"
 )
 

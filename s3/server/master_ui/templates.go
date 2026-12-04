@@ -5,7 +5,7 @@ import (
 	"html/template"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 )
 
 //go:embed master.html

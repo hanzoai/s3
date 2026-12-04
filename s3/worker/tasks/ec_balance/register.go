@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/worker/tasks"
-	"github.com/hanzoai/s3/s3/worker/tasks/base"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/worker/tasks"
+	"hanzo.ai/s3/s3/worker/tasks/base"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // Global variable to hold the task definition for configuration updates

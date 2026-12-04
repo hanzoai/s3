@@ -3,7 +3,7 @@
 package mq_brokerwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // Topic control-plane messages. schema_pb.Topic / schema_pb.RecordType singular

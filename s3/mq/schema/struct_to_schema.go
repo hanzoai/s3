@@ -3,7 +3,7 @@ package schema
 import (
 	"reflect"
 
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 func StructToSchema(instance any) *schema_pb.RecordType {

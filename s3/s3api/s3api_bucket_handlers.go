@@ -15,22 +15,22 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go/private/protocol/xml/xmlutil"
-	"github.com/hanzoai/s3/s3/s3api/s3bucket"
+	"hanzo.ai/s3/s3/s3api/s3bucket"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/s3api/lifecycle_xml"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
-	stats_collect "github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/s3api/lifecycle_xml"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	stats_collect "hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/storage/needle"
 
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/s3api/s3err"
 
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/service/s3"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 func (s3a *S3ApiServer) ListBucketsHandler(w http.ResponseWriter, r *http.Request) {

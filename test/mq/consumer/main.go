@@ -10,9 +10,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/hanzoai/s3/s3/mq/client/agent_client"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/mq/client/agent_client"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 var (

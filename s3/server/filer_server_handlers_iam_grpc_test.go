@@ -3,10 +3,10 @@ package s3server
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/credential"
-	_ "github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/security"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/credential"
+	_ "hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/security"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 const testIamSigningKey = "iam-admin-test-key-do-not-use-in-prod"

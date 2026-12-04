@@ -13,10 +13,10 @@ import (
 
 	gorocksdb "github.com/linxGnu/grocksdb"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	s3_util "github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	s3_util "hanzo.ai/s3/s3/util"
 )
 
 func init() {

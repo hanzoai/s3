@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 func TestCheckIndexFile(t *testing.T) {

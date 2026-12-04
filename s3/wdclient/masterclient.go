@@ -10,13 +10,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/version"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/version"
+	masterwire "hanzo.ai/s3/s3/wire/master"
 )
 
 // masterVolumeProvider implements VolumeLocationProvider by querying master

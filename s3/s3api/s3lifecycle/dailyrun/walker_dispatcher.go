@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/bootstrap"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/engine"
-	"github.com/hanzoai/s3/s3/stats"
-	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/bootstrap"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
+	"hanzo.ai/s3/s3/stats"
+	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
 	"golang.org/x/time/rate"
 )
 

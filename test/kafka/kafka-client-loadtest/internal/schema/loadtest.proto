@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package com.hanzofs.loadtest;
 
-option go_package = "github.com/hanzoai/s3/test/kafka/kafka-client-loadtest/internal/schema/pb";
+option go_package = "hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/schema/pb";
 
 message LoadTestMessage {
   string id = 1;

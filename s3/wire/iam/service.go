@@ -3,7 +3,7 @@
 //
 // Native ZAP adapter for the HanzoIdentityAccessManagement service — the
 // hand-written glue that binds the generated Dispatch/Client (iam_zap.go) to a
-// real IAM backend over the canonical github.com/zap-proto/go transport. This
+// real IAM backend over the canonical zap-proto.io/go transport. This
 // is the IAM analogue of s3/object/service.go (object Get/Put): the SAME
 // Channel/Client/Handler/Dispatch shape, the SAME zero-copy doctrine — the
 // request/response payloads ARE the iamwire message buffers, shipped over a
@@ -27,7 +27,7 @@
 package iamwire
 
 import (
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // IamStore is the backend the ZAP IAM service delegates to. Each method mirrors

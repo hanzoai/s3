@@ -5,9 +5,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/storage/erasure_coding"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	storagetypes "github.com/hanzoai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/storage/super_block"
+	storagetypes "hanzo.ai/s3/s3/storage/types"
 )
 
 // Constraints configures a Place call. Ratio resolves a collection's

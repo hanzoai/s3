@@ -14,8 +14,8 @@
 package mq
 
 import (
-	mq_pb "github.com/hanzoai/s3/s3/pb/mq_pb"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
+	mq_pb "hanzo.ai/s3/s3/pb/mq_pb"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
 )
 
 // --- shared leaf: request-view child buffers -> *mq_pb ---

@@ -3,7 +3,7 @@ package s3api
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // A flagged owner reads back as recently unreachable; an unflagged one does not.

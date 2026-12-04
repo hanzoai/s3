@@ -4,7 +4,7 @@ import (
 	"math/rand/v2"
 
 	cmap "github.com/orcaman/concurrent-map/v2"
-	"github.com/hanzoai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/mq/topic"
 )
 
 func BalanceTopicPartitionOnBrokers(brokers cmap.ConcurrentMap[string, *BrokerStats]) BalanceAction {

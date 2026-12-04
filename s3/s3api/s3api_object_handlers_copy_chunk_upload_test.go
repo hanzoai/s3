@@ -3,7 +3,7 @@ package s3api
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // TestNewChunkUploadOption_AvoidsBytePool is a regression guard for the

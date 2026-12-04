@@ -4,10 +4,10 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/util/version"
 
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/stats"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/stats"
 )
 
 // healthzHandler checks the local health of the volume server.

@@ -6,14 +6,14 @@ import (
 	"sort"
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/topology"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/storage/super_block"
-	"github.com/hanzoai/s3/s3/util/wildcard"
-	"github.com/hanzoai/s3/s3/worker/tasks/base"
-	"github.com/hanzoai/s3/s3/worker/tasks/util"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/storage/super_block"
+	"hanzo.ai/s3/s3/util/wildcard"
+	"hanzo.ai/s3/s3/worker/tasks/base"
+	"hanzo.ai/s3/s3/worker/tasks/util"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // Detection implements the detection logic for balance tasks.

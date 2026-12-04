@@ -23,7 +23,7 @@ RUN git clone https://github.com/hanzoai/s3 /go/src/github.com/hanzoai/s3
 ARG BRANCH=master
 RUN cd /go/src/github.com/hanzoai/s3 && git checkout $BRANCH
 RUN cd /go/src/github.com/hanzoai/s3/s3 \
-  && export LDFLAGS="-X github.com/hanzoai/s3/s3/util/version.COMMIT=$(git rev-parse --short HEAD)" \
+  && export LDFLAGS="-X hanzo.ai/s3/s3/util/version.COMMIT=$(git rev-parse --short HEAD)" \
   && go install -tags "5BytesOffset rocksdb" -ldflags "-extldflags -static ${LDFLAGS}"
 
 

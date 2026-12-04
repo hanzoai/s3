@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // hashItem pairs a ruleset member with its parent action so the

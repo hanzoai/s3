@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 
-	"github.com/hanzoai/s3/s3/command/scaffold"
+	"hanzo.ai/s3/s3/command/scaffold"
 )
 
 func init() {

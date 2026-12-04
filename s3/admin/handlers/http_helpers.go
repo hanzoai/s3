@@ -4,7 +4,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/hanzoai/s3/s3/admin/internal/httputil"
+	"hanzo.ai/s3/s3/admin/internal/httputil"
 )
 
 func writeJSON(w http.ResponseWriter, status int, payload interface{}) {

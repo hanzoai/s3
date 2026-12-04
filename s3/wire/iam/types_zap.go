@@ -3,7 +3,7 @@
 package iamwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // This file holds the shared IAM data types that the request/response

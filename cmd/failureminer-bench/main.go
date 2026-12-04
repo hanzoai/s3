@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/health/failureminer"
+	"hanzo.ai/s3/s3/health/failureminer"
 )
 
 type honestyNotice struct {

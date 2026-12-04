@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/test/kafka/internal/testutil"
+	"hanzo.ai/s3/test/kafka/internal/testutil"
 )
 
 // TestDockerIntegration tests the complete Kafka integration using Docker Compose

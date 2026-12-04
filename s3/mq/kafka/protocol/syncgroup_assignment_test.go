@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/mq/kafka/consumer"
+	"hanzo.ai/s3/s3/mq/kafka/consumer"
 )
 
 // TestSyncGroup_RaceCondition_BugDocumentation documents the original race condition bug

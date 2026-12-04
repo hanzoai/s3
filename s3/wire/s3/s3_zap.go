@@ -5,14 +5,14 @@ package s3wire
 import (
 	"fmt"
 
-	"github.com/zap-proto/go/rpc"
+	"zap-proto.io/go/rpc"
 )
 
 // Method ordinals for the HanzoS3IamCache service (stable 1-based wire ids,
 // in s3.proto declaration order).
 //
 // Every method carries iam wire messages (package iamwire, at
-// github.com/hanzoai/s3/s3/wire/iam). The request/response payloads cross the
+// hanzo.ai/s3/s3/wire/iam). The request/response payloads cross the
 // transport as opaque ZAP buffers; build and read them with the iamwire
 // constructors named per method below. The iam types are NOT redefined here.
 const (

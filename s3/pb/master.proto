@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package master_pb;
 
-option go_package = "github.com/hanzoai/s3/s3/pb/master_pb";
+option go_package = "hanzo.ai/s3/s3/pb/master_pb";
 
 import "volume_server.proto";
 

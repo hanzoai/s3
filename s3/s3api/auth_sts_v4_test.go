@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/hanzoai/s3/s3/iam/sts"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/iam/sts"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // TestAuthorizeWithIAMSessionTokenExtraction tests that the authorizeWithIAM function

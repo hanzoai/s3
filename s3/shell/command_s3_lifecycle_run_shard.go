@@ -11,14 +11,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/dailyrun"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/dispatcher"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/engine"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/scheduler"
-	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
-	"github.com/zap-proto/go/transport"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/dailyrun"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/dispatcher"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/scheduler"
+	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
+	"zap-proto.io/go/transport"
 )
 
 func init() {

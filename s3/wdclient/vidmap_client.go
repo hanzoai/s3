@@ -12,8 +12,8 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // VolumeLocationProvider is the interface for looking up volume locations

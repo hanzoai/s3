@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/iam/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/iam/util"
 )
 
 // PolicyStoreAdapter adapts PolicyStore interface to CacheableStore[*PolicyDocument]

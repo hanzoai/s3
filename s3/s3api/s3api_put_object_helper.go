@@ -4,7 +4,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 // getRequestDataReader returns the appropriate reader for the request body.

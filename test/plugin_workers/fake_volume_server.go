@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/operation"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	"github.com/hanzoai/s3/s3/svc/volume"
-	volume_serverwire "github.com/hanzoai/s3/s3/wire/volume_server"
+	"hanzo.ai/s3/s3/operation"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/svc/volume"
+	volume_serverwire "hanzo.ai/s3/s3/wire/volume_server"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // VolumeServer provides a minimal volume server for erasure coding tests. It

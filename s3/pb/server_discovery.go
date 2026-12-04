@@ -3,7 +3,7 @@ package pb
 import (
 	"reflect"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // ServerDiscovery encodes a way to find at least 1 instance of a service,

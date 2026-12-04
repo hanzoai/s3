@@ -7,9 +7,9 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/iam/integration"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/iam/integration"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // IAMAuthorizer allows s3tables handlers to evaluate IAM policies without importing s3api.

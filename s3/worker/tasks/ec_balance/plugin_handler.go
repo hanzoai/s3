@@ -9,14 +9,14 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/hanzoai/s3/s3/admin/topology"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/plugin_pb"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	pluginworker "github.com/hanzoai/s3/s3/plugin/worker"
-	"github.com/hanzoai/s3/s3/util"
-	workertypes "github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	pluginworker "hanzo.ai/s3/s3/plugin/worker"
+	"hanzo.ai/s3/s3/util"
+	workertypes "hanzo.ai/s3/s3/worker/types"
 )
 
 const (

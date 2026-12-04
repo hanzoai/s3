@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	ui "github.com/hanzoai/s3/s3/server/filer_ui"
-	"github.com/hanzoai/s3/s3/stats"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/glog"
+	ui "hanzo.ai/s3/s3/server/filer_ui"
+	"hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/version"
 )
 
 // listDirectoryHandler lists directories and folders under a directory

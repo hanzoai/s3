@@ -8,8 +8,8 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 func (store *PostgresStore) CreateGroup(ctx context.Context, group *iam_pb.Group) error {

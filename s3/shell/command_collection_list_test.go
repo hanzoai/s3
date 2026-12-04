@@ -3,7 +3,7 @@ package shell
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 // TestCollectCollectionInfoEC verifies that EC-encoded volumes contribute to

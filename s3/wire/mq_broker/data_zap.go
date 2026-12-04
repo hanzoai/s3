@@ -3,7 +3,7 @@
 package mq_brokerwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // Data-plane messages (publish / subscribe / follow-me). Each oneof variant

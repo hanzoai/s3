@@ -16,8 +16,8 @@
 package master
 
 import (
-	master_pb "github.com/hanzoai/s3/s3/pb/master_pb"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
+	master_pb "hanzo.ai/s3/s3/pb/master_pb"
+	masterwire "hanzo.ai/s3/s3/wire/master"
 )
 
 // SendHeartbeat (bidi): Heartbeat -> HeartbeatResponse.

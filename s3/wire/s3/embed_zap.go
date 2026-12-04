@@ -5,7 +5,7 @@ package s3wire
 import (
 	"encoding/binary"
 
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // embedObject splices a pre-built child ZAP buffer into the parent builder's

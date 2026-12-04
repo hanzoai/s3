@@ -3,7 +3,7 @@
 package s3wire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // --- BucketMetadataTagsEntry ---

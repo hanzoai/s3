@@ -4,7 +4,7 @@
 // server.go is the server-side mirror of client.go: a mq_brokerwire.Broker that
 // wraps the existing gRPC-shaped broker (mq_pb.HanzoMessagingServer — the real
 // *broker.MessageQueueBroker) so it answers over the canonical
-// github.com/zap-proto/go transport. Each unary RPC is one hop each way: the
+// zap-proto.io/go transport. Each unary RPC is one hop each way: the
 // zero-copy request view -> <Rpc>ReqFromView -> the existing
 // mq_pb.HanzoMessagingServer method -> <Rpc>RespToInput -> the matching
 // mq_brokerwire.<Rpc>ResponseInput, which the wire layer's handler encodes back
@@ -20,8 +20,8 @@ package mq
 import (
 	"context"
 
-	mq_pb "github.com/hanzoai/s3/s3/pb/mq_pb"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
+	mq_pb "hanzo.ai/s3/s3/pb/mq_pb"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
 )
 
 // serverBackend adapts a mq_pb.HanzoMessagingServer to mq_brokerwire.Broker.

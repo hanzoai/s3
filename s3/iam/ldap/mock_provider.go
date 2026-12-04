@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/iam/providers"
+	"hanzo.ai/s3/s3/iam/providers"
 )
 
 // MockLDAPProvider is a mock implementation for testing

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/util/wildcard"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/util/wildcard"
 )
 
 // IdentityProvider defines the interface for external identity providers

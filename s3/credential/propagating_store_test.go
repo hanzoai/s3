@@ -7,17 +7,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 
 	// Side-effect: register filer_etc so the existing
 	// TestCredentialStoreInterface / TestGetAvailableStores assertions
 	// (which expect filer_etc to always be present) stay satisfied now
 	// that this test file pulls in `memory` and the `len(Stores) == 0`
 	// skip path no longer fires.
-	_ "github.com/hanzoai/s3/s3/credential/filer_etc"
+	_ "hanzo.ai/s3/s3/credential/filer_etc"
 )
 
 // TestSaveConfigurationDelegatesWithoutMaster confirms the override delegates

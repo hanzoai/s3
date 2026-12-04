@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/sequence"
-	"github.com/hanzoai/s3/s3/storage/needle"
-	"github.com/hanzoai/s3/s3/topology"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/sequence"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/topology"
 )
 
 // The schain-backed Coordinator is the production durable backend: it composes

@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 // TaskSource represents a single source in a multi-source task (for replicated volume cleanup)

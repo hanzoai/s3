@@ -3,8 +3,8 @@ package types
 import (
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/topology"
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/admin/topology"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // ReplicaLocation identifies where a volume replica lives.

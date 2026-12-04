@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/security"
+	"hanzo.ai/s3/s3/security"
 )
 
 // TestZapAdminAuthDeniesWhenWhitelistConfigured is the regression guard for the

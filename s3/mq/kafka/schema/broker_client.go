@@ -6,10 +6,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/mq/client/pub_client"
-	"github.com/hanzoai/s3/s3/mq/client/sub_client"
-	"github.com/hanzoai/s3/s3/mq/topic"
-	"github.com/hanzoai/s3/s3/pb/schema_pb"
+	"hanzo.ai/s3/s3/mq/client/pub_client"
+	"hanzo.ai/s3/s3/mq/client/sub_client"
+	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // BrokerClient wraps pub_client.TopicPublisher to handle schematized messages

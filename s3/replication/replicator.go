@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/replication/repl_util"
-	"github.com/hanzoai/s3/s3/replication/sink"
-	"github.com/hanzoai/s3/s3/replication/source"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/replication/repl_util"
+	"hanzo.ai/s3/s3/replication/sink"
+	"hanzo.ai/s3/s3/replication/source"
+	"hanzo.ai/s3/s3/util"
 )
 
 type Replicator struct {

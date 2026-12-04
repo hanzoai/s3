@@ -15,7 +15,7 @@
 // NOT emit streaming (its method grammar has no `stream` keyword), and the
 // generated pluginwire service exposes only a single-frame unary stub for the
 // ordinal. This adapter wires the REAL duplex primitive shipped by
-// github.com/zap-proto/go/transport v1.5.0+ (Conn.OpenStream on the client,
+// zap-proto.io/go/transport v1.5.0+ (Conn.OpenStream on the client,
 // transport.ListenStream + a StreamHandler on the server, Stream.Send/Recv on
 // both ends). The reserved ordinal pluginwire.PluginControlServiceWorkerStreamOrdinal
 // is reused as the stream's open-method id so the wire stays stable and the
@@ -36,8 +36,8 @@ package pluginstream
 import (
 	"io"
 
-	pluginwire "github.com/hanzoai/s3/s3/wire/plugin"
-	"github.com/zap-proto/go/transport"
+	pluginwire "hanzo.ai/s3/s3/wire/plugin"
+	"zap-proto.io/go/transport"
 )
 
 // WorkerStreamOrdinal is the rpc method id used to open a WorkerStream. It is

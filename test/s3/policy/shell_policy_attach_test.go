@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 	"github.com/stretchr/testify/require"
 )
 

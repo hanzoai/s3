@@ -1,8 +1,8 @@
 package s3api
 
 import (
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 const s3TimeFormat = "2006-01-02T15:04:05.999Z07:00"

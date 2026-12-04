@@ -13,10 +13,10 @@
 package master
 
 import (
-	master_pb "github.com/hanzoai/s3/s3/pb/master_pb"
-	volume_server_pb "github.com/hanzoai/s3/s3/pb/volume_server_pb"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
-	volume_serverwire "github.com/hanzoai/s3/s3/wire/volume_server"
+	master_pb "hanzo.ai/s3/s3/pb/master_pb"
+	volume_server_pb "hanzo.ai/s3/s3/pb/volume_server_pb"
+	masterwire "hanzo.ai/s3/s3/wire/master"
+	volume_serverwire "hanzo.ai/s3/s3/wire/volume_server"
 )
 
 // --- Location ---

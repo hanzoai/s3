@@ -3,11 +3,11 @@ package needle
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/storage/backend"
-	. "github.com/hanzoai/s3/s3/storage/types"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/buffer_pool"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/storage/backend"
+	. "hanzo.ai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/buffer_pool"
 )
 
 func (n *Needle) Append(w backend.BackendStorageFile, version Version) (offset uint64, size Size, actualSize int64, err error) {

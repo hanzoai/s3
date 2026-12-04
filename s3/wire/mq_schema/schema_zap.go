@@ -5,7 +5,7 @@ package mq_schemawire
 import (
 	"encoding/binary"
 
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // --- RecordType ---

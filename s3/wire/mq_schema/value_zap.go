@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"math"
 
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // --- Value (oneof kind, 13-way) ---

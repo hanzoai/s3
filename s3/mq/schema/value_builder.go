@@ -1,6 +1,6 @@
 package schema
 
-import "github.com/hanzoai/s3/s3/pb/schema_pb"
+import "hanzo.ai/s3/s3/pb/schema_pb"
 
 // RecordValueBuilder helps in constructing RecordValue protobuf messages
 type RecordValueBuilder struct {

@@ -3,9 +3,9 @@ package filer
 import (
 	"context"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
 )
 
 func Replay(filerStore FilerStore, resp *filer_pb.SubscribeMetadataResponse) error {

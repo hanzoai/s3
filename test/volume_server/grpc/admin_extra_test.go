@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/test/volume_server/framework"
-	"github.com/hanzoai/s3/test/volume_server/matrix"
-	"github.com/hanzoai/s3/s3/cluster"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/test/volume_server/framework"
+	"hanzo.ai/s3/test/volume_server/matrix"
+	"hanzo.ai/s3/s3/cluster"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 func TestVolumeNeedleStatusForUploadedFile(t *testing.T) {

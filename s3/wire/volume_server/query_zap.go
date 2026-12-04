@@ -3,7 +3,7 @@
 package volume_serverwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // The Query messages declare several inline nested message types. Each is

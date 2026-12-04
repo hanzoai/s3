@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb"
-	pluginworker "github.com/hanzoai/s3/s3/plugin/worker"
-	"github.com/hanzoai/s3/s3/worker/tasks/vacuum"
+	"hanzo.ai/s3/s3/pb"
+	pluginworker "hanzo.ai/s3/s3/plugin/worker"
+	"hanzo.ai/s3/s3/worker/tasks/vacuum"
 )
 
 func TestBuildPluginWorkerHandlerExplicitTypes(t *testing.T) {

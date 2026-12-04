@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/credential"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/credential"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 // NOTE: The gRPC store uses a load-modify-save pattern for all operations,

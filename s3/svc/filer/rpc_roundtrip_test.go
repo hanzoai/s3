@@ -6,8 +6,8 @@ package filer
 import (
 	"testing"
 
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
 )
 
 func lookupResponseBuf(t *testing.T, e *filer_pb.Entry) []byte {

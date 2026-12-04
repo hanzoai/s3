@@ -6,7 +6,7 @@
 //
 // gRPC ripped: this file holds only the grpc-free HanzoFiler contracts. The
 // client interface returns the shared rpc.* stream seams; the server interface
-// is a plain method set (no mustEmbed). The transport is github.com/zap-proto/go
+// is a plain method set (no mustEmbed). The transport is zap-proto.io/go
 // — the ZAP adapters in package filerzap satisfy these contracts and the wire
 // Dispatch serves them. No grpc client/server scaffolding remains.
 
@@ -15,7 +15,7 @@ package filer_pb
 import (
 	context "context"
 
-	"github.com/hanzoai/s3/s3/pb/rpc"
+	"hanzo.ai/s3/s3/pb/rpc"
 )
 
 const (

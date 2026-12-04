@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/karlseguin/ccache/v2"
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // CacheableStore defines the interface for stores that can be cached

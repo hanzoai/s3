@@ -5,11 +5,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/credential"
-	_ "github.com/hanzoai/s3/s3/credential/memory"
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
+	"hanzo.ai/s3/s3/credential"
+	_ "hanzo.ai/s3/s3/credential/memory"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 func TestOnIamConfigChangeLegacyIdentityDeletionReloadsConfiguration(t *testing.T) {

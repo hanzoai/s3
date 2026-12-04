@@ -1,7 +1,7 @@
 package localsink
 
 import (
-	"github.com/hanzoai/s3/s3/replication/sink"
+	"hanzo.ai/s3/s3/replication/sink"
 )
 
 type LocalIncSink struct {

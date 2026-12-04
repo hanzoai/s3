@@ -3,7 +3,7 @@ package filer_ui
 import (
 	"strings"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 )
 
 type Breadcrumb struct {

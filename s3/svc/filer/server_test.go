@@ -8,10 +8,10 @@ import (
 	"errors"
 	"testing"
 
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/filerstub"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
-	"github.com/zap-proto/go/transport"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/filerstub"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
+	"zap-proto.io/go/transport"
 )
 
 // fakeFiler is a minimal in-memory filer_pb.HanzoFilerServer for the round-trip:

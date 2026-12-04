@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // ViperConfig interface extends Configuration with additional methods needed for KMS configuration

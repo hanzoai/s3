@@ -3,7 +3,7 @@ package reader
 import (
 	"sync"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // Cursor tracks the meta-log position for each ActionKey within one shard.

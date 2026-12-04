@@ -3,11 +3,11 @@ package base
 import (
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/admin/config"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/worker/tasks"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/admin/config"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/worker/tasks"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // GenericFactory creates task instances using a TaskDefinition

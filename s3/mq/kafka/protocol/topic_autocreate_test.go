@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/mq/kafka/integration"
+	"hanzo.ai/s3/s3/mq/kafka/integration"
 )
 
 // autoCreateMockHandler models the flaky-existence scenario: TopicExists reports

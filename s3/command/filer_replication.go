@@ -4,11 +4,11 @@ import (
 	"context"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/replication"
-	"github.com/hanzoai/s3/s3/replication/sink"
-	"github.com/hanzoai/s3/s3/replication/sub"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/replication"
+	"hanzo.ai/s3/s3/replication/sink"
+	"hanzo.ai/s3/s3/replication/sub"
+	"hanzo.ai/s3/s3/util"
 )
 
 func init() {

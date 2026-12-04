@@ -4,23 +4,23 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/util/version"
 
 	"time"
 
 	"github.com/gorilla/mux"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/iamapi"
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/security"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/grace"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/iamapi"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/grace"
 
 	// Import credential stores to register them
-	_ "github.com/hanzoai/s3/s3/credential/filer_etc"
-	_ "github.com/hanzoai/s3/s3/credential/memory"
-	_ "github.com/hanzoai/s3/s3/credential/postgres"
+	_ "hanzo.ai/s3/s3/credential/filer_etc"
+	_ "hanzo.ai/s3/s3/credential/memory"
+	_ "hanzo.ai/s3/s3/credential/postgres"
 )
 
 var (

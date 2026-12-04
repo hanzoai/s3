@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/hanzoai/s3/s3/iam"
-	"github.com/hanzoai/s3/s3/pb/iam_pb"
-	iamwire "github.com/hanzoai/s3/s3/wire/iam"
+	"hanzo.ai/s3/s3/iam"
+	"hanzo.ai/s3/s3/pb/iam_pb"
+	iamwire "hanzo.ai/s3/s3/wire/iam"
 )
 
 func init() {

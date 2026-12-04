@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/hanzoai/s3/telemetry/proto"
-	"github.com/hanzoai/s3/s3/telemetry"
+	"hanzo.ai/s3/telemetry/proto"
+	"hanzo.ai/s3/s3/telemetry"
 	protobuf "google.golang.org/protobuf/proto"
 )
 

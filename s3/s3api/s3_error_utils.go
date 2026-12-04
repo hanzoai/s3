@@ -1,8 +1,8 @@
 package s3api
 
 import (
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 // ErrorHandlers provide common error handling patterns for S3 API operations

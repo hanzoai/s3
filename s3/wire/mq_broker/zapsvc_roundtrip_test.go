@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // fakeBroker is an in-memory Broker + StreamBroker for the round-trip tests. The
@@ -153,7 +153,7 @@ func (f *fakeBroker) servePublish(init []byte, s transport.Stream) {
 }
 
 // TestUnaryRoundTrip proves FindBrokerLeader and FetchMessage over the canonical
-// github.com/zap-proto/go transport across a real TCP socket: the requests cross
+// zap-proto.io/go transport across a real TCP socket: the requests cross
 // the wire as ZAP RPC envelopes carrying zero-copy mq_brokerwire payloads
 // (scalars, nested Topic/Partition opaque buffers, and a repeated DataMessage
 // list), the server dispatches them to the backend, and the responses come back

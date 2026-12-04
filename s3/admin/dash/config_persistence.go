@@ -10,12 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzoai/s3/s3/admin/maintenance"
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/pb/worker_pb"
-	"github.com/hanzoai/s3/s3/worker/tasks/balance"
-	"github.com/hanzoai/s3/s3/worker/tasks/erasure_coding"
-	"github.com/hanzoai/s3/s3/worker/tasks/vacuum"
+	"hanzo.ai/s3/s3/admin/maintenance"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/worker_pb"
+	"hanzo.ai/s3/s3/worker/tasks/balance"
+	"hanzo.ai/s3/s3/worker/tasks/erasure_coding"
+	"hanzo.ai/s3/s3/worker/tasks/vacuum"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )

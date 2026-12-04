@@ -6,7 +6,7 @@ import (
 	"net"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/mq/kafka/consumer"
+	"hanzo.ai/s3/s3/mq/kafka/consumer"
 )
 
 // ConsumerProtocolMetadata represents parsed consumer protocol metadata

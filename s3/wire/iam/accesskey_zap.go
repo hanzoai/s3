@@ -3,7 +3,7 @@
 package iamwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // Access-key management and user-policy request/response messages.

@@ -3,9 +3,9 @@ package operation
 import (
 	"context"
 
-	"github.com/hanzoai/s3/s3/pb"
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/volume_server_pb"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 // WithVolumeServerClient runs fn with a volume_server_pb.VolumeServerClient over

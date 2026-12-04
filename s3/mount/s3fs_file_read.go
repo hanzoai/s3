@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 
 	"github.com/hanzoai/go-fuse/v2/fuse"
 
-	"github.com/hanzoai/s3/s3/glog"
+	"hanzo.ai/s3/s3/glog"
 )
 
 /**

@@ -4,10 +4,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/hanzoai/s3/s3/util/version"
+	"hanzo.ai/s3/s3/util/version"
 
-	ui "github.com/hanzoai/s3/s3/server/master_ui"
-	"github.com/hanzoai/s3/s3/stats"
+	ui "hanzo.ai/s3/s3/server/master_ui"
+	"hanzo.ai/s3/s3/stats"
 )
 
 func (ms *MasterServer) uiStatusHandler(w http.ResponseWriter, r *http.Request) {

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb"
 )
 
 const DefaultVnodeCount = 50

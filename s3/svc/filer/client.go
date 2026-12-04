@@ -6,7 +6,7 @@
 // package that owns the per-RPC <Rpc>ReqToWire/<Rpc>RespFromWire converters — so
 // the contract is bridged in exactly ONE place. It implements
 // filer_pb.HanzoFilerClient but routes every call over a
-// github.com/zap-proto/go transport.Conn instead of gRPC:
+// zap-proto.io/go transport.Conn instead of gRPC:
 //
 //   - the 28 unary RPCs go through filerwire.HanzoFilerClient (over the conn's
 //     Call channel), translating *filer_pb.<Rpc>Request <-> ZAP buffer <->
@@ -28,12 +28,12 @@ import (
 	"context"
 	"io"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/rpc"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
-	filerstream "github.com/hanzoai/s3/s3/wire/filer/filerstream"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/rpc"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
+	filerstream "hanzo.ai/s3/s3/wire/filer/filerstream"
 )
 
 // zapFilerClient binds a transport.Conn to the filer_pb.HanzoFilerClient

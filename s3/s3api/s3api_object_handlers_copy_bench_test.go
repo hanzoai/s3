@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	util_http "github.com/hanzoai/s3/s3/util/http"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
 
 // benchEnv stands up a fake source volume (returns N bytes on GET) and a

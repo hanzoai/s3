@@ -5,12 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/engine"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/reader"
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle/router"
-	s3_lifecyclewire "github.com/hanzoai/s3/s3/wire/s3_lifecycle"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/reader"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/router"
+	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // activeAll returns a PriorStates map that activates every action of the

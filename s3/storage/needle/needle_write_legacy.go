@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/storage/backend"
-	. "github.com/hanzoai/s3/s3/storage/types"
-	"github.com/hanzoai/s3/s3/util"
-	"github.com/hanzoai/s3/s3/util/buffer_pool"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/storage/backend"
+	. "hanzo.ai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/s3/util/buffer_pool"
 )
 
 func (n *Needle) LegacyPrepareWriteBuffer(version Version, writeBytes *bytes.Buffer) (Size, int64, error) {

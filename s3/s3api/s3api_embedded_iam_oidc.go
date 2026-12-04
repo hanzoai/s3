@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go/service/iam"
-	iamlib "github.com/hanzoai/s3/s3/iam"
-	"github.com/hanzoai/s3/s3/iam/integration"
+	iamlib "hanzo.ai/s3/s3/iam"
+	"hanzo.ai/s3/s3/iam/integration"
 )
 
 // OIDC provider IAM actions handled by this file.

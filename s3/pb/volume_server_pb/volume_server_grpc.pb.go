@@ -6,7 +6,7 @@
 //
 // gRPC ripped: this file holds only the grpc-free VolumeServer contracts. The
 // client interface returns the shared rpc.* stream seams; the server interface
-// is a plain method set (no mustEmbed). The transport is github.com/zap-proto/go
+// is a plain method set (no mustEmbed). The transport is zap-proto.io/go
 // — the ZAP adapters in package volume satisfy these contracts and the wire
 // Dispatch serves them. No grpc client/server scaffolding remains.
 
@@ -16,7 +16,7 @@ import (
 	context "context"
 	errors "errors"
 
-	"github.com/hanzoai/s3/s3/pb/rpc"
+	"hanzo.ai/s3/s3/pb/rpc"
 )
 
 const (

@@ -7,7 +7,7 @@
 // gRPC ripped: this file holds only the grpc-free Hanzo (master) contracts. The
 // client interface returns the shared rpc.* stream seams; the server interface
 // is a plain method set (no mustEmbed) whose streaming RPCs take grpc-free bidi
-// seams. The transport is github.com/zap-proto/go — the ZAP adapters in package
+// seams. The transport is zap-proto.io/go — the ZAP adapters in package
 // master satisfy the client, and the master engine satisfies the server,
 // dispatched by the wire (unary) and masterstream (streaming) servers. No grpc
 // client/server scaffolding remains.
@@ -18,7 +18,7 @@ import (
 	context "context"
 	errors "errors"
 
-	"github.com/hanzoai/s3/s3/pb/rpc"
+	"hanzo.ai/s3/s3/pb/rpc"
 )
 
 const (

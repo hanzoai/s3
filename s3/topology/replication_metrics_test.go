@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/stats"
+	"hanzo.ai/s3/s3/stats"
 )
 
 func TestClassifyReplicationError(t *testing.T) {

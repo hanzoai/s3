@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/master_pb"
-	erasure_coding "github.com/hanzoai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/s3/pb/master_pb"
+	erasure_coding "hanzo.ai/s3/s3/storage/erasure_coding"
 )
 
 func TestShardsInfoDeleteParityShards(t *testing.T) {

@@ -9,11 +9,11 @@ import (
 	"io"
 	"testing"
 
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	mq_pb "github.com/hanzoai/s3/s3/pb/mq_pb"
-	schema_pb "github.com/hanzoai/s3/s3/pb/schema_pb"
-	mq_brokerwire "github.com/hanzoai/s3/s3/wire/mq_broker"
-	"github.com/zap-proto/go/transport"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	mq_pb "hanzo.ai/s3/s3/pb/mq_pb"
+	schema_pb "hanzo.ai/s3/s3/pb/schema_pb"
+	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
+	"zap-proto.io/go/transport"
 )
 
 // fakeEngine implements the engine-side contract mq_pb.HanzoMessagingServer (the

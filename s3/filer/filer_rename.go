@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/util"
 )
 
 func (f *Filer) CanRename(ctx context.Context, source, target util.FullPath, oldName string) error {

@@ -10,9 +10,9 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/hanzoai/s3/s3/filer"
-	"github.com/hanzoai/s3/s3/filer/abstract_sql"
-	"github.com/hanzoai/s3/s3/util"
+	"hanzo.ai/s3/s3/filer"
+	"hanzo.ai/s3/s3/filer/abstract_sql"
+	"hanzo.ai/s3/s3/util"
 
 	// github.com/hanzoai/sqlite is the ONE Hanzo SQLite driver, and it is the
 	// facade — never an engine directly. It registers the "sqlite" driver name

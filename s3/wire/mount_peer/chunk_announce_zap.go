@@ -3,7 +3,7 @@
 package mount_peerwire
 
 import (
-	zap "github.com/zap-proto/go"
+	zap "zap-proto.io/go"
 )
 
 // --- ChunkAnnounceRequest ---

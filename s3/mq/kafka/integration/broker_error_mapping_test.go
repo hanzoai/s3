@@ -3,7 +3,7 @@ package integration
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/pb/mq_pb"
+	"hanzo.ai/s3/s3/pb/mq_pb"
 )
 
 func TestMapBrokerErrorToKafka(t *testing.T) {

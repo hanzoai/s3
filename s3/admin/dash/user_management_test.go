@@ -3,9 +3,9 @@ package dash
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/credential"
-	_ "github.com/hanzoai/s3/s3/credential/filer_etc" // Import to register filer_etc store
-	"github.com/hanzoai/s3/s3/pb"
+	"hanzo.ai/s3/s3/credential"
+	_ "hanzo.ai/s3/s3/credential/filer_etc" // Import to register filer_etc store
+	"hanzo.ai/s3/s3/pb"
 )
 
 // TestFilerAddressFunctionInterface tests that the filer_etc store

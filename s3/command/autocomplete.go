@@ -8,7 +8,7 @@ import (
 
 	"github.com/posener/complete"
 	completeinstall "github.com/posener/complete/cmd/install"
-	flag "github.com/hanzoai/s3/s3/util/fla9"
+	flag "hanzo.ai/s3/s3/util/fla9"
 )
 
 func AutocompleteMain(commands []*Command) bool {

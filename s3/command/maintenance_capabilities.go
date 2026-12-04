@@ -3,9 +3,9 @@ package command
 import (
 	"strings"
 
-	"github.com/hanzoai/s3/s3/glog"
-	"github.com/hanzoai/s3/s3/worker/tasks"
-	"github.com/hanzoai/s3/s3/worker/types"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/worker/tasks"
+	"hanzo.ai/s3/s3/worker/types"
 )
 
 // parseCapabilities converts comma-separated legacy maintenance capabilities to task types.

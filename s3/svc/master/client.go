@@ -6,7 +6,7 @@
 // package that owns the per-RPC <Rpc>ReqToWire/<Rpc>RespFromWire converters — so
 // the contract is bridged in exactly ONE place. It implements
 // master_pb.HanzoClient but routes every call over a
-// github.com/zap-proto/go transport.Conn instead of gRPC:
+// zap-proto.io/go transport.Conn instead of gRPC:
 //
 //   - the 21 unary RPCs go through masterwire.HanzoClient (over the conn's Call
 //     channel), translating *master_pb.<Rpc>Request <-> ZAP buffer <->
@@ -27,12 +27,12 @@ package master
 import (
 	"context"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 
-	master_pb "github.com/hanzoai/s3/s3/pb/master_pb"
-	"github.com/hanzoai/s3/s3/pb/rpc"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
-	masterstream "github.com/hanzoai/s3/s3/wire/master/masterstream"
+	master_pb "hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/pb/rpc"
+	masterwire "hanzo.ai/s3/s3/wire/master"
+	masterstream "hanzo.ai/s3/s3/wire/master/masterstream"
 )
 
 // zapMasterClient binds a transport.Conn to the master_pb.HanzoClient contract.

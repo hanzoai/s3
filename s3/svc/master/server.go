@@ -4,7 +4,7 @@
 // server.go is the server-side mirror of client.go: a masterwire.Backend that
 // wraps the existing gRPC-shaped master (master_pb.HanzoServer — the live
 // *MasterServer engine) so it answers over the canonical
-// github.com/zap-proto/go transport. Each unary RPC is one hop each way: wire
+// zap-proto.io/go transport. Each unary RPC is one hop each way: wire
 // request buffer -> <Rpc>ReqFromWire -> the existing master_pb.HanzoServer
 // method -> <Rpc>RespToWire -> wire response bytes (see server_rpc.go). This is
 // the master analogue of filer.NewServerBackend: with NewServerBackend wired
@@ -25,8 +25,8 @@ package master
 import (
 	"context"
 
-	master_pb "github.com/hanzoai/s3/s3/pb/master_pb"
-	masterwire "github.com/hanzoai/s3/s3/wire/master"
+	master_pb "hanzo.ai/s3/s3/pb/master_pb"
+	masterwire "hanzo.ai/s3/s3/wire/master"
 )
 
 // serverBackend adapts a master_pb.HanzoServer to masterwire.Backend.

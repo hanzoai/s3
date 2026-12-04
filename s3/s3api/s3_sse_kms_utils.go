@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hanzoai/s3/s3/kms"
-	"github.com/hanzoai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/kms"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // KMSDataKeyResult holds the result of data key generation

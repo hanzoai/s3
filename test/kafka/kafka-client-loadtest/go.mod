@@ -1,4 +1,4 @@
-module github.com/hanzoai/s3/test/kafka/kafka-client-loadtest
+module hanzo.ai/s3/test/kafka/kafka-client-loadtest
 
 go 1.26.8
 

@@ -5,7 +5,7 @@
 // native ZAP transport for the HanzoFiler service. It implements the
 // filer_pb.HanzoFilerClient interface — the contract the replication source,
 // filer sink and signature reader already speak — but routes every call over a
-// github.com/zap-proto/go transport.Conn instead of gRPC:
+// zap-proto.io/go transport.Conn instead of gRPC:
 //
 //   - the 28 unary RPCs go through filerwire.HanzoFilerClient (over the conn's
 //     Call channel), translating *filer_pb.<Rpc>Request <-> ZAP buffer <->
@@ -30,13 +30,13 @@ import (
 	"context"
 	"io"
 
-	"github.com/hanzoai/s3/s3/svc/filer"
-	filer_pb "github.com/hanzoai/s3/s3/pb/filer_pb"
-	"github.com/hanzoai/s3/s3/pb/rpc"
-	filerwire "github.com/hanzoai/s3/s3/wire/filer"
-	filerstream "github.com/hanzoai/s3/s3/wire/filer/filerstream"
+	"hanzo.ai/s3/s3/svc/filer"
+	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/pb/rpc"
+	filerwire "hanzo.ai/s3/s3/wire/filer"
+	filerstream "hanzo.ai/s3/s3/wire/filer/filerstream"
 
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // adapter binds a transport.Conn to the filer_pb.HanzoFilerClient contract.

@@ -6,7 +6,7 @@
 // broker backend. This is the mq_broker peer of s3/svc/object/service.go (object) and
 // s3/wire/s3_lifecycle/object.go (lifecycle): requests/responses are the
 // zero-copy mq_brokerwire message buffers, carried over the canonical
-// github.com/zap-proto/go transport. The unary RPCs are dispatched by the
+// zap-proto.io/go transport. The unary RPCs are dispatched by the
 // generated DispatchHanzoMessaging; the seven streaming RPCs are wired by hand
 // over transport.ListenStream / Conn.OpenStream — the v1.5.0 streaming primitive
 // the generator does NOT emit. No struct marshaling, no protobuf, no gRPC, no
@@ -33,7 +33,7 @@
 package mq_brokerwire
 
 import (
-	"github.com/zap-proto/go/transport"
+	"zap-proto.io/go/transport"
 )
 
 // Broker is the unary backend the ZAP service delegates to. The real MQ broker

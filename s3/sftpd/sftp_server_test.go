@@ -3,7 +3,7 @@ package sftpd
 import (
 	"testing"
 
-	"github.com/hanzoai/s3/s3/sftpd/user"
+	"hanzo.ai/s3/s3/sftpd/user"
 	"github.com/stretchr/testify/assert"
 )
 
