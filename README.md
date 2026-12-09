@@ -154,3 +154,7 @@ erasure coding after f4. Third-party copyright notices the source carries are li
 ## License
 
 Apache-2.0 — see [LICENSE](LICENSE).
+
+## Hanzo Consensus architecture
+
+Production requires a coordinated master peer group, redundant filers and gateways, durable metadata and replicated volumes across failure domains. Hanzo Consensus coordinates placement and lifecycle; delegate internal roles to native S3 elections explicitly. Do not impose one global object writer. Qualify object and metadata recovery and partition behavior. See [HIP-0125](https://github.com/hanzoai/hips/blob/main/HIPs/hip-0125-consensus-plugin-placement-platform.md). This is the target integration contract, not a claim of shipped implementation.
