@@ -155,6 +155,6 @@ erasure coding after f4. Third-party copyright notices the source carries are li
 
 Apache-2.0 — see [LICENSE](LICENSE).
 
-## Hanzo Consensus architecture
+## Hanzo HA & Quasar Consensus architecture
 
-Production requires a coordinated master peer group, redundant filers and gateways, durable metadata and replicated volumes across failure domains. Hanzo Consensus coordinates placement and lifecycle; delegate internal roles to native S3 elections explicitly. Do not impose one global object writer. Qualify object and metadata recovery and partition behavior. See [HIP-0125](https://github.com/hanzoai/hips/blob/main/HIPs/hip-0125-consensus-plugin-placement-platform.md). This is the target integration contract, not a claim of shipped implementation.
+Production requires a coordinated master peer group, redundant filers and gateways, durable metadata and replicated volumes across failure domains. Hanzo HA (`hanzoai/ha`, backed by native Quasar consensus from `github.com/luxfi/consensus/protocol/quasar`, with `hanzoai/kine` retained as the Kubernetes compatibility adapter) coordinates placement and lifecycle; Rendezvous hashing in `hanzoai/ha` is for placement preferences only while Quasar/Kine coordination provides fenced ownership. Hanzo Ingress (`hanzoai/ingress`, retiring and absorbing `hanzo-ha-proxy`) handles L4/L7 routing. Delegate internal roles to native S3 elections explicitly and do not impose one global object writer. Qualify object and metadata recovery and partition behavior. See [HIP-0125](https://github.com/hanzoai/hips/blob/main/HIPs/hip-0125-consensus-plugin-placement-platform.md). This is the target integration contract, not a claim of shipped implementation.
