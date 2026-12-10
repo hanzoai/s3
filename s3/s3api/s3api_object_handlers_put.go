@@ -502,8 +502,16 @@ func (s3a *S3ApiServer) putToFiler(r *http.Request, filePath string, dataReader 
 	// filePath is already provided directly - no URL parsing needed
 	// Step 1 & 2: Use auto-chunking to handle large files without OOM
 	// This splits large uploads into 8MB chunks, preventing memory issues on both S3 API and volume servers
-	const chunkSize = 8 * 1024 * 1024 // 8MB chunks (S3 standard)
-	const smallFileLimit = 256 * 1024 // 256KB - store inline in filer
+	const chunkSize = 8 * 1024 * 1024       // 8MB chunks (S3 standard)
+	const inlineSmallObjectLimit = 4 * 1024 // 4KB - store tiny unencrypted single-part objects inline in filer
+
+	allowInline := partNumber == 0 &&
+		customerKey == nil &&
+		sseKMSKey == nil &&
+		sseS3Key == nil &&
+		!s3a.cipher &&
+		lifecycleTTLSec == 0 &&
+		r.Header.Get(s3_constants.AmzStorageClass) == ""
 
 	collection := ""
 	if s3a.option.FilerGroup != "" {
@@ -552,10 +560,10 @@ func (s3a *S3ApiServer) putToFiler(r *http.Request, filePath string, dataReader 
 	// This prevents partial uploads and data corruption
 	chunkResult, err := operation.UploadReaderInChunks(context.Background(), dataReader, &operation.ChunkedUploadOption{
 		ChunkSize:       chunkSize,
-		SmallFileLimit:  smallFileLimit,
+		SmallFileLimit:  inlineSmallObjectLimit,
 		Collection:      collection,
 		DataCenter:      s3a.option.DataCenter,
-		SaveSmallInline: false, // S3 API always creates chunks, never stores inline
+		SaveSmallInline: allowInline, // Tiny unencrypted objects (<4KB, e.g. CAS leases) avoid volume chunk & orphan churn
 		MimeType:        r.Header.Get("Content-Type"),
 		Cipher:          s3a.cipher, // encrypt data on volume servers
 		AssignFunc:      assignFunc,
@@ -699,7 +707,8 @@ func (s3a *S3ApiServer) putToFiler(r *http.Request, filePath string, dataReader 
 			FileSize: uint64(chunkResult.TotalSize),
 			TtlSec:   lifecycleTTLSec,
 		},
-		Chunks:   chunkResult.FileChunks, // All chunks from auto-chunking
+		Chunks:   chunkResult.FileChunks,   // All chunks from auto-chunking
+		Content:  chunkResult.SmallContent, // Inline payload for tiny unencrypted single-part objects (<4KB)
 		Extended: make(map[string][]byte),
 	}
 
