@@ -53,20 +53,53 @@ func (s *fakeAssignBackend) Assign(req []byte) ([]byte, error) {
 // pb.WithMasterClient.
 func startFakeMaster(t *testing.T, backend masterwire.Backend) pb.ServerAddress {
 	t.Helper()
-	srv, err := transport.ListenStream("tcp", "127.0.0.1:0", masterwire.Dispatch(backend), nil)
-	if err != nil {
-		t.Fatalf("listen master ZAP: %v", err)
+	type listener interface {
+		Addr() net.Addr
+		Close() error
+	}
+	var (
+		srv     listener
+		host    string
+		zapPort int
+	)
+	for i := 0; i < 64; i++ {
+		l, err := transport.ListenStream("tcp", "127.0.0.1:0", masterwire.Dispatch(backend), nil)
+		if err != nil {
+			t.Fatalf("listen master ZAP: %v", err)
+		}
+		h, portStr, err := net.SplitHostPort(l.Addr().String())
+		if err != nil {
+			_ = l.Close()
+			t.Fatalf("split master addr: %v", err)
+		}
+		p, err := strconv.Atoi(portStr)
+		if err != nil {
+			_ = l.Close()
+			t.Fatalf("parse master port: %v", err)
+		}
+		if p > 20000 {
+			srv = l
+			host = h
+			zapPort = p
+			break
+		}
+		_ = l.Close()
+	}
+	if srv == nil {
+		for p := 25000; p < 25200; p++ {
+			l, err := transport.ListenStream("tcp", fmt.Sprintf("127.0.0.1:%d", p), masterwire.Dispatch(backend), nil)
+			if err == nil {
+				srv = l
+				host = "127.0.0.1"
+				zapPort = p
+				break
+			}
+		}
+	}
+	if srv == nil {
+		t.Fatal("listen master ZAP: could not allocate port > 20000")
 	}
 	t.Cleanup(func() { _ = srv.Close() })
-
-	host, portStr, err := net.SplitHostPort(srv.Addr().String())
-	if err != nil {
-		t.Fatalf("split master addr: %v", err)
-	}
-	zapPort, err := strconv.Atoi(portStr)
-	if err != nil {
-		t.Fatalf("parse master port: %v", err)
-	}
 	return pb.ServerAddress(net.JoinHostPort(host, strconv.Itoa(zapPort-20000)))
 }
 
