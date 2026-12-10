@@ -64,6 +64,9 @@ func UploadReaderInChunks(ctx context.Context, reader io.Reader, opt *ChunkedUpl
 	const bytesBufferCounter = 4
 	bytesBufferLimitChan := make(chan struct{}, bytesBufferCounter)
 
+	uploadCtx, cancelUploads := context.WithCancel(ctx)
+	defer cancelUploads()
+
 uploadLoop:
 	for {
 		// Throttle buffer usage
@@ -80,11 +83,11 @@ uploadLoop:
 
 		// Check for context cancellation
 		select {
-		case <-ctx.Done():
+		case <-uploadCtx.Done():
 			<-bytesBufferLimitChan
 			uploadErrLock.Lock()
 			if uploadErr == nil {
-				uploadErr = ctx.Err()
+				uploadErr = uploadCtx.Err()
 			}
 			uploadErrLock.Unlock()
 			break uploadLoop
@@ -111,6 +114,7 @@ uploadLoop:
 				uploadErr = wrapped
 			}
 			uploadErrLock.Unlock()
+			cancelUploads()
 			break
 		}
 		// If no data was read, we've reached EOF
@@ -158,13 +162,14 @@ uploadLoop:
 			}()
 
 			// Assign volume for this chunk
-			_, assignResult, assignErr := opt.AssignFunc(ctx, 1, uint64(size))
+			_, assignResult, assignErr := opt.AssignFunc(uploadCtx, 1, uint64(size))
 			if assignErr != nil {
 				uploadErrLock.Lock()
 				if uploadErr == nil {
 					uploadErr = fmt.Errorf("assign volume: %w", assignErr)
 				}
 				uploadErrLock.Unlock()
+				cancelUploads()
 				return
 			}
 
@@ -197,7 +202,7 @@ uploadLoop:
 
 			// Use mock upload function if provided (for testing), otherwise use real uploader
 			if opt.UploadFunc != nil {
-				uploadResult, uploadResultErr = opt.UploadFunc(ctx, buf.Bytes(), uploadOption)
+				uploadResult, uploadResultErr = opt.UploadFunc(uploadCtx, buf.Bytes(), uploadOption)
 			} else {
 				uploader, uploaderErr := NewUploader()
 				if uploaderErr != nil {
@@ -206,9 +211,10 @@ uploadLoop:
 						uploadErr = fmt.Errorf("create uploader: %w", uploaderErr)
 					}
 					uploadErrLock.Unlock()
+					cancelUploads()
 					return
 				}
-				uploadResult, uploadResultErr = uploader.UploadData(ctx, buf.Bytes(), uploadOption)
+				uploadResult, uploadResultErr = uploader.UploadData(uploadCtx, buf.Bytes(), uploadOption)
 			}
 
 			if uploadResultErr != nil {
@@ -217,6 +223,7 @@ uploadLoop:
 					uploadErr = fmt.Errorf("upload chunk: %w", uploadResultErr)
 				}
 				uploadErrLock.Unlock()
+				cancelUploads()
 				return
 			}
 

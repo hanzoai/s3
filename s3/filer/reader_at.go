@@ -79,8 +79,8 @@ func LookupFn(filerClient filer_pb.FilerClient) wdclient.LookupFileIdFunctionTyp
 		vidCacheLock.RUnlock()
 
 		if !found {
-			util.Retry("lookup volume "+vid, func() error {
-				err = filerClient.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
+			err = util.RetryCtx(ctx, "lookup volume "+vid, func() error {
+				return filerClient.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
 					resp, err := client.LookupVolume(ctx, &filer_pb.LookupVolumeRequest{
 						VolumeIds: []string{vid},
 					})
@@ -107,7 +107,6 @@ func LookupFn(filerClient filer_pb.FilerClient) wdclient.LookupFileIdFunctionTyp
 
 					return nil
 				})
-				return err
 			})
 		}
 

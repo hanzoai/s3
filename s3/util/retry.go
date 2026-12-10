@@ -9,7 +9,9 @@ import (
 	"hanzo.ai/s3/s3/glog"
 )
 
-func jitteredDelay(d time.Duration) time.Duration {
+// JitteredDelay applies ±25% jitter to d with a 50ms floor to avoid
+// synchronized thundering-herd retries across clients.
+func JitteredDelay(d time.Duration) time.Duration {
 	if d <= 0 {
 		return 0
 	}
@@ -21,19 +23,54 @@ func jitteredDelay(d time.Duration) time.Duration {
 	return j
 }
 
+func jitteredDelay(d time.Duration) time.Duration {
+	return JitteredDelay(d)
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	select {
+	case <-ctx.Done():
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 var RetryWaitTime = 6 * time.Second
 
 func Retry(name string, job func() error) (err error) {
+	return RetryCtx(context.Background(), name, job)
+}
+
+// RetryCtx retries job on transient "transport" errors with jittered backoff
+// while respecting context cancellation and avoiding a trailing sleep after
+// the final attempt.
+func RetryCtx(ctx context.Context, name string, job func() error) (err error) {
 	waitTime := time.Second
 	hasErr := false
 	for waitTime < RetryWaitTime {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		err = job()
 		if err == nil {
 			if hasErr {
 				glog.V(0).Infof("retry %s successfully", name)
 			}
-			waitTime = time.Second
 			break
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if strings.Contains(err.Error(), "transport") {
 			hasErr = true
@@ -41,50 +78,95 @@ func Retry(name string, job func() error) (err error) {
 		} else {
 			break
 		}
-		time.Sleep(jitteredDelay(waitTime))
-		waitTime += waitTime / 2
+		nextWait := waitTime + waitTime/2
+		if nextWait >= RetryWaitTime {
+			break
+		}
+		if sleepErr := sleepWithContext(ctx, jitteredDelay(waitTime)); sleepErr != nil {
+			return sleepErr
+		}
+		waitTime = nextWait
 	}
 	return err
 }
 
 func MultiRetry(name string, errList []string, job func() error) (err error) {
+	return MultiRetryCtx(context.Background(), name, errList, job)
+}
+
+// MultiRetryCtx retries job when err matches any pattern in errList using
+// jittered backoff, respecting ctx cancellation and skipping trailing sleep
+// after the last attempt.
+func MultiRetryCtx(ctx context.Context, name string, errList []string, job func() error) (err error) {
+	return MultiRetryIfCtx(ctx, name, func(e error) bool {
+		return containErr(e.Error(), errList)
+	}, job)
+}
+
+// MultiRetryIfCtx retries job while shouldRetry(err) is true, using jittered
+// backoff, respecting ctx cancellation, and skipping trailing sleep after the
+// final attempt.
+func MultiRetryIfCtx(ctx context.Context, name string, shouldRetry func(error) bool, job func() error) (err error) {
 	waitTime := time.Second
 	hasErr := false
 	for waitTime < RetryWaitTime {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		err = job()
 		if err == nil {
 			if hasErr {
 				glog.V(0).Infof("retry %s successfully", name)
 			}
-			waitTime = time.Second
 			break
 		}
-		if containErr(err.Error(), errList) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if shouldRetry != nil && shouldRetry(err) {
 			hasErr = true
 			glog.V(0).Infof("retry %s: err: %v", name, err)
 		} else {
 			break
 		}
-		time.Sleep(jitteredDelay(waitTime))
-		waitTime += waitTime / 2
+		nextWait := waitTime + waitTime/2
+		if nextWait >= RetryWaitTime {
+			break
+		}
+		if sleepErr := sleepWithContext(ctx, jitteredDelay(waitTime)); sleepErr != nil {
+			return sleepErr
+		}
+		waitTime = nextWait
 	}
 	return err
 }
 
 // RetryUntil retries until the job returns no error or onErrFn returns false
 func RetryUntil(name string, job func() error, onErrFn func(err error) (shouldContinue bool)) error {
+	return RetryUntilCtx(context.Background(), name, job, onErrFn)
+}
+
+// RetryUntilCtx retries until job returns nil, onErrFn returns false, or ctx is done.
+func RetryUntilCtx(ctx context.Context, name string, job func() error, onErrFn func(err error) (shouldContinue bool)) error {
 	waitTime := time.Second
 	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		err := job()
 		if err == nil {
-			waitTime = time.Second
 			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if onErrFn(err) {
 			if strings.Contains(err.Error(), "transport") || strings.Contains(err.Error(), "ResourceExhausted") || strings.Contains(err.Error(), "Unavailable") {
 				glog.V(0).Infof("retry %s: err: %v", name, err)
 			}
-			time.Sleep(jitteredDelay(waitTime))
+			if sleepErr := sleepWithContext(ctx, jitteredDelay(waitTime)); sleepErr != nil {
+				return sleepErr
+			}
 			if waitTime < RetryWaitTime {
 				waitTime += waitTime / 2
 			}
@@ -95,8 +177,8 @@ func RetryUntil(name string, job func() error, onErrFn func(err error) (shouldCo
 	}
 }
 
-// RetryWithBackoff retries an operation on codes.Unavailable errors with exponential
-// backoff, respecting context cancellation and a maximum retry duration.
+// RetryWithBackoff retries an operation on transient errors with jittered
+// exponential backoff, respecting context cancellation and a maximum retry duration.
 // Returns nil on success, ctx.Err() on context cancellation, or the last error
 // when maxDuration is exceeded or a non-retriable error occurs.
 func RetryWithBackoff(ctx context.Context, name string, maxDuration time.Duration, shouldRetry func(error) bool, operation func() error) error {
@@ -127,7 +209,7 @@ func RetryWithBackoff(ctx context.Context, name string, maxDuration time.Duratio
 			glog.V(0).Infof("retry %s: giving up after %v: %v", name, maxDuration, err)
 			return err
 		}
-		sleepTime := waitTime
+		sleepTime := jitteredDelay(waitTime)
 		if sleepTime > maxWaitTime {
 			sleepTime = maxWaitTime
 		}
@@ -135,14 +217,8 @@ func RetryWithBackoff(ctx context.Context, name string, maxDuration time.Duratio
 			sleepTime = remaining
 		}
 		glog.V(1).Infof("retry %s: retrying in %v: %v", name, sleepTime, err)
-		timer := time.NewTimer(sleepTime)
-		select {
-		case <-ctx.Done():
-			if !timer.Stop() {
-				<-timer.C
-			}
-			return ctx.Err()
-		case <-timer.C:
+		if sleepErr := sleepWithContext(ctx, sleepTime); sleepErr != nil {
+			return sleepErr
 		}
 		waitTime += waitTime / 2
 		if waitTime > maxWaitTime {

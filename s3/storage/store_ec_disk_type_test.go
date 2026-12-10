@@ -3,6 +3,7 @@ package storage
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,11 @@ import (
 	"hanzo.ai/s3/s3/util"
 )
 
+type capturedEcShards struct {
+	mu   sync.Mutex
+	msgs []*master_pb.VolumeEcShardInformationMessage
+}
+
 // setupECStoreWithMixedDisks builds an empty two-location Store
 // (HDD + SSD) and starts a goroutine that captures every
 // NewEcShardsChan message published after setup. The caller is expected
@@ -24,10 +30,8 @@ import (
 // locations and then invoke MountEcShards — this mirrors the real
 // VolumeEcShardsCopy → VolumeEcShardsMount sequence and avoids racing
 // with the startup-scan publish (which uses the location's disk type
-// and would otherwise pollute the captured slice). The returned slice
-// is appended to only by the goroutine; tests should not race against
-// it directly — use waitForShardMsg instead.
-func setupECStoreWithMixedDisks(t *testing.T) (store *Store, drainedShardMsgs *[]*master_pb.VolumeEcShardInformationMessage, vid needle.VolumeId, collection string, plant func()) {
+// and would otherwise pollute the captured slice).
+func setupECStoreWithMixedDisks(t *testing.T) (store *Store, drainedShardMsgs *capturedEcShards, vid needle.VolumeId, collection string, plant func()) {
 	t.Helper()
 	tempDir := t.TempDir()
 	hddDir := filepath.Join(tempDir, "hdd")
@@ -57,14 +61,16 @@ func setupECStoreWithMixedDisks(t *testing.T) (store *Store, drainedShardMsgs *[
 		diskIOProbeConfig,
 	)
 
-	captured := []*master_pb.VolumeEcShardInformationMessage{}
-	drainedShardMsgs = &captured
+	captured := &capturedEcShards{}
+	drainedShardMsgs = captured
 	done := make(chan struct{})
 	go func() {
 		for {
 			select {
 			case msg := <-store.NewEcShardsChan:
-				captured = append(captured, msg)
+				captured.mu.Lock()
+				captured.msgs = append(captured.msgs, msg)
+				captured.mu.Unlock()
 			case <-store.NewVolumesChan:
 			case <-store.DeletedVolumesChan:
 			case <-store.DeletedEcShardsChan:
@@ -117,15 +123,18 @@ func setupECStoreWithMixedDisks(t *testing.T) (store *Store, drainedShardMsgs *[
 
 // waitForShardMsg returns the first captured mount message for vid, polling
 // briefly because the goroutine reads asynchronously from MountEcShards.
-func waitForShardMsg(t *testing.T, captured *[]*master_pb.VolumeEcShardInformationMessage, vid needle.VolumeId) *master_pb.VolumeEcShardInformationMessage {
+func waitForShardMsg(t *testing.T, captured *capturedEcShards, vid needle.VolumeId) *master_pb.VolumeEcShardInformationMessage {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, msg := range *captured {
+		captured.mu.Lock()
+		for _, msg := range captured.msgs {
 			if msg.Id == uint32(vid) {
+				captured.mu.Unlock()
 				return msg
 			}
 		}
+		captured.mu.Unlock()
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("no NewEcShardsChan message captured for volume %d within 2s", vid)

@@ -470,6 +470,17 @@ func (v *Volume) IsReadOnly() bool {
 	return v.noWriteOrDelete || v.noWriteCanDelete || v.location.isDiskSpaceLow.Load()
 }
 
+// HasNeedle reports whether a non-deleted needle with id currently exists in v.
+func (v *Volume) HasNeedle(id types.NeedleId) bool {
+	v.dataFileAccessLock.RLock()
+	defer v.dataFileAccessLock.RUnlock()
+	if v.nm == nil {
+		return false
+	}
+	nv, ok := v.nm.Get(id)
+	return ok && !nv.Size.IsDeleted()
+}
+
 func (v *Volume) PersistReadOnly(readOnly bool) {
 	v.volumeInfoRWLock.RLock()
 	defer v.volumeInfoRWLock.RUnlock()

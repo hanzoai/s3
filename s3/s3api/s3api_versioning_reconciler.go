@@ -12,6 +12,7 @@ import (
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/util"
 )
 
 // versioningHealLogPrefix is the grep-able tag every line in the .versions/
@@ -227,10 +228,12 @@ func (s3a *S3ApiServer) drainVersionsHealQueue() {
 	for _, c := range ready {
 		c.attempts++
 		if err := s3a.healVersionsPointer(c.bucket, c.object); err != nil {
-			backoff := versionsHealBaseBackoff << uint(c.attempts-1)
-			if backoff > versionsHealMaxBackoff {
+			shift := min(max(c.attempts-1, 0), 10)
+			backoff := versionsHealBaseBackoff << uint(shift)
+			if backoff > versionsHealMaxBackoff || backoff <= 0 {
 				backoff = versionsHealMaxBackoff
 			}
+			backoff = min(util.JitteredDelay(backoff), versionsHealMaxBackoff)
 			versioningHealInfof("retry", "bucket=%s key=%s attempt=%d retry_in=%v err=%v", c.bucket, c.object, c.attempts, backoff, err)
 			q.requeue(c, backoff)
 			continue

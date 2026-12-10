@@ -26,6 +26,7 @@ import (
 	"hanzo.ai/s3/s3/security"
 	s3server "hanzo.ai/s3/s3/server"
 	stats_collect "hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/util/constants"
 	"github.com/pquerna/cachecontrol/cacheobject"
 )
@@ -1566,7 +1567,7 @@ func (s3a *S3ApiServer) updateLatestVersionInDirectory(bucket, object, versionId
 	bucketDir := s3a.bucketDir(bucket)
 	versionsObjectPath := object + s3_constants.VersionsFolder
 
-	// Get the current .versions directory entry with retry logic for filer consistency
+	// Get the current .versions directory entry with bounded jittered retry for filer consistency
 	var versionsEntry *filer_pb.Entry
 	var err error
 	maxRetries := 8
@@ -1575,11 +1576,13 @@ func (s3a *S3ApiServer) updateLatestVersionInDirectory(bucket, object, versionId
 		if err == nil {
 			break
 		}
+		if operation.IsStoragePressureError(err) {
+			break
+		}
 
 		if attempt < maxRetries {
-			// Exponential backoff with higher base: 100ms, 200ms, 400ms, 800ms, 1600ms, 3200ms, 6400ms
-			delay := time.Millisecond * time.Duration(100*(1<<(attempt-1)))
-			time.Sleep(delay)
+			delay := min(time.Millisecond*time.Duration(100*(1<<min(attempt-1, 5))), 2*time.Second)
+			time.Sleep(util.JitteredDelay(delay))
 		}
 	}
 

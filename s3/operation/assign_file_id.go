@@ -73,6 +73,9 @@ func Assign(ctx context.Context, masterFn GetMasterFn, grpcDialOption pb.DialOpt
 				// the text. The code names are gRPC's status string constants
 				// ("Unavailable"/"Canceled"/"DeadlineExceeded"), matched verbatim.
 				msg := err.Error()
+				if IsStoragePressureError(err) || strings.Contains(strings.ToLower(msg), "no free volumes") {
+					return false
+				}
 				if strings.Contains(msg, "Unavailable") {
 					// master warming up / topology still loading — ride out the
 					// retry budget instead of failing the write fast.

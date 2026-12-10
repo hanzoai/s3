@@ -101,7 +101,16 @@ const ZapPortOffset = 10000
 // plain grpcPort+10000.
 func ZapPort(grpcPort int) int {
 	const maxPort = 65535
-	return (grpcPort-1+ZapPortOffset)%maxPort + 1
+	return ((grpcPort-1+ZapPortOffset)%maxPort+maxPort)%maxPort + 1
+}
+
+// GrpcPortFromZapPort is the exact inverse of ZapPort over [1, 65535].
+// Given a bound ZAP listener port (including low ephemeral ports < 20000), it
+// returns the unique valid gRPC port in [1, 65535] whose ZapPort equals zapPort,
+// preventing negative port underflow.
+func GrpcPortFromZapPort(zapPort int) int {
+	const maxPort = 65535
+	return ((zapPort-1-ZapPortOffset)%maxPort+maxPort)%maxPort + 1
 }
 
 // ToFilerZapAddress returns the address of the filer's native ZAP transport

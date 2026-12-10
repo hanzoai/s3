@@ -729,27 +729,28 @@ func TestObjectTransactionForwardsToOwner(t *testing.T) {
 		"/buckets/b/obj": {FullPath: "/buckets/b/obj", Attr: filer.Attr{Inode: 1, Mode: 0644}},
 	})
 
-	// Serve the owner filer over the native ZAP transport — this is the wire
-	// the forwarding client now dials (transport.Dial), so the end-to-end
-	// forward hop exercises the real ZAP client+server path, not gRPC.
-	srv, err := transport.ListenStream("tcp", "127.0.0.1:0",
-		filerwire.Dispatch(filersvc.NewServerBackend(owner)),
-		filerstream.Handler(filersvc.NewStreamServer(owner)))
+	// Bind the listener first so we can wire owner's ring BEFORE starting the
+	// ZAP accept goroutine (guaranteeing a happens-before edge under -race).
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	t.Cleanup(func() { _ = srv.Close() })
 
 	// Pin the grpc port to the real listener (ToGrpcAddress otherwise adds the
 	// +10000 convention, which dials nothing).
-	port := srv.Addr().(*net.TCPAddr).Port
-	ownerAddr := pb.NewServerAddressWithGrpcPort(srv.Addr().String(), port)
+	port := ln.Addr().(*net.TCPAddr).Port
+	ownerAddr := pb.NewServerAddressWithGrpcPort(ln.Addr().String(), port)
 	sender := pb.ServerAddress("127.0.0.1:1") // bogus: nothing listens here
 
 	// owner's ring points back at the sender; only is_moved keeps it from
 	// re-forwarding to (and failing to dial) that bogus address.
 	withRing(owner, ownerAddr, sender)
 	owner.grpcDialOption = pb.DialOption{}
+
+	srv := transport.ServeStream(ln,
+		filerwire.Dispatch(filersvc.NewServerBackend(owner)),
+		filerstream.Handler(filersvc.NewStreamServer(owner)))
+	t.Cleanup(func() { _ = srv.Close() })
 
 	self, selfStore := newTxnTestServer(nil)
 	withRing(self, sender, ownerAddr) // ring owner is the real owner; self forwards
@@ -768,10 +769,16 @@ func TestObjectTransactionForwardsToOwner(t *testing.T) {
 	if err != nil || resp.Error != "" {
 		t.Fatalf("forwarded txn failed: err=%v resp=%q", err, resp.Error)
 	}
-	if string(ownerStore.entries["/buckets/b/obj"].Extended["X-Amz-Meta-k"]) != "v" {
-		t.Errorf("owner should have applied the forwarded mutation: %v", ownerStore.entries["/buckets/b/obj"].Extended)
+	ownerStore.mu.Lock()
+	ownerExt := ownerStore.entries["/buckets/b/obj"].Extended["X-Amz-Meta-k"]
+	ownerStore.mu.Unlock()
+	if string(ownerExt) != "v" {
+		t.Errorf("owner should have applied the forwarded mutation: got %q", string(ownerExt))
 	}
-	if _, ok := selfStore.entries["/buckets/b/obj"]; ok {
+	selfStore.mu.Lock()
+	_, selfHas := selfStore.entries["/buckets/b/obj"]
+	selfStore.mu.Unlock()
+	if selfHas {
 		t.Errorf("non-owner must forward, not apply locally")
 	}
 }

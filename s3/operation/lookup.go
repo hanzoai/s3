@@ -55,13 +55,30 @@ func LookupFileId(masterFn GetMasterFn, grpcDialOption pb.DialOption, fileId str
 	return "http://" + lookup.Locations[rand.IntN(len(lookup.Locations))].Url + "/" + fileId, lookup.Jwt, nil
 }
 
+const defaultLookupVolumeTimeout = 10 * time.Second
+
 func LookupVolumeId(masterFn GetMasterFn, grpcDialOption pb.DialOption, vid string) (*LookupResult, error) {
-	results, err := LookupVolumeIds(masterFn, grpcDialOption, []string{vid})
-	return results[vid], err
+	return LookupVolumeIdCtx(context.Background(), masterFn, grpcDialOption, vid)
+}
+
+// LookupVolumeIdCtx looks up a single volume ID while respecting caller
+// context deadlines and cancellation.
+func LookupVolumeIdCtx(ctx context.Context, masterFn GetMasterFn, grpcDialOption pb.DialOption, vid string) (*LookupResult, error) {
+	results, err := LookupVolumeIdsCtx(ctx, masterFn, grpcDialOption, []string{vid})
+	if err != nil {
+		return nil, err
+	}
+	return results[vid], nil
 }
 
 // LookupVolumeIds find volume locations by cache and actual lookup
 func LookupVolumeIds(masterFn GetMasterFn, grpcDialOption pb.DialOption, vids []string) (map[string]*LookupResult, error) {
+	return LookupVolumeIdsCtx(context.Background(), masterFn, grpcDialOption, vids)
+}
+
+// LookupVolumeIdsCtx finds volume locations by cache and master lookup while
+// enforcing caller cancellation and a bounded per-RPC timeout.
+func LookupVolumeIdsCtx(ctx context.Context, masterFn GetMasterFn, grpcDialOption pb.DialOption, vids []string) (map[string]*LookupResult, error) {
 	ret := make(map[string]*LookupResult)
 	var unknown_vids []string
 
@@ -79,14 +96,27 @@ func LookupVolumeIds(masterFn GetMasterFn, grpcDialOption pb.DialOption, vids []
 		return ret, nil
 	}
 
-	//only query unknown_vids
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 
-	err := WithMasterServerClient(context.Background(), false, masterFn(context.Background()), grpcDialOption, func(masterClient master_pb.HanzoClient) error {
+	lookupCtx := ctx
+	var cancel context.CancelFunc
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		lookupCtx, cancel = context.WithTimeout(ctx, defaultLookupVolumeTimeout)
+		defer cancel()
+	}
+
+	//only query unknown_vids
+	err := WithMasterServerClient(lookupCtx, false, masterFn(lookupCtx), grpcDialOption, func(masterClient master_pb.HanzoClient) error {
 
 		req := &master_pb.LookupVolumeRequest{
 			VolumeOrFileIds: unknown_vids,
 		}
-		resp, grpcErr := masterClient.LookupVolume(context.Background(), req)
+		resp, grpcErr := masterClient.LookupVolume(lookupCtx, req)
 		if grpcErr != nil {
 			return grpcErr
 		}

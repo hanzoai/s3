@@ -25,6 +25,10 @@ import (
 )
 
 func newTestStoreWithVolume(t *testing.T, vid needle.VolumeId) *storage.Store {
+	return newTestStoreWithVolumeReplica(t, vid, "001", util.MinFreeSpace{Type: util.AsPercent, Percent: 1})
+}
+
+func newTestStoreWithVolumeReplica(t *testing.T, vid needle.VolumeId, replicaPlacement string, minFree util.MinFreeSpace) *storage.Store {
 	t.Helper()
 	dir := t.TempDir()
 	s := storage.NewStore(
@@ -33,7 +37,7 @@ func newTestStoreWithVolume(t *testing.T, vid needle.VolumeId) *storage.Store {
 		"http://127.0.0.1:18080", "test-store",
 		[]string{dir},
 		[]int32{16},
-		[]util.MinFreeSpace{{Type: util.AsPercent, Percent: 1}},
+		[]util.MinFreeSpace{minFree},
 		"",
 		storage.NeedleMapInMemory,
 		[]types.DiskType{types.HardDriveType},
@@ -59,8 +63,8 @@ func newTestStoreWithVolume(t *testing.T, vid needle.VolumeId) *storage.Store {
 		close(done)
 		s.Close()
 	})
-	if err := s.AddVolume(vid, "", storage.NeedleMapInMemory, "001", "", 0, needle.Version3, 0, types.HardDriveType, 0); err != nil {
-		t.Fatalf("AddVolume(%d): %v", vid, err)
+	if err := s.AddVolume(vid, "", storage.NeedleMapInMemory, replicaPlacement, "", 0, needle.Version3, 0, types.HardDriveType, 0); err != nil {
+		t.Fatalf("AddVolume(%d, %s): %v", vid, replicaPlacement, err)
 	}
 	return s
 }
@@ -145,6 +149,7 @@ func TestStoragePressureBreakerFaultInjection(t *testing.T) {
 		t.Fatalf("expected volume %d on store", vid)
 	}
 	localBeforeOutage := vol.FileCount()
+	liveBeforeOutage := vol.FileCount() - vol.DeletedCount()
 
 	// Phase 2: Inject storage-pressure failure on replica.
 	failWrites.Store(true)
@@ -165,10 +170,13 @@ func TestStoragePressureBreakerFaultInjection(t *testing.T) {
 	if hits := peerHits.Load(); hits != 1 {
 		t.Fatalf("expected exactly 1 peer RPC to trip breaker across %d outage writes, got %d", burstWrites, hits)
 	}
-	// Only the very first write (before breaker opened) touched local volume.
-	// Every subsequent write failed fast before WriteVolumeNeedle -> no orphan bloat.
+	// Only the very first write (before breaker opened) touched local volume,
+	// and its orphan needle was immediately tombstoned -> ZERO live orphans!
 	if delta := vol.FileCount() - localBeforeOutage; delta > 1 {
-		t.Fatalf("expected <=1 local needle written while peer was broken, got %d orphans", delta)
+		t.Fatalf("expected <=1 local needle append while peer was broken, got %d", delta)
+	}
+	if liveAfterOutage := vol.FileCount() - vol.DeletedCount(); liveAfterOutage != liveBeforeOutage {
+		t.Fatalf("expected 0 live orphan needles after failed replica write, got live=%d (before=%d)", liveAfterOutage, liveBeforeOutage)
 	}
 
 	// Phase 3: Advance past cooldown while still failing -> single half-open probe trips backoff to 4s.
@@ -180,6 +188,9 @@ func TestStoragePressureBreakerFaultInjection(t *testing.T) {
 	}
 	if hits := peerHits.Load(); hits != 2 {
 		t.Fatalf("expected exactly 1 additional half-open probe after cooldown (total 2), got %d", hits)
+	}
+	if liveAfterProbe := vol.FileCount() - vol.DeletedCount(); liveAfterProbe != liveBeforeOutage {
+		t.Fatalf("expected 0 live orphan needles after failed half-open probe, got live=%d (before=%d)", liveAfterProbe, liveBeforeOutage)
 	}
 
 	// Phase 4: Recover peer disk space and advance past 4s cooldown -> 100% recovery.
@@ -198,6 +209,473 @@ func TestStoragePressureBreakerFaultInjection(t *testing.T) {
 	// Check goroutines stayed bounded across fault + recovery.
 	if deltaG := runtime.NumGoroutine() - goroutinesBefore; deltaG > 8 {
 		t.Fatalf("goroutine growth leaked during outage/recovery: delta=%d", deltaG)
+	}
+}
+
+// TestDurabilityThresholdFailsClosedBelowQuorum proves that replicatedWriteWithLocations
+// NEVER acknowledges a write when available healthy replicas fall below the
+// volume's required replication factor (missing peers, duplicate peer URLs,
+// non-local volume with zero peers, or a tripped circuit breaker on any required peer).
+func TestDurabilityThresholdFailsClosedBelowQuorum(t *testing.T) {
+	const vid = needle.VolumeId(2101)
+	// "002" => copyCount = 3 (1 local + 2 distinct remote replicas required).
+	s := newTestStoreWithVolumeReplica(t, vid, "002", util.MinFreeSpace{Type: util.AsPercent, Percent: 1})
+	vol := s.GetVolume(vid)
+
+	var peer1Hits, peer2Hits atomic.Int64
+	peer1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		peer1Hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": 7})
+	}))
+	defer peer1.Close()
+
+	var peer2Fail atomic.Bool
+	peer2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		peer2Hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		if peer2Fail.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error": fmt.Sprintf("failed to write to local disk: volume %d is read only", vid),
+			})
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": 7})
+	}))
+	defer peer2.Close()
+
+	p1URL, _ := url.Parse(peer1.URL)
+	p2URL, _ := url.Parse(peer2.URL)
+
+	var clockMu sync.Mutex
+	now := time.Unix(1700000000, 0)
+	breaker := NewReplicaBreaker(ReplicaBreakerConfig{
+		BaseCooldown: 2 * time.Second,
+		MaxCooldown:  16 * time.Second,
+		JitterRatio:  0,
+		Now: func() time.Time {
+			clockMu.Lock()
+			defer clockMu.Unlock()
+			return now
+		},
+	})
+
+	makeReq := func(id uint64) (*needle.Needle, *http.Request) {
+		n := &needle.Needle{
+			Id:       types.NeedleId(id),
+			Cookie:   types.Cookie(0xcafebabe),
+			Data:     []byte("quorum!"),
+			DataSize: 7,
+			Name:     []byte(fmt.Sprintf("q-%d", id)),
+		}
+		req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:18080/%d,%x", vid, id), nil)
+		return n, req
+	}
+
+	// Case 1: 0 remote replicas for copyCount=3 -> fail closed before local write.
+	n, req := makeReq(1)
+	if _, err := replicatedWriteWithLocations(context.Background(), s, nil, vid, n, req, "", breaker); err == nil || !strings.Contains(err.Error(), "durability threshold not met") {
+		t.Fatalf("expected durability threshold error with 0 remote replicas, got: %v", err)
+	}
+	if vol.FileCount() != 0 {
+		t.Fatalf("expected 0 local writes when quorum unmet, got %d", vol.FileCount())
+	}
+
+	// Case 2: Only 1 remote replica (or 2 duplicates of the same URL) for copyCount=3 -> fail closed!
+	dupLocs := []operation.Location{{Url: p1URL.Host}, {Url: p1URL.Host}}
+	n, req = makeReq(2)
+	if _, err := replicatedWriteWithLocations(context.Background(), s, dupLocs, vid, n, req, "", breaker); err == nil || !strings.Contains(err.Error(), "durability threshold not met") {
+		t.Fatalf("expected durability threshold error with duplicate remote replicas, got: %v", err)
+	}
+	if vol.FileCount() != 0 || peer1Hits.Load() != 0 {
+		t.Fatalf("expected 0 local writes and 0 peer hits on duplicate-peer quorum shortfall, got local=%d peer1=%d", vol.FileCount(), peer1Hits.Load())
+	}
+
+	// Case 3: Proxy write for non-local volume with 0 remote replicas -> fail closed (never silent nil!).
+	n, req = makeReq(3)
+	if _, err := replicatedWriteWithLocations(context.Background(), s, nil, needle.VolumeId(9999), n, req, "", breaker); err == nil || !strings.Contains(err.Error(), "durability threshold not met") {
+		t.Fatalf("expected durability threshold error for non-local volume with 0 remotes, got: %v", err)
+	}
+
+	// Case 4: Tripped breaker on peer 2 MUST fail closed (never skip peer 2 and ack with 2/3 copies!).
+	twoPeers := []operation.Location{{Url: p1URL.Host}, {Url: p2URL.Host}}
+	peer2Fail.Store(true)
+	n, req = makeReq(4)
+	if _, err := replicatedWriteWithLocations(context.Background(), s, twoPeers, vid, n, req, "", breaker); err == nil {
+		t.Fatal("expected write 4 to fail when peer 2 is read-only")
+	}
+	// Now peer 2's breaker is OPEN. Subsequent writes must fail closed BEFORE local write AND BEFORE hitting healthy peer 1!
+	peer1Before := peer1Hits.Load()
+	peer2Before := peer2Hits.Load()
+	fileCountBefore := vol.FileCount()
+
+	for i := uint64(5); i <= 25; i++ {
+		n, req = makeReq(i)
+		_, err := replicatedWriteWithLocations(context.Background(), s, twoPeers, vid, n, req, "", breaker)
+		if !errors.As(err, new(*ErrReplicaBreakerOpen)) {
+			t.Fatalf("write %d: expected ErrReplicaBreakerOpen fail-closed, got: %v", i, err)
+		}
+	}
+	if peer1Hits.Load() != peer1Before || peer2Hits.Load() != peer2Before || vol.FileCount() != fileCountBefore {
+		t.Fatalf("breaker-open writes must not hit peers or write local disk: peer1=%d->%d peer2=%d->%d local=%d->%d",
+			peer1Before, peer1Hits.Load(), peer2Before, peer2Hits.Load(), fileCountBefore, vol.FileCount())
+	}
+
+	// Case 5: Peer 2 recovers and cooldown elapses -> 3/3 writes succeed again!
+	peer2Fail.Store(false)
+	clockMu.Lock()
+	now = now.Add(3 * time.Second)
+	clockMu.Unlock()
+	n, req = makeReq(30)
+	if _, err := replicatedWriteWithLocations(context.Background(), s, twoPeers, vid, n, req, "", breaker); err != nil {
+		t.Fatalf("expected post-recovery write 30 to succeed across 3/3 copies, got: %v", err)
+	}
+	if !vol.HasNeedle(types.NeedleId(30)) {
+		t.Fatal("expected committed needle 30 to exist locally after recovery")
+	}
+}
+
+// TestPartialWriteCleansUpLocalAndRemoteOrphanNeedles verifies that when a
+// 3-copy write succeeds locally and on peer 1, but fails on peer 2, the write
+// fails closed, the local orphan needle is tombstoned, peer 1 receives an
+// orphan DELETE, and previously committed needles are never clobbered.
+func TestPartialWriteCleansUpLocalAndRemoteOrphanNeedles(t *testing.T) {
+	const vid = needle.VolumeId(2102)
+	s := newTestStoreWithVolumeReplica(t, vid, "002", util.MinFreeSpace{Type: util.AsPercent, Percent: 1})
+	vol := s.GetVolume(vid)
+
+	var (
+		mu              sync.Mutex
+		peer1Posts      []string
+		peer1Deletes    []string
+		peer2ShouldFail atomic.Bool
+	)
+	peer1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		if r.Method == http.MethodPost {
+			peer1Posts = append(peer1Posts, r.URL.Path)
+		} else if r.Method == http.MethodDelete {
+			peer1Deletes = append(peer1Deletes, r.URL.Path)
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": 10})
+	}))
+	defer peer1.Close()
+
+	peer2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if peer2ShouldFail.Load() {
+			// Delay slightly so peer 1 finishes its POST first, producing a true partial write.
+			time.Sleep(40 * time.Millisecond)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error": fmt.Sprintf("failed to write to local disk: volume %d is read only", vid),
+			})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": 10})
+	}))
+	defer peer2.Close()
+
+	p1URL, _ := url.Parse(peer1.URL)
+	p2URL, _ := url.Parse(peer2.URL)
+	locs := []operation.Location{{Url: p1URL.Host}, {Url: p2URL.Host}}
+	breaker := NewReplicaBreaker(ReplicaBreakerConfig{BaseCooldown: 2 * time.Second, JitterRatio: 0})
+
+	// Commit needle 1 cleanly across all 3 copies.
+	n1Data := []byte("0123456789")
+	n1 := &needle.Needle{
+		Id: types.NeedleId(1), Cookie: types.Cookie(0x11111111),
+		Data: n1Data, DataSize: uint32(len(n1Data)), Checksum: needle.NewCRC(n1Data), Name: []byte("ok"),
+	}
+	req1, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:18080/%d,1", vid), nil)
+	if _, err := replicatedWriteWithLocations(context.Background(), s, locs, vid, n1, req1, "", breaker); err != nil {
+		t.Fatalf("healthy write failed: %v", err)
+	}
+
+	// Now inject partial write failure on peer 2 for brand new needle 2.
+	peer2ShouldFail.Store(true)
+	n2Data := []byte("abcdefghij")
+	n2 := &needle.Needle{
+		Id: types.NeedleId(2), Cookie: types.Cookie(0x22222222),
+		Data: n2Data, DataSize: uint32(len(n2Data)), Checksum: needle.NewCRC(n2Data), Name: []byte("orphan"),
+	}
+	req2, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:18080/%d,2", vid), nil)
+	if _, err := replicatedWriteWithLocations(context.Background(), s, locs, vid, n2, req2, "", breaker); err == nil {
+		t.Fatal("expected partial write to fail closed")
+	}
+
+	// Local orphan needle 2 must be tombstoned (unreadable, not counted as live).
+	if vol.HasNeedle(types.NeedleId(2)) {
+		t.Fatal("local orphan needle 2 still live after failed replication")
+	}
+	readBack := &needle.Needle{Id: types.NeedleId(2), Cookie: types.Cookie(0x22222222)}
+	if _, err := s.ReadVolumeNeedle(vid, readBack, nil, nil); !errors.Is(err, storage.ErrorDeleted) {
+		t.Fatalf("expected storage.ErrorDeleted reading cleaned-up orphan needle 2, got: %v", err)
+	}
+	if live := vol.FileCount() - vol.DeletedCount(); live != 1 {
+		t.Fatalf("expected exactly 1 live needle (needle 1), got %d", live)
+	}
+
+	// Peer 1 accepted POST for needle 2 and must have received DELETE cleanup for it.
+	mu.Lock()
+	gotDeletes := append([]string(nil), peer1Deletes...)
+	mu.Unlock()
+	wantPath := fmt.Sprintf("/%d,2", vid)
+	foundDelete := false
+	for _, p := range gotDeletes {
+		if p == wantPath {
+			foundDelete = true
+			break
+		}
+	}
+	if !foundDelete {
+		t.Fatalf("expected peer 1 to receive orphan DELETE %q, got deletes=%v", wantPath, gotDeletes)
+	}
+
+	// Previously committed needle 1 must still be intact and readable.
+	readN1 := &needle.Needle{Id: types.NeedleId(1), Cookie: types.Cookie(0x11111111)}
+	if _, err := s.ReadVolumeNeedle(vid, readN1, nil, nil); err != nil {
+		t.Fatalf("expected committed needle 1 to remain readable, got: %v", err)
+	}
+	if string(readN1.Data) != "0123456789" {
+		t.Fatalf("committed needle 1 data corrupted: got %q", string(readN1.Data))
+	}
+}
+
+// TestStorageExhaustionReadOnlyRecoveryAndConvergence drives a real DiskLocation
+// through disk exhaustion -> read-only rejection -> hysteresis hold -> capacity
+// recovery -> full replication convergence across primary + peer.
+func TestStorageExhaustionReadOnlyRecoveryAndConvergence(t *testing.T) {
+	const vid = needle.VolumeId(2103)
+	s := newTestStoreWithVolumeReplica(t, vid, "001", util.MinFreeSpace{Type: util.AsPercent, Percent: 5})
+	vol := s.GetVolume(vid)
+	loc := s.Locations[0]
+
+	var (
+		peerMu      sync.Mutex
+		peerNeedles = make(map[string]int)
+	)
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		peerMu.Lock()
+		if r.Method == http.MethodPost {
+			peerNeedles[r.URL.Path]++
+		}
+		peerMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": 9})
+	}))
+	defer peer.Close()
+
+	peerURL, _ := url.Parse(peer.URL)
+	locs := []operation.Location{{Url: peerURL.Host}}
+	breaker := NewReplicaBreaker(ReplicaBreakerConfig{BaseCooldown: 1 * time.Second, JitterRatio: 0})
+
+	writeID := func(id uint64) error {
+		payload := []byte("converge!")
+		n := &needle.Needle{
+			Id:       types.NeedleId(id),
+			Cookie:   types.Cookie(0xfeedface),
+			Data:     payload,
+			DataSize: uint32(len(payload)),
+			Checksum: needle.NewCRC(payload),
+			Name:     []byte(fmt.Sprintf("c-%d", id)),
+		}
+		req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:18080/%d,%x", vid, id), nil)
+		_, err := replicatedWriteWithLocations(context.Background(), s, locs, vid, n, req, "", breaker)
+		return err
+	}
+
+	// Phase 1: Healthy writes converge across local and peer.
+	for id := uint64(1); id <= 5; id++ {
+		if err := writeID(id); err != nil {
+			t.Fatalf("phase 1 write %d failed: %v", id, err)
+		}
+	}
+
+	// Phase 2: Exhaust local disk space (2% < 5% threshold) -> volume becomes read-only.
+	if low, _ := loc.UpdateDiskSpaceLow(2<<30, 2.0); !low || !vol.IsReadOnly() {
+		t.Fatalf("expected disk exhaustion to mark volume read-only: low=%v ro=%v", low, vol.IsReadOnly())
+	}
+	if err := writeID(10); err == nil || !strings.Contains(strings.ToLower(err.Error()), "is read only") {
+		t.Fatalf("expected local read-only error under disk exhaustion, got: %v", err)
+	}
+	// Peer must NOT have received needle 10 since local write failed first.
+	peerMu.Lock()
+	if peerNeedles[fmt.Sprintf("/%d,a", vid)] != 0 {
+		peerMu.Unlock()
+		t.Fatal("peer received needle even though local volume was read-only")
+	}
+	peerMu.Unlock()
+
+	// Phase 3: Partial disk recovery to 6.0% stays inside +2% hysteresis band (< 7.0%) -> remains read-only!
+	if low, _ := loc.UpdateDiskSpaceLow(6<<30, 6.0); !low || !vol.IsReadOnly() {
+		t.Fatalf("expected hysteresis to keep volume read-only at 6.0%% (threshold 5%% + 2%%): low=%v ro=%v", low, vol.IsReadOnly())
+	}
+	if err := writeID(11); err == nil || !strings.Contains(strings.ToLower(err.Error()), "is read only") {
+		t.Fatalf("expected read-only error inside hysteresis band, got: %v", err)
+	}
+
+	// Phase 4: Disk recovers above hysteresis threshold (10.0% >= 7.0%) -> writable again, replication converges!
+	if low, _ := loc.UpdateDiskSpaceLow(10<<30, 10.0); low || vol.IsReadOnly() {
+		t.Fatalf("expected disk recovery at 10.0%% to clear read-only: low=%v ro=%v", low, vol.IsReadOnly())
+	}
+	for id := uint64(20); id <= 25; id++ {
+		if err := writeID(id); err != nil {
+			t.Fatalf("post-recovery write %d failed: %v", id, err)
+		}
+	}
+
+	// Verify full convergence: every committed needle (1..5 and 20..25) is readable
+	// locally AND present on the remote peer, while rejected needles (10, 11) are absent everywhere.
+	expectedCommitted := []uint64{1, 2, 3, 4, 5, 20, 21, 22, 23, 24, 25}
+	for _, id := range expectedCommitted {
+		rn := &needle.Needle{Id: types.NeedleId(id), Cookie: types.Cookie(0xfeedface)}
+		if _, err := s.ReadVolumeNeedle(vid, rn, nil, nil); err != nil {
+			t.Fatalf("committed needle %d missing locally: %v", id, err)
+		}
+		if string(rn.Data) != "converge!" {
+			t.Fatalf("committed needle %d data mismatch: %q", id, string(rn.Data))
+		}
+		peerMu.Lock()
+		cnt := peerNeedles[fmt.Sprintf("/%d,%x", vid, id)]
+		peerMu.Unlock()
+		if cnt != 1 {
+			t.Fatalf("committed needle %d expected 1 copy on peer, got %d", id, cnt)
+		}
+	}
+	for _, rejectedID := range []uint64{10, 11} {
+		if vol.HasNeedle(types.NeedleId(rejectedID)) {
+			t.Fatalf("rejected needle %d unexpectedly present locally", rejectedID)
+		}
+	}
+}
+
+// TestConcurrentBreakerMultiPeerRaceStress exercises concurrent replicated writes
+// across a 3-copy volume while one peer flips between read-only and healthy,
+// verifying under -race: no races, no wedged half-open probes, no acks during
+// outage, and zero live orphans for failed writes.
+func TestConcurrentBreakerMultiPeerRaceStress(t *testing.T) {
+	const vid = needle.VolumeId(2104)
+	s := newTestStoreWithVolumeReplica(t, vid, "002", util.MinFreeSpace{Type: util.AsPercent, Percent: 1})
+	vol := s.GetVolume(vid)
+
+	var peer2Fail atomic.Bool
+	peer1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": 6})
+	}))
+	defer peer1.Close()
+
+	peer2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if peer2Fail.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error": fmt.Sprintf("failed to write to local disk: volume %d is read only", vid),
+			})
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": 6})
+	}))
+	defer peer2.Close()
+
+	p1URL, _ := url.Parse(peer1.URL)
+	p2URL, _ := url.Parse(peer2.URL)
+	locs := []operation.Location{{Url: p1URL.Host}, {Url: p2URL.Host}}
+
+	var clockMu sync.Mutex
+	now := time.Unix(1700000000, 0)
+	breaker := NewReplicaBreaker(ReplicaBreakerConfig{
+		BaseCooldown: 100 * time.Millisecond,
+		MaxCooldown:  400 * time.Millisecond,
+		JitterRatio:  0,
+		Now: func() time.Time {
+			clockMu.Lock()
+			defer clockMu.Unlock()
+			return now
+		},
+	})
+
+	// Phase 1: Outage under concurrent load — zero writes may succeed.
+	peer2Fail.Store(true)
+	var (
+		nextID       atomic.Uint64
+		outageAcks   atomic.Int64
+		wg           sync.WaitGroup
+	)
+	for g := 0; g < 12; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 15; i++ {
+				id := nextID.Add(1)
+				n := &needle.Needle{
+					Id: types.NeedleId(id), Cookie: types.Cookie(0xabcdef01),
+					Data: []byte("stress"), DataSize: 6, Name: []byte("s"),
+				}
+				req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:18080/%d,%x", vid, id), nil)
+				if _, err := replicatedWriteWithLocations(context.Background(), s, locs, vid, n, req, "", breaker); err == nil {
+					outageAcks.Add(1)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	if acks := outageAcks.Load(); acks != 0 {
+		t.Fatalf("durability violation: %d writes acknowledged while peer 2 was read-only", acks)
+	}
+	if live := vol.FileCount() - vol.DeletedCount(); live != 0 {
+		t.Fatalf("expected 0 live orphan needles after outage burst, got %d", live)
+	}
+
+	// Phase 2: Peer 2 recovers and cooldown elapses -> all concurrent writes succeed.
+	peer2Fail.Store(false)
+	clockMu.Lock()
+	now = now.Add(time.Second)
+	clockMu.Unlock()
+
+	var recoveryErrs atomic.Int64
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 5; i++ {
+				id := nextID.Add(1)
+				n := &needle.Needle{
+					Id: types.NeedleId(id), Cookie: types.Cookie(0xabcdef01),
+					Data: []byte("stress"), DataSize: 6, Name: []byte("s"),
+				}
+				req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:18080/%d,%x", vid, id), nil)
+				if _, err := replicatedWriteWithLocations(context.Background(), s, locs, vid, n, req, "", breaker); err != nil {
+					// Concurrent callers arriving while the single half-open probe is
+					// still in flight legitimately see ErrReplicaBreakerOpen; retry once.
+					if errors.As(err, new(*ErrReplicaBreakerOpen)) {
+						time.Sleep(15 * time.Millisecond)
+						if _, err2 := replicatedWriteWithLocations(context.Background(), s, locs, vid, n, req, "", breaker); err2 == nil {
+							continue
+						}
+					}
+					recoveryErrs.Add(1)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	if errs := recoveryErrs.Load(); errs != 0 {
+		t.Fatalf("expected 0 post-recovery write errors, got %d", errs)
 	}
 }
 
@@ -258,5 +736,24 @@ func TestReplicaBreakerIsolationAndBoundedBackoff(t *testing.T) {
 	b.RecordSuccess(42, "10.0.0.57:8080")
 	if err := b.Allow(9999, "10.0.0.57:8080"); err != nil {
 		t.Fatalf("expected peer-wide breaker cleared after RecordSuccess, got %v", err)
+	}
+
+	// AllowAll atomic check: when peerA is past cooldown (eligible for half-open)
+	// and peerB is still open, peerA MUST NOT be promoted to half-open.
+	_, _, _, _ = b.RecordFailure(77, "peerA:8080", roErr)
+	now = now.Add(1 * time.Second)
+	_, _, _, _ = b.RecordFailure(77, "peerB:8080", roErr)
+	now = now.Add(1500 * time.Millisecond) // peerA cooldown expired (2.5s >= 2s), peerB still open (1.5s < 2s)
+	if err := b.AllowAll(77, []string{"peerA:8080", "peerB:8080"}); err == nil {
+		t.Fatal("expected AllowAll to fail closed while peerB is still open")
+	}
+	// peerA must NOT be wedged in half-open; calling Allow(peerA) directly must still admit a probe.
+	if err := b.Allow(77, "peerA:8080"); err != nil {
+		t.Fatalf("expected peerA to remain probeable after failed AllowAll, got: %v", err)
+	}
+	// ReleaseProbe reverts half-open back to immediately probeable without penalty.
+	b.ReleaseProbe(77, "peerA:8080")
+	if err := b.Allow(77, "peerA:8080"); err != nil {
+		t.Fatalf("expected peerA to be immediately probeable after ReleaseProbe, got: %v", err)
 	}
 }

@@ -19,9 +19,11 @@ import (
 
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/operation"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	s3_constants "hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/s3api/s3err"
+	"hanzo.ai/s3/s3/util"
 )
 
 // ErrDeleteMarker is returned when the latest version is a delete marker (expected condition)
@@ -1356,6 +1358,9 @@ func isRetryableFilerErr(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
+	if operation.IsStoragePressureError(err) {
+		return false
+	}
 	return true
 }
 
@@ -1380,10 +1385,10 @@ func retryFilerOp(ctx context.Context, name string, fn func() error) error {
 		if attempt == updateLatestRetryAttempts {
 			break
 		}
-		// Context-aware backoff so a server shutdown / client
-		// disconnect cancels the worst-case ~6.3s retry budget
-		// immediately instead of blocking the goroutine.
-		timer := time.NewTimer(backoff)
+		// Context-aware jittered backoff so a server shutdown / client
+		// disconnect cancels the worst-case retry budget immediately
+		// instead of blocking the goroutine.
+		timer := time.NewTimer(min(util.JitteredDelay(backoff), updateLatestRetryCap))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
