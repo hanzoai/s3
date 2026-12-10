@@ -663,6 +663,23 @@ func (l *DiskLocation) UnUsedSpace(volumeSizeLimit uint64) (unUsedSpace uint64) 
 	return
 }
 
+// IsDiskSpaceLow reports whether the disk location is currently marked low on
+// free space (causing volumes on it to become read-only).
+func (l *DiskLocation) IsDiskSpaceLow() bool {
+	return l.isDiskSpaceLow.Load()
+}
+
+// UpdateDiskSpaceLow evaluates MinFreeSpace with hysteresis against the
+// supplied disk-free metrics and updates isDiskSpaceLow atomically.
+func (l *DiskLocation) UpdateDiskSpaceLow(freeBytes uint64, freePercent float32) (bool, string) {
+	wasLow := l.isDiskSpaceLow.Load()
+	isLow, desc := l.MinFreeSpace.IsLowWithHysteresis(freeBytes, freePercent, wasLow)
+	if isLow != wasLow {
+		l.isDiskSpaceLow.Store(isLow)
+	}
+	return isLow, desc
+}
+
 func (l *DiskLocation) CheckDiskSpace(config stats.DiskIOProbeConfig) {
 	if dir, e := filepath.Abs(l.Directory); e == nil {
 		s := stats.NewDiskStatusOnStart(dir, config)
@@ -680,11 +697,7 @@ func (l *DiskLocation) CheckDiskSpace(config stats.DiskIOProbeConfig) {
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "free").Set(float64(s.Free))
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "avail").Set(float64(available))
 		l.AvailableSpace.Store(available)
-		wasLow := l.isDiskSpaceLow.Load()
-		isLow, desc := l.MinFreeSpace.IsLowWithHysteresis(s.Free, s.PercentFree, wasLow)
-		if isLow != wasLow {
-			l.isDiskSpaceLow.Store(isLow)
-		}
+		_, desc := l.UpdateDiskSpaceLow(s.Free, s.PercentFree)
 
 		logLevel := glog.Level(4)
 		if l.isDiskSpaceLow.Load() {

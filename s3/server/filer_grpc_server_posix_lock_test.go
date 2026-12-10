@@ -113,23 +113,24 @@ func TestPosixLockForwardsToOwner(t *testing.T) {
 	const key = "s3.fuse.lock:/x"
 	owner := newPosixTestServer()
 
-	// Serve the owner filer over the native ZAP transport — this is the wire
-	// the forwarding client now dials (transport.Dial), so the forwarded hop
-	// exercises the real ZAP client+server path, not gRPC.
-	srv, err := transport.ListenStream("tcp", "127.0.0.1:0",
-		filerwire.Dispatch(filer.NewServerBackend(owner)),
-		filerstream.Handler(filer.NewStreamServer(owner)))
+	// Bind listener first so owner's ring is installed BEFORE starting the ZAP
+	// accept goroutine (guaranteeing a happens-before edge under -race).
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	t.Cleanup(func() { _ = srv.Close() })
 
-	port := srv.Addr().(*net.TCPAddr).Port
-	ownerAddr := pb.NewServerAddressWithGrpcPort(srv.Addr().String(), port)
+	port := ln.Addr().(*net.TCPAddr).Port
+	ownerAddr := pb.NewServerAddressWithGrpcPort(ln.Addr().String(), port)
 	sender := pb.ServerAddress("127.0.0.1:1")
 
 	withRing(owner, ownerAddr, sender)
 	owner.grpcDialOption = pb.DialOption{}
+
+	srv := transport.ServeStream(ln,
+		filerwire.Dispatch(filer.NewServerBackend(owner)),
+		filerstream.Handler(filer.NewStreamServer(owner)))
+	t.Cleanup(func() { _ = srv.Close() })
 
 	self := newPosixTestServer()
 	withRing(self, sender, ownerAddr)

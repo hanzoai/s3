@@ -47,60 +47,31 @@ func (s *fakeAssignBackend) Assign(req []byte) ([]byte, error) {
 	}), nil
 }
 
-// startFakeMaster serves backend over the native ZAP transport and returns an
-// HTTP-style master address whose ServerAddress.ToMasterZapAddress() (grpcPort+
-// 10000, i.e. http+20000) resolves back to the listener, so Assign reaches it via
-// pb.WithMasterClient.
+// startFakeMaster serves backend over the native ZAP transport and returns a
+// ServerAddress whose ToMasterZapAddress() resolves deterministically back to
+// the bound listener for any ephemeral port in [1, 65535] (avoiding negative
+// port underflow when ephemeral ports are < 20000).
 func startFakeMaster(t *testing.T, backend masterwire.Backend) pb.ServerAddress {
 	t.Helper()
-	type listener interface {
-		Addr() net.Addr
-		Close() error
-	}
-	var (
-		srv     listener
-		host    string
-		zapPort int
-	)
-	for i := 0; i < 64; i++ {
-		l, err := transport.ListenStream("tcp", "127.0.0.1:0", masterwire.Dispatch(backend), nil)
-		if err != nil {
-			t.Fatalf("listen master ZAP: %v", err)
-		}
-		h, portStr, err := net.SplitHostPort(l.Addr().String())
-		if err != nil {
-			_ = l.Close()
-			t.Fatalf("split master addr: %v", err)
-		}
-		p, err := strconv.Atoi(portStr)
-		if err != nil {
-			_ = l.Close()
-			t.Fatalf("parse master port: %v", err)
-		}
-		if p > 20000 {
-			srv = l
-			host = h
-			zapPort = p
-			break
-		}
-		_ = l.Close()
-	}
-	if srv == nil {
-		for p := 25000; p < 25200; p++ {
-			l, err := transport.ListenStream("tcp", fmt.Sprintf("127.0.0.1:%d", p), masterwire.Dispatch(backend), nil)
-			if err == nil {
-				srv = l
-				host = "127.0.0.1"
-				zapPort = p
-				break
-			}
-		}
-	}
-	if srv == nil {
-		t.Fatal("listen master ZAP: could not allocate port > 20000")
+	srv, err := transport.ListenStream("tcp", "127.0.0.1:0", masterwire.Dispatch(backend), nil)
+	if err != nil {
+		t.Fatalf("listen master ZAP: %v", err)
 	}
 	t.Cleanup(func() { _ = srv.Close() })
-	return pb.ServerAddress(net.JoinHostPort(host, strconv.Itoa(zapPort-20000)))
+
+	host, portStr, err := net.SplitHostPort(srv.Addr().String())
+	if err != nil {
+		t.Fatalf("split master addr: %v", err)
+	}
+	zapPort, err := strconv.Atoi(portStr)
+	if err != nil {
+		t.Fatalf("parse master port: %v", err)
+	}
+	addr := pb.NewServerAddress(host, 1, pb.GrpcPortFromZapPort(zapPort))
+	if got := addr.ToMasterZapAddress(); got != srv.Addr().String() {
+		t.Fatalf("fake master ZAP address mismatch: got %s, want %s", got, srv.Addr().String())
+	}
+	return addr
 }
 
 func TestAssignRetriesOnUnavailable(t *testing.T) {

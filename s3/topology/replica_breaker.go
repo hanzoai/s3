@@ -46,12 +46,15 @@ type breakerKey struct {
 	peer string
 }
 
+const defaultHalfOpenProbeTimeout = 30 * time.Second
+
 type breakerEntry struct {
-	state      breakerState
-	failures   int
-	openUntil  time.Time
-	lastLog    time.Time
-	suppressed int64
+	state          breakerState
+	failures       int
+	openUntil      time.Time
+	probeStartedAt time.Time
+	lastLog        time.Time
+	suppressed     int64
 }
 
 // ReplicaBreaker coordinates shared per-(volume, peer) and per-peer
@@ -154,52 +157,132 @@ func (b *ReplicaBreaker) Allow(vid needle.VolumeId, peer string) error {
 	if b == nil || peer == "" {
 		return nil
 	}
+	return b.AllowAll(vid, []string{peer})
+}
+
+// AllowAll atomically checks every required replication peer for vid.
+// If ANY peer's breaker is open (or already probing), AllowAll fails closed
+// WITHOUT transitioning any other peer into half-open state. Only when every
+// required peer is eligible does AllowAll promote expired open entries to
+// half-open probes.
+func (b *ReplicaBreaker) AllowAll(vid needle.VolumeId, peers []string) error {
+	if b == nil || len(peers) == 0 {
+		return nil
+	}
 	now := b.cfg.Now()
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	if err := b.checkEntryLocked(breakerKey{vid: 0, peer: peer}, vid, peer, true, now); err != nil {
-		return err
-	}
-	if vid != 0 {
-		if err := b.checkEntryLocked(breakerKey{vid: vid, peer: peer}, vid, peer, false, now); err != nil {
-			return err
+	var toPromote []*breakerEntry
+	seen := make(map[breakerKey]struct{}, len(peers)*2)
+	for _, peer := range peers {
+		if peer == "" {
+			continue
 		}
+		kPeer := breakerKey{vid: 0, peer: peer}
+		if _, dup := seen[kPeer]; !dup {
+			seen[kPeer] = struct{}{}
+			e, err := b.inspectEntryLocked(kPeer, vid, peer, true, now)
+			if err != nil {
+				return err
+			}
+			if e != nil {
+				toPromote = append(toPromote, e)
+			}
+		}
+		if vid != 0 {
+			kVol := breakerKey{vid: vid, peer: peer}
+			if _, dup := seen[kVol]; !dup {
+				seen[kVol] = struct{}{}
+				e, err := b.inspectEntryLocked(kVol, vid, peer, false, now)
+				if err != nil {
+					return err
+				}
+				if e != nil {
+					toPromote = append(toPromote, e)
+				}
+			}
+		}
+	}
+
+	for _, e := range toPromote {
+		e.state = breakerHalfOpen
+		e.probeStartedAt = now
 	}
 	return nil
 }
 
-func (b *ReplicaBreaker) checkEntryLocked(k breakerKey, vid needle.VolumeId, peer string, peerWide bool, now time.Time) error {
+func (b *ReplicaBreaker) inspectEntryLocked(k breakerKey, vid needle.VolumeId, peer string, peerWide bool, now time.Time) (*breakerEntry, error) {
 	e := b.entries[k]
 	if e == nil || e.state == breakerHealthy {
-		return nil
+		return nil, nil
 	}
 	switch e.state {
 	case breakerOpen:
 		if now.Before(e.openUntil) {
-			return &ErrReplicaBreakerOpen{
+			return nil, &ErrReplicaBreakerOpen{
 				VolumeID: vid,
 				Peer:     peer,
 				Wait:     e.openUntil.Sub(now),
 				PeerWide: peerWide,
 			}
 		}
-		e.state = breakerHalfOpen
-		return nil
+		return e, nil
 	case breakerHalfOpen:
+		if !e.probeStartedAt.IsZero() && now.Sub(e.probeStartedAt) >= defaultHalfOpenProbeTimeout {
+			// A prior probe was abandoned or stalled past timeout; admit a fresh probe.
+			return e, nil
+		}
 		wait := e.openUntil.Sub(now)
 		if wait <= 0 {
 			wait = 250 * time.Millisecond
 		}
-		return &ErrReplicaBreakerOpen{
+		return nil, &ErrReplicaBreakerOpen{
 			VolumeID: vid,
 			Peer:     peer,
 			Wait:     wait,
 			PeerWide: peerWide,
 		}
 	default:
-		return nil
+		return nil, nil
+	}
+}
+
+// ReleaseProbe reverts any half-open probe for (vid, peer) back to immediately
+// probeable open state when the probe was aborted before reaching the peer
+// (e.g., local write failed or a sibling replica cancelled the context).
+func (b *ReplicaBreaker) ReleaseProbe(vid needle.VolumeId, peer string) {
+	if b == nil || peer == "" {
+		return
+	}
+	b.ReleaseProbes(vid, []string{peer})
+}
+
+// ReleaseProbes reverts any half-open probe for the given peers back to
+// immediately probeable open state without penalizing their backoff counters.
+func (b *ReplicaBreaker) ReleaseProbes(vid needle.VolumeId, peers []string) {
+	if b == nil || len(peers) == 0 {
+		return
+	}
+	now := b.cfg.Now()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, peer := range peers {
+		if peer == "" {
+			continue
+		}
+		keys := []breakerKey{{vid: 0, peer: peer}}
+		if vid != 0 {
+			keys = append(keys, breakerKey{vid: vid, peer: peer})
+		}
+		for _, k := range keys {
+			if e := b.entries[k]; e != nil && e.state == breakerHalfOpen {
+				e.state = breakerOpen
+				e.openUntil = now
+				e.probeStartedAt = time.Time{}
+			}
+		}
 	}
 }
 
@@ -224,6 +307,7 @@ func (b *ReplicaBreaker) RecordFailure(vid needle.VolumeId, peer string, err err
 		return false, true, 0, 0
 	}
 	if !IsReplicaStoragePressureError(err) && !IsReplicaPeerDownError(err) {
+		b.ReleaseProbe(vid, peer)
 		return false, true, 0, 0
 	}
 	now := b.cfg.Now()
@@ -246,6 +330,7 @@ func (b *ReplicaBreaker) RecordFailure(vid needle.VolumeId, peer string, err err
 	cooldown = b.nextCooldown(e.failures)
 	e.state = breakerOpen
 	e.openUntil = now.Add(cooldown)
+	e.probeStartedAt = time.Time{}
 
 	if !wasOpen || e.lastLog.IsZero() || now.Sub(e.lastLog) >= b.cfg.LogInterval {
 		suppressed = e.suppressed

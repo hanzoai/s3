@@ -2,6 +2,7 @@ package pb
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
 )
 
@@ -177,5 +178,22 @@ func TestToMasterZapAddress_OverflowSafe(t *testing.T) {
 	// IAM rides the same offset, so it agrees.
 	if iam := sa.ToIamZapAddress(); iam != want {
 		t.Fatalf("ToIamZapAddress() = %s, want %s", iam, want)
+	}
+}
+
+func TestGrpcPortFromZapPort_Bijective(t *testing.T) {
+	for p := 1; p <= 65535; p++ {
+		g := GrpcPortFromZapPort(p)
+		if g < 1 || g > 65535 {
+			t.Fatalf("GrpcPortFromZapPort(%d) = %d out of [1,65535]", p, g)
+		}
+		if got := ZapPort(g); got != p {
+			t.Fatalf("ZapPort(GrpcPortFromZapPort(%d)) = %d, want %d", p, got, p)
+		}
+		sa := NewServerAddress("127.0.0.1", 1, g)
+		wantAddr := "127.0.0.1:" + strconv.Itoa(p)
+		if gotAddr := sa.ToMasterZapAddress(); gotAddr != wantAddr {
+			t.Fatalf("port %d: ToMasterZapAddress() = %s, want %s", p, gotAddr, wantAddr)
+		}
 	}
 }

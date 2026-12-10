@@ -149,6 +149,9 @@ func TestRetryFilerOp_TerminalErrorsShortCircuit(t *testing.T) {
 		{"grpc NotFound status", fmt.Errorf("NotFound: %s", filer_pb.ErrNotFound.Error())},
 		{"context canceled", context.Canceled},
 		{"context deadline exceeded", context.DeadlineExceeded},
+		{"volume read only", errors.New("failed to write to local disk: volume 1695 is read only")},
+		{"no space left", errors.New("write /data: no space left on device")},
+		{"replica breaker open", errors.New("replica breaker open: volume 1695 replica 10.0.0.1:8080 temporarily unavailable")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

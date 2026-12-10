@@ -87,15 +87,22 @@ func (mm *mapMetric) MaxFileKey() NeedleId {
 	if mm == nil {
 		return 0
 	}
-	t := uint64(mm.MaximumFileKey)
+	t := atomic.LoadUint64(&mm.MaximumFileKey)
 	return Uint64ToNeedleId(t)
 }
 func (mm *mapMetric) MaybeSetMaxFileKey(key NeedleId) {
 	if mm == nil {
 		return
 	}
-	if key > mm.MaxFileKey() {
-		atomic.StoreUint64(&mm.MaximumFileKey, uint64(key))
+	newVal := uint64(key)
+	for {
+		cur := atomic.LoadUint64(&mm.MaximumFileKey)
+		if newVal <= cur {
+			return
+		}
+		if atomic.CompareAndSwapUint64(&mm.MaximumFileKey, cur, newVal) {
+			return
+		}
 	}
 }
 
