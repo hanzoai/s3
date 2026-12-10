@@ -6,6 +6,7 @@ import (
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -105,6 +106,7 @@ var (
 var uploadRetryableAssignErrList = []string{
 	"transport",
 	"is read only",
+	"replica breaker open",
 	"failed to write to local disk",
 	"Volume Size ",
 }
@@ -149,7 +151,15 @@ func NewUploaderWithHttpClient(httpClient HTTPClient) *Uploader {
 	}
 }
 
+type errSameVolumeDegraded struct {
+	err error
+}
+
+func (e errSameVolumeDegraded) Error() string { return e.err.Error() }
+func (e errSameVolumeDegraded) Unwrap() error { return e.err }
+
 func (uploader *Uploader) uploadWithRetryData(assignFn func() (fileId string, host string, auth security.EncodedJwt, err error), uploadOption *UploadOption, genFileUrlFn func(host, fileId string) string, data []byte) (fileId string, uploadResult *UploadResult, err error) {
+	var lastFailedVid string
 	doUploadFunc := func() error {
 		var host string
 		var auth security.EncodedJwt
@@ -157,11 +167,24 @@ func (uploader *Uploader) uploadWithRetryData(assignFn func() (fileId string, ho
 		if err != nil {
 			return err
 		}
+		vid, _, _ := strings.Cut(fileId, ",")
+
+		// Replicating into the same degraded/read-only volume repeatedly only
+		// multiplies churn; fail fast so the caller isn't amplified.
+		if lastFailedVid != "" && vid == lastFailedVid {
+			return errSameVolumeDegraded{err: fmt.Errorf("volume %s replica still unavailable", vid)}
+		}
 
 		uploadOption.UploadUrl = genFileUrlFn(host, fileId)
 		uploadOption.Jwt = auth
 
 		uploadResult, err = uploader.retriedUploadData(context.Background(), data, uploadOption)
+		if err != nil && isStoragePressureOrBreakerErr(err) {
+			if lastFailedVid == vid && vid != "" {
+				return errSameVolumeDegraded{err: err}
+			}
+			lastFailedVid = vid
+		}
 		return err
 	}
 
@@ -172,9 +195,23 @@ func (uploader *Uploader) uploadWithRetryData(assignFn func() (fileId string, ho
 		})
 	} else {
 		err = util.MultiRetry("uploadWithRetry", uploadRetryableAssignErrList, doUploadFunc)
+		var degraded errSameVolumeDegraded
+		if errors.As(err, &degraded) {
+			err = degraded.err
+		}
 	}
 
 	return
+}
+
+func isStoragePressureOrBreakerErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "is read only") ||
+		strings.Contains(msg, "replica breaker open") ||
+		strings.Contains(msg, "no space left")
 }
 
 // UploadWithRetry will retry both assigning volume request and uploading content

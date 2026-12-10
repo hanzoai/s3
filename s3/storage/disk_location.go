@@ -680,8 +680,9 @@ func (l *DiskLocation) CheckDiskSpace(config stats.DiskIOProbeConfig) {
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "free").Set(float64(s.Free))
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "avail").Set(float64(available))
 		l.AvailableSpace.Store(available)
-		isLow, desc := l.MinFreeSpace.IsLow(s.Free, s.PercentFree)
-		if isLow != l.isDiskSpaceLow.Load() {
+		wasLow := l.isDiskSpaceLow.Load()
+		isLow, desc := l.MinFreeSpace.IsLowWithHysteresis(s.Free, s.PercentFree, wasLow)
+		if isLow != wasLow {
 			l.isDiskSpaceLow.Store(isLow)
 		}
 

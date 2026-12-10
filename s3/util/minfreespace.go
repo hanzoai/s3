@@ -29,16 +29,34 @@ type MinFreeSpace struct {
 
 // IsLow tells whether the free space is low or not.
 func (s MinFreeSpace) IsLow(freeBytes uint64, freePercent float32) (yes bool, desc string) {
+	return s.IsLowWithHysteresis(freeBytes, freePercent, false)
+}
+
+// IsLowWithHysteresis adds a recovery margin (2% for percentage thresholds,
+// 5% for byte thresholds) when the disk is already marked low so volumes
+// hovering near the threshold do not flap rapidly between writable and read-only.
+func (s MinFreeSpace) IsLowWithHysteresis(freeBytes uint64, freePercent float32, currentlyLow bool) (yes bool, desc string) {
 	switch s.Type {
 	case AsPercent:
-		yes = freePercent < s.Percent
+		threshold := s.Percent
+		if currentlyLow {
+			threshold = min(float32(100), s.Percent+2.0)
+		}
+		yes = freePercent < threshold
 		op := IfElse(yes, "<", ">=")
-		return yes, fmt.Sprintf("disk free %.2f%% %s required %.2f%%", freePercent, op, s.Percent)
+		return yes, fmt.Sprintf("disk free %.2f%% %s required %.2f%%", freePercent, op, threshold)
 	case AsBytes:
-		yes = freeBytes < s.Bytes
+		threshold := s.Bytes
+		if currentlyLow {
+			threshold = s.Bytes + s.Bytes/20
+			if threshold < s.Bytes {
+				threshold = s.Bytes
+			}
+		}
+		yes = freeBytes < threshold
 		op := IfElse(yes, "<", ">=")
 		return yes, fmt.Sprintf("disk free %s %s required %s",
-			BytesToHumanReadable(freeBytes), op, BytesToHumanReadable(s.Bytes))
+			BytesToHumanReadable(freeBytes), op, BytesToHumanReadable(threshold))
 	}
 
 	return false, ""

@@ -2,11 +2,24 @@ package util
 
 import (
 	"context"
+	"math/rand/v2"
 	"strings"
 	"time"
 
 	"hanzo.ai/s3/s3/glog"
 )
+
+func jitteredDelay(d time.Duration) time.Duration {
+	if d <= 0 {
+		return 0
+	}
+	delta := float64(d) * 0.25
+	j := time.Duration(float64(d) + (rand.Float64()*2-1)*delta)
+	if j < 50*time.Millisecond {
+		return 50 * time.Millisecond
+	}
+	return j
+}
 
 var RetryWaitTime = 6 * time.Second
 
@@ -28,7 +41,7 @@ func Retry(name string, job func() error) (err error) {
 		} else {
 			break
 		}
-		time.Sleep(waitTime)
+		time.Sleep(jitteredDelay(waitTime))
 		waitTime += waitTime / 2
 	}
 	return err
@@ -52,7 +65,7 @@ func MultiRetry(name string, errList []string, job func() error) (err error) {
 		} else {
 			break
 		}
-		time.Sleep(waitTime)
+		time.Sleep(jitteredDelay(waitTime))
 		waitTime += waitTime / 2
 	}
 	return err
@@ -71,7 +84,7 @@ func RetryUntil(name string, job func() error, onErrFn func(err error) (shouldCo
 			if strings.Contains(err.Error(), "transport") || strings.Contains(err.Error(), "ResourceExhausted") || strings.Contains(err.Error(), "Unavailable") {
 				glog.V(0).Infof("retry %s: err: %v", name, err)
 			}
-			time.Sleep(waitTime)
+			time.Sleep(jitteredDelay(waitTime))
 			if waitTime < RetryWaitTime {
 				waitTime += waitTime / 2
 			}
