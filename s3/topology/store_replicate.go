@@ -30,11 +30,10 @@ import (
 // Returns isUnchanged=true when the local write determined the needle content
 // was already present.
 func ReplicatedWrite(ctx context.Context, masterFn operation.GetMasterFn, grpcDialOption pb.DialOption, s *storage.Store, volumeId needle.VolumeId, n *needle.Needle, r *http.Request, contentMd5 string) (isUnchanged bool, err error) {
+	return replicatedWriteWithBreaker(ctx, masterFn, grpcDialOption, s, volumeId, n, r, contentMd5, defaultReplicaBreaker)
+}
 
-	//check JWT
-	jwt := security.GetJwt(r)
-
-	// check whether this is a replicated write request
+func replicatedWriteWithBreaker(ctx context.Context, masterFn operation.GetMasterFn, grpcDialOption pb.DialOption, s *storage.Store, volumeId needle.VolumeId, n *needle.Needle, r *http.Request, contentMd5 string, breaker *ReplicaBreaker) (isUnchanged bool, err error) {
 	var remoteLocations []operation.Location
 	if r.FormValue("type") != "replicate" {
 		// this is the initial request
@@ -42,6 +41,22 @@ func ReplicatedWrite(ctx context.Context, masterFn operation.GetMasterFn, grpcDi
 		if err != nil {
 			glog.V(0).Infoln(err)
 			return
+		}
+	}
+	return replicatedWriteWithLocations(ctx, s, remoteLocations, volumeId, n, r, contentMd5, breaker)
+}
+
+func replicatedWriteWithLocations(ctx context.Context, s *storage.Store, remoteLocations []operation.Location, volumeId needle.VolumeId, n *needle.Needle, r *http.Request, contentMd5 string, breaker *ReplicaBreaker) (isUnchanged bool, err error) {
+	//check JWT
+	jwt := security.GetJwt(r)
+
+	if r.FormValue("type") != "replicate" {
+		// Fail fast BEFORE writing locally if any required replica is already
+		// known read-only or unavailable, avoiding orphaned local chunks.
+		for _, location := range remoteLocations {
+			if bErr := breaker.Allow(volumeId, location.Url); bErr != nil {
+				return false, bErr
+			}
 		}
 	}
 
@@ -138,12 +153,14 @@ func ReplicatedWrite(ctx context.Context, masterFn operation.GetMasterFn, grpcDi
 
 			uploader, err := operation.NewUploader()
 			if err != nil {
-				glog.Errorf("replication-UploadData, err:%v, url:%s", err, u.String())
+				breaker.LogFailure(volumeId, location.Url, err)
 				return err
 			}
 			_, err = uploader.UploadData(ctx, n.Data, uploadOption)
 			if err != nil {
-				glog.Errorf("replication-UploadData, err:%v, url:%s", err, u.String())
+				breaker.LogFailure(volumeId, location.Url, err)
+			} else {
+				breaker.RecordSuccess(volumeId, location.Url)
 			}
 			return err
 		})
@@ -154,7 +171,9 @@ func ReplicatedWrite(ctx context.Context, masterFn operation.GetMasterFn, grpcDi
 			reason := classifyReplicationError(err)
 			stats.VolumeServerReplicationFailures.WithLabelValues(stats.ReplicationOpWrite, reason).Inc()
 			err = fmt.Errorf("failed to write to replicas for volume %d: %v", volumeId, err)
-			glog.V(0).Infoln(err)
+			if !IsReplicaStoragePressureError(err) && !IsReplicaPeerDownError(err) {
+				glog.V(0).Infoln(err)
+			}
 			return false, err
 		}
 		stats.VolumeServerReplicationCounter.WithLabelValues(stats.ReplicationOpWrite, stats.ReplicationSuccess).Inc()
