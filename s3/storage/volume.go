@@ -467,7 +467,7 @@ func (v *Volume) RemoteStorageNameKey() (storageName, storageKey string) {
 func (v *Volume) IsReadOnly() bool {
 	v.noWriteLock.RLock()
 	defer v.noWriteLock.RUnlock()
-	return v.noWriteOrDelete || v.noWriteCanDelete || v.location.isDiskSpaceLow.Load()
+	return v.noWriteOrDelete || v.noWriteCanDelete || v.location.isDiskSpaceEmergency.Load()
 }
 
 // HasNeedle reports whether a non-deleted needle with id currently exists in v.

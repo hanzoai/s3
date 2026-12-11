@@ -358,6 +358,30 @@ var (
 			Help:      "Disk error status",
 		}, []string{"name", "type"})
 
+	VolumeServerDiskPressureTierGauge = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: Namespace,
+			Subsystem: "volumeServer",
+			Name:      "disk_pressure_tier",
+			Help:      "Adaptive storage pressure tier (0=normal, 1=monitor, 2=elevate, 3=warning, 4=critical, 5=emergency).",
+		}, []string{"name"})
+
+	VolumeServerDiskGrowthBytesPerSecGauge = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: Namespace,
+			Subsystem: "volumeServer",
+			Name:      "disk_growth_bytes_per_second",
+			Help:      "EWMA disk consumption rate in bytes per second.",
+		}, []string{"name"})
+
+	VolumeServerDiskTTESecondsGauge = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: Namespace,
+			Subsystem: "volumeServer",
+			Name:      "disk_time_to_exhaustion_seconds",
+			Help:      "Projected time to disk exhaustion in seconds (-1 when stable/reclaiming).",
+		}, []string{"name"})
+
 	VolumeServerConcurrentDownloadLimit = prometheus.NewGauge(
 		prometheus.GaugeOpts{
 			Namespace: Namespace,
@@ -847,6 +871,9 @@ func init() {
 	Gather.MustRegister(VolumeServerDiskSizeGauge)
 	Gather.MustRegister(VolumeServerResourceGauge)
 	Gather.MustRegister(VolumeServerDiskErrorGauge)
+	Gather.MustRegister(VolumeServerDiskPressureTierGauge)
+	Gather.MustRegister(VolumeServerDiskGrowthBytesPerSecGauge)
+	Gather.MustRegister(VolumeServerDiskTTESecondsGauge)
 	Gather.MustRegister(VolumeServerConcurrentDownloadLimit)
 	Gather.MustRegister(VolumeServerConcurrentUploadLimit)
 	Gather.MustRegister(VolumeServerInFlightDownloadSize)

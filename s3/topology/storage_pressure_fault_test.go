@@ -501,12 +501,26 @@ func TestStorageExhaustionReadOnlyRecoveryAndConvergence(t *testing.T) {
 		}
 	}
 
-	// Phase 2: Exhaust local disk space (2% < 5% threshold) -> volume becomes read-only.
-	if low, _ := loc.UpdateDiskSpaceLow(2<<30, 2.0); !low || !vol.IsReadOnly() {
-		t.Fatalf("expected disk exhaustion to mark volume read-only: low=%v ro=%v", low, vol.IsReadOnly())
+	now := time.Unix(1_700_000_000, 0)
+	const totalBytes uint64 = 100 << 30 // 100 GiB test volume filesystem
+
+	// Phase 2: Warning/Critical (95%-97% used) restricts NEW volume allocation
+	// while keeping existing production volumes WRITABLE.
+	aWarn := loc.UpdateDiskPressure(4<<30, totalBytes, 4.0, now)
+	if !aWarn.RestrictNewAlloc || aWarn.ForceReadOnly || vol.IsReadOnly() {
+		t.Fatalf("expected 96%% used to restrict new allocs only, keeping existing volume writable: %+v ro=%v", aWarn, vol.IsReadOnly())
+	}
+	if err := writeID(6); err != nil {
+		t.Fatalf("expected existing volume write to succeed at 96%% utilization: %v", err)
+	}
+
+	// Phase 3: Emergency disk exhaustion (99.5% used < 1% reserve) -> volume becomes read-only.
+	aEmerg := loc.UpdateDiskPressure(512<<20, totalBytes, 0.5, now.Add(time.Minute))
+	if !aEmerg.ForceReadOnly || !loc.IsDiskSpaceEmergency() || !vol.IsReadOnly() {
+		t.Fatalf("expected emergency exhaustion to mark volume read-only: %+v ro=%v", aEmerg, vol.IsReadOnly())
 	}
 	if err := writeID(10); err == nil || !strings.Contains(strings.ToLower(err.Error()), "is read only") {
-		t.Fatalf("expected local read-only error under disk exhaustion, got: %v", err)
+		t.Fatalf("expected local read-only error under emergency exhaustion, got: %v", err)
 	}
 	// Peer must NOT have received needle 10 since local write failed first.
 	peerMu.Lock()
@@ -516,17 +530,26 @@ func TestStorageExhaustionReadOnlyRecoveryAndConvergence(t *testing.T) {
 	}
 	peerMu.Unlock()
 
-	// Phase 3: Partial disk recovery to 6.0% stays inside +2% hysteresis band (< 7.0%) -> remains read-only!
-	if low, _ := loc.UpdateDiskSpaceLow(6<<30, 6.0); !low || !vol.IsReadOnly() {
-		t.Fatalf("expected hysteresis to keep volume read-only at 6.0%% (threshold 5%% + 2%%): low=%v ro=%v", low, vol.IsReadOnly())
+	// Phase 4: Partial recovery to 98.5% used (1.5% free) stays inside 2% emergency
+	// hysteresis band (must clear below 97%) -> remains read-only!
+	aHyst := loc.UpdateDiskPressure(1536<<20, totalBytes, 1.5, now.Add(2*time.Minute))
+	if !aHyst.ForceReadOnly || !vol.IsReadOnly() {
+		t.Fatalf("expected hysteresis to keep volume read-only at 98.5%%: %+v ro=%v", aHyst, vol.IsReadOnly())
 	}
 	if err := writeID(11); err == nil || !strings.Contains(strings.ToLower(err.Error()), "is read only") {
-		t.Fatalf("expected read-only error inside hysteresis band, got: %v", err)
+		t.Fatalf("expected read-only error inside emergency hysteresis band, got: %v", err)
 	}
 
-	// Phase 4: Disk recovers above hysteresis threshold (10.0% >= 7.0%) -> writable again, replication converges!
-	if low, _ := loc.UpdateDiskSpaceLow(10<<30, 10.0); low || vol.IsReadOnly() {
-		t.Fatalf("expected disk recovery at 10.0%% to clear read-only: low=%v ro=%v", low, vol.IsReadOnly())
+	// Phase 5: Disk recovers to 96.5% used -> clears Emergency (existing volumes
+	// writable again!) while remaining in Critical/Warning (new alloc restricted),
+	// then recovers to 90% used -> fully open; replication converges!
+	aPartial := loc.UpdateDiskPressure(3584<<20, totalBytes, 3.5, now.Add(3*time.Minute))
+	if aPartial.ForceReadOnly || vol.IsReadOnly() || !loc.IsDiskSpaceLow() {
+		t.Fatalf("expected recovery to 96.5%% to re-enable existing volume writes while keeping new allocs restricted: %+v ro=%v", aPartial, vol.IsReadOnly())
+	}
+	aFull := loc.UpdateDiskPressure(10<<30, totalBytes, 10.0, now.Add(4*time.Minute))
+	if aFull.RestrictNewAlloc || aFull.ForceReadOnly || vol.IsReadOnly() {
+		t.Fatalf("expected disk recovery to 90%% to clear all restrictions: %+v ro=%v", aFull, vol.IsReadOnly())
 	}
 	for id := uint64(20); id <= 25; id++ {
 		if err := writeID(id); err != nil {
@@ -534,9 +557,9 @@ func TestStorageExhaustionReadOnlyRecoveryAndConvergence(t *testing.T) {
 		}
 	}
 
-	// Verify full convergence: every committed needle (1..5 and 20..25) is readable
+	// Verify full convergence: every committed needle (1..6 and 20..25) is readable
 	// locally AND present on the remote peer, while rejected needles (10, 11) are absent everywhere.
-	expectedCommitted := []uint64{1, 2, 3, 4, 5, 20, 21, 22, 23, 24, 25}
+	expectedCommitted := []uint64{1, 2, 3, 4, 5, 6, 20, 21, 22, 23, 24, 25}
 	for _, id := range expectedCommitted {
 		rn := &needle.Needle{Id: types.NeedleId(id), Cookie: types.Cookie(0xfeedface)}
 		if _, err := s.ReadVolumeNeedle(vid, rn, nil, nil); err != nil {
