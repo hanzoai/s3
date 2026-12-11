@@ -20,7 +20,7 @@ const (
 
 	// PolicyGreedyCompaction selects sealed segments with the highest garbage ratio
 	// and rewrites all live objects into new segments, matching traditional
-	// SeaweedFS-style full-volume vacuum compaction.
+	// Hanzo S3 full-volume vacuum compaction.
 	PolicyGreedyCompaction Policy = "greedy_copy_compaction"
 
 	// PolicyCostBenefitCompaction selects segments using the Rosenblum-Ousterhout
@@ -99,7 +99,7 @@ type Config struct {
 	// AlignObjectsAtOrAboveGranularity aligns objects whose framed size is at
 	// least DiscardGranularity onto DiscardGranularity boundaries so dead
 	// extents align cleanly with physical filesystem blocks. Smaller objects
-	// remain tightly packed (8-byte aligned) as in SeaweedFS needles.
+	// remain tightly packed (8-byte aligned) as in Hanzo S3 needles.
 	AlignObjectsAtOrAboveGranularity bool
 
 	// SyncOnWrite calls fsync on segment files after writes/discards when true.

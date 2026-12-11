@@ -2,9 +2,9 @@
 
 ## 1. Architecture and Design Rationale
 
-`weed filer.backup` runs as a continuous cluster-wide event-log consumer over a single `-filerPath` prefix without per-tenant schedule cadences (`off`, `hourly`, `daily`, `weekly`), per-bucket byte/request billing counters, or verified point-in-time / post-retention bucket reconstruction. Under HIP-1342, multi-tenant Hanzo S3 organizations configure scheduled incremental cold-archive passes per bucket (`/buckets/<bucket>/`) into a remote S3 archive bucket while keeping hot NVMe volumes independent of cold-tier failures.
+`s3 filer.backup` runs as a continuous cluster-wide event-log consumer over a single `-filerPath` prefix without per-tenant schedule cadences (`off`, `hourly`, `daily`, `weekly`), per-bucket byte/request billing counters, or verified point-in-time / post-retention bucket reconstruction. Under HIP-1342, multi-tenant Hanzo S3 organizations configure scheduled incremental cold-archive passes per bucket (`/buckets/<bucket>/`) into a remote S3 archive bucket while keeping hot NVMe volumes independent of cold-tier failures.
 
-Key invariants implemented in `s3/filer/archive` and exposed via `weed filer.archive` (`s3/command/filer_archive.go`):
+Key invariants implemented in `s3/filer/archive` and exposed via `s3 filer.archive` (`s3/command/filer_archive.go`):
 
 1. **Strict single-bucket tenant isolation**: `archive.ValidateBucketName` and `archive.SanitizeObjectRelativeKey` reject empty names, `.` / `..` traversal, path separators, backslashes, NUL bytes, and non-printable ASCII before any filer read or remote S3 key construction, ensuring a policy on `/buckets/<org>/` can never read or overwrite sibling tenant prefixes.
 2. **Linearizable watermark checkpointing**: Per-bucket checkpoints (`archive.<fnv32a(bucket->remoteBucket:prefix)>`) advance strictly to `maxEventTsNs` (the highest committed metadata mutation timestamp durably uploaded during the pass), never to an uncommitted wall-clock timestamp and never on partial remote `503`/network failure. Concurrent writers committing in parallel with an archive pass are guaranteed never to be skipped by the next pass.
@@ -34,11 +34,11 @@ Following the HIP-1342 benchmark contract, `TestPerOrgArchiveHotVolumeKillAndByt
 | Post-pass replication lag (`LastLagNs`) | `0 ns` |
 | SHA-256 byte-identical verification (`31/31` live + `0` deleted ghosts) | `100% PASS (-race)` |
 
-## 4. CLI Usage (`weed filer.archive`)
+## 4. CLI Usage (`s3 filer.archive`)
 
 ```bash
 # Single bounded incremental pass (e.g. Kubernetes CronJob or external scheduler)
-weed filer.archive \
+s3 filer.archive \
   -filer=localhost:8888 \
   -bucket=org-prod \
   -remoteBucket=hanzo-archive-s3 \
@@ -48,7 +48,7 @@ weed filer.archive \
   -once
 
 # Continuous scheduled daemon (off | hourly | daily | weekly)
-weed filer.archive \
+s3 filer.archive \
   -filer=localhost:8888 \
   -bucket=org-prod \
   -remoteBucket=hanzo-archive-s3 \
