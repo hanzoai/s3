@@ -2,6 +2,7 @@ package storage
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -47,9 +48,13 @@ type DiskLocation struct {
 
 	ecShardNotifyHandler func(collection string, vid needle.VolumeId, shardId erasure_coding.ShardId, ecVolume *erasure_coding.EcVolume)
 
-	isDiskSpaceLow    atomic.Bool
-	isDiskUnavailable atomic.Bool
-	closeCh           chan struct{}
+	isDiskSpaceLow       atomic.Bool
+	isDiskSpaceEmergency atomic.Bool
+	pressureTier         atomic.Int32
+	pressureMu           sync.Mutex
+	growthTracker        util.GrowthTracker
+	isDiskUnavailable    atomic.Bool
+	closeCh              chan struct{}
 }
 
 func GenerateDirUuid(dir string) (dirUuidString string, err error) {
@@ -663,10 +668,48 @@ func (l *DiskLocation) UnUsedSpace(volumeSizeLimit uint64) (unUsedSpace uint64) 
 	return
 }
 
-// IsDiskSpaceLow reports whether the disk location is currently marked low on
-// free space (causing volumes on it to become read-only).
+// IsDiskSpaceLow reports whether the disk location has reached TierWarning
+// (default 95%+ used or insufficient free headroom), restricting NEW volume
+// allocations while keeping existing production volumes writable until TierEmergency.
 func (l *DiskLocation) IsDiskSpaceLow() bool {
 	return l.isDiskSpaceLow.Load()
+}
+
+// IsDiskSpaceEmergency reports whether the disk location has entered
+// TierEmergency (default 99%+ used, below emergency byte reserve, or imminent
+// exhaustion), marking existing volumes read-only to protect durability.
+func (l *DiskLocation) IsDiskSpaceEmergency() bool {
+	return l.isDiskSpaceEmergency.Load()
+}
+
+// PressureTier returns the current adaptive storage pressure tier.
+func (l *DiskLocation) PressureTier() util.PressureTier {
+	return util.PressureTier(l.pressureTier.Load())
+}
+
+// UpdateDiskPressure evaluates the adaptive 6-tier storage pressure policy
+// (percentages, absolute reserves, EWMA growth-rate TTE, and hysteresis)
+// and updates allocation-restriction and emergency read-only states atomically.
+func (l *DiskLocation) UpdateDiskPressure(freeBytes, totalBytes uint64, freePercent float32, now time.Time) util.PressureAssessment {
+	l.pressureMu.Lock()
+	prev := util.PressureTier(l.pressureTier.Load())
+	assessment := util.DefaultStoragePolicy().Evaluate(
+		freeBytes, totalBytes, freePercent, l.MinFreeSpace, prev, &l.growthTracker, now,
+	)
+	l.pressureTier.Store(int32(assessment.Tier))
+	l.pressureMu.Unlock()
+
+	l.isDiskSpaceLow.Store(assessment.RestrictNewAlloc)
+	l.isDiskSpaceEmergency.Store(assessment.ForceReadOnly)
+
+	stats.VolumeServerDiskPressureTierGauge.WithLabelValues(l.Directory).Set(float64(assessment.Tier))
+	stats.VolumeServerDiskGrowthBytesPerSecGauge.WithLabelValues(l.Directory).Set(assessment.GrowthBytesPerSec)
+	tteMetric := -1.0
+	if !math.IsInf(assessment.TTESeconds, 1) && !math.IsNaN(assessment.TTESeconds) {
+		tteMetric = assessment.TTESeconds
+	}
+	stats.VolumeServerDiskTTESecondsGauge.WithLabelValues(l.Directory).Set(tteMetric)
+	return assessment
 }
 
 // UpdateDiskSpaceLow evaluates MinFreeSpace with hysteresis against the
@@ -697,13 +740,15 @@ func (l *DiskLocation) CheckDiskSpace(config stats.DiskIOProbeConfig) {
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "free").Set(float64(s.Free))
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "avail").Set(float64(available))
 		l.AvailableSpace.Store(available)
-		_, desc := l.UpdateDiskSpaceLow(s.Free, s.PercentFree)
+		assessment := l.UpdateDiskPressure(s.Free, s.All, s.PercentFree, time.Now())
 
-		logLevel := glog.Level(4)
-		if l.isDiskSpaceLow.Load() {
-			logLevel = glog.Level(0)
+		switch {
+		case assessment.Tier >= util.TierWarning:
+			glog.Warningf("dir %s %s", dir, assessment.Description)
+		case assessment.Tier >= util.TierMonitor:
+			glog.V(1).Infof("dir %s %s", dir, assessment.Description)
+		default:
+			glog.V(4).Infof("dir %s %s", dir, assessment.Description)
 		}
-
-		glog.V(logLevel).Infof("dir %s %s", dir, desc)
 	}
 }
