@@ -16,7 +16,7 @@
 ## 1. Paper Summary & License / IP Audit
 
 ### 1.1 Paper Summary
-Log-structured / append-only storage engines (such as ByteDance's ByteStore and Hanzo S3's SeaweedFS-derived volume files in `s3/storage/volume_vacuum.go`) achieve high sequential write throughput, simple crash recovery, and clean erasure-coding semantics, but suffer from a fundamental **write amplification vs. space amplification trade-off** under copy-based garbage collection:
+Log-structured / append-only storage engines (such as ByteDance's ByteStore and Hanzo S3's append-only volume files in `s3/storage/volume_vacuum.go`) achieve high sequential write throughput, simple crash recovery, and clean erasure-coding semantics, but suffer from a fundamental **write amplification vs. space amplification trade-off** under copy-based garbage collection:
 - **Aggressive copy-compaction** reclaims stale space quickly (low space amplification) by reading live objects out of fragmented segments and rewriting them into new segments, which inflates Logical Write Amplification ($\text{LWA}$), compounds with SSD internal Physical Write Amplification ($\text{PWA}$) as $\text{WA} = \text{LWA} \times \text{PWA}$, burns NAND P/E cycles, shortens SSD lifetime, and steals foreground I/O bandwidth.
 - **Lazy compaction / no GC** keeps $\text{LWA} \approx 1.0\times$ but traps dead space on disk, driving unbounded space amplification and SSD capacity capex.
 
@@ -37,11 +37,11 @@ Log-structured / append-only storage engines (such as ByteDance's ByteStore and 
 
 ## 2. Matched Baselines & Reproduction
 
-All 5 policies execute against the **exact same file-backed segment engine** (`s3/gc/discogc/store.go`), identical needle framing (64 B segment header, 32 B needle header with magic + CRC32 + SHA-256 verification), identical cluster alignment (`4096 B` for objects $\ge 4\,\text{KiB}$; tight `8 B` SeaweedFS-style packing for sub-block objects $< 4\,\text{KiB}$), identical garbage trigger (`0.30`, matching Hanzo S3 `Volume.garbageLevel()`), and identical deterministic RNG seeds.
+All 5 policies execute against the **exact same file-backed segment engine** (`s3/gc/discogc/store.go`), identical needle framing (64 B segment header, 32 B needle header with magic + CRC32 + SHA-256 verification), identical cluster alignment (`4096 B` for objects $\ge 4\,\text{KiB}$; tight `8 B` Hanzo S3 needle packing for sub-block objects $< 4\,\text{KiB}$), identical garbage trigger (`0.30`, matching Hanzo S3 `Volume.garbageLevel()`), and identical deterministic RNG seeds.
 
 ### 2.1 Five Matched Policies
 1. `no_gc_append_only` — Pure append-only baseline (zero GC copies, zero discards; exposes unbounded space amplification).
-2. `greedy_copy_compaction` — Upstream Hanzo S3 / SeaweedFS-style vacuum baseline (`s3/storage/volume_vacuum.go:CompactByVolumeData`): rewrites all live needles from sealed segments exceeding `garbageRatio >= 0.30` into new segments (highest dead ratio first).
+2. `greedy_copy_compaction` — Hanzo S3 volume vacuum baseline (`s3/storage/volume_vacuum.go:CompactByVolumeData`): rewrites all live needles from sealed segments exceeding `garbageRatio >= 0.30` into new segments (highest dead ratio first).
 3. `cost_benefit_copy_compaction` — Rosenblum–Ousterhout LFS age-weighted copy-compaction (`score = dead_ratio * age / (1 + live_ratio)`), deferred to segment-seal passes so hot segments cool before copying.
 4. `discogc_adaptive_discard` — DisCoGC-inspired hybrid policy: coalesces adjacent dead extents, computes strictly interior `DiscardGranularity`-aligned dead intervals `[ceil_align(start), floor_align(end))`, reclaims physical OS blocks via Linux `fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE)` with **zero live-data copying**, and falls back to selective copy-compaction ONLY when (a) un-reclaimable sub-block dead space $\ge 0.30$, (b) extent-fragment count exceeds `MaxExtentFragments` (default `128`), or (c) sealed segment live ratio drops $\le 0.05$.
 5. `blind_subblock_discard_negative` — Documented negative control: calls raw `FALLOC_FL_PUNCH_HOLE` on every deleted object regardless of size or block alignment and never compacts.
