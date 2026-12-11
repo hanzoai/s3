@@ -635,7 +635,16 @@ func (buf *buffer) someDigits(i, d int) int {
 // depth is incremented by 1 to account for this extra call frame.
 func (l *loggingT) logJSON(s severity, depth int, msg string) {
 	buf, file, line := l.formatJSON(s, depth+1)
-	buf.WriteString(jsonEscapeString(strings.TrimRight(msg, "\n")))
+	ok, sup := allowErrorLog(s, file, line)
+	if !ok {
+		l.putBuffer(buf)
+		return
+	}
+	trimmed := strings.TrimRight(msg, "\n")
+	if sup > 0 {
+		trimmed = fmt.Sprintf("%s (suppressed %d repeated occurrences)", trimmed, sup)
+	}
+	buf.WriteString(jsonEscapeString(trimmed))
 	finishJSON(buf)
 	l.output(s, buf, file, line, false)
 }
@@ -646,7 +655,16 @@ func (l *loggingT) println(s severity, args ...interface{}) {
 		return
 	}
 	buf, file, line := l.header(s, 0)
+	ok, sup := allowErrorLog(s, file, line)
+	if !ok {
+		l.putBuffer(buf)
+		return
+	}
 	fmt.Fprintln(buf, args...)
+	if sup > 0 && buf.Len() > 0 && buf.Bytes()[buf.Len()-1] == '\n' {
+		buf.Truncate(buf.Len() - 1)
+		fmt.Fprintf(buf, " (suppressed %d repeated occurrences)\n", sup)
+	}
 	l.output(s, buf, file, line, false)
 }
 
@@ -660,7 +678,18 @@ func (l *loggingT) printDepth(s severity, depth int, args ...interface{}) {
 		return
 	}
 	buf, file, line := l.header(s, depth)
+	ok, sup := allowErrorLog(s, file, line)
+	if !ok {
+		l.putBuffer(buf)
+		return
+	}
 	fmt.Fprint(buf, args...)
+	if sup > 0 {
+		if buf.Len() > 0 && buf.Bytes()[buf.Len()-1] == '\n' {
+			buf.Truncate(buf.Len() - 1)
+		}
+		fmt.Fprintf(buf, " (suppressed %d repeated occurrences)", sup)
+	}
 	if buf.Bytes()[buf.Len()-1] != '\n' {
 		buf.WriteByte('\n')
 	}
@@ -673,7 +702,18 @@ func (l *loggingT) printf(s severity, format string, args ...interface{}) {
 		return
 	}
 	buf, file, line := l.header(s, 0)
+	ok, sup := allowErrorLog(s, file, line)
+	if !ok {
+		l.putBuffer(buf)
+		return
+	}
 	fmt.Fprintf(buf, format, args...)
+	if sup > 0 {
+		if buf.Len() > 0 && buf.Bytes()[buf.Len()-1] == '\n' {
+			buf.Truncate(buf.Len() - 1)
+		}
+		fmt.Fprintf(buf, " (suppressed %d repeated occurrences)", sup)
+	}
 	if buf.Bytes()[buf.Len()-1] != '\n' {
 		buf.WriteByte('\n')
 	}
