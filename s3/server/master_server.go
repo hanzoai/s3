@@ -271,6 +271,21 @@ func (ms *MasterServer) StartCoordinator(ctx context.Context) {
 	}
 }
 
+// requireWriterAuthority verifies local writer status and, when backed by a
+// linearizable Quasar authority, verifies the live epoch fence before allowing
+// any protected master mutation.
+func (ms *MasterServer) requireWriterAuthority(ctx context.Context) error {
+	if !ms.Topo.IsWriter() {
+		return topology.ErrNotWriter
+	}
+	if auth, ok := ms.Topo.Coordinator.(interface{ AuthorizeProtectedMutation(context.Context) (uint64, error) }); ok {
+		if _, err := auth.AuthorizeProtectedMutation(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ensureTopologyId mints the cluster identity through the Coordinator. Only the
 // pinned writer generates it; others adopt it once observed. Idempotent.
 func (ms *MasterServer) ensureTopologyId() {

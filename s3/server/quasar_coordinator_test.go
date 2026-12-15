@@ -20,6 +20,7 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/sequence"
 	s3topo "hanzo.ai/s3/s3/topology"
 )
@@ -383,16 +384,18 @@ func TestQuasarCoordinator_BFT4QuorumLossFailClosedAndRecovery(t *testing.T) {
 
 	// Simulate EVO offline initially: 3/4 peers online satisfies BFT4 quorum (3/4).
 	storePeers[1].SetAvailable(false)
+	stateStore := NewMemoryQuasarStateStore(auth)
 
 	masters := []pb.ServerAddress{"10.0.0.19:9333", "10.0.0.235:9333"}
 	m0, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
-		Topo:      newQuasarTestTopology(),
-		Self:      masters[0],
-		Peers:     masters,
-		Store:     qStore,
-		LeaseTTL:  8 * time.Second,
-		Authority: auth,
-		Now:       nowFn,
+		Topo:       newQuasarTestTopology(),
+		Self:       masters[0],
+		Peers:      masters,
+		Store:      qStore,
+		StateStore: stateStore,
+		LeaseTTL:   8 * time.Second,
+		Authority:  auth,
+		Now:        nowFn,
 	})
 	if err != nil {
 		t.Fatalf("NewQuasarCoordinator m0: %v", err)
@@ -400,13 +403,14 @@ func TestQuasarCoordinator_BFT4QuorumLossFailClosedAndRecovery(t *testing.T) {
 	defer m0.Stop()
 
 	m1, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
-		Topo:      newQuasarTestTopology(),
-		Self:      masters[1],
-		Peers:     masters,
-		Store:     qStore,
-		LeaseTTL:  8 * time.Second,
-		Authority: auth,
-		Now:       nowFn,
+		Topo:       newQuasarTestTopology(),
+		Self:       masters[1],
+		Peers:      masters,
+		Store:      qStore,
+		StateStore: stateStore,
+		LeaseTTL:   8 * time.Second,
+		Authority:  auth,
+		Now:        nowFn,
 	})
 	if err != nil {
 		t.Fatalf("NewQuasarCoordinator m1: %v", err)
@@ -616,5 +620,225 @@ func TestQuasarCoordinator_VerifyMetadataWriteRejectsStaleEpoch(t *testing.T) {
 	}
 	if err := c.ObserveLease(l1); !errors.Is(err, ErrQuasarStaleEpoch) {
 		t.Fatalf("expected ErrQuasarStaleEpoch for stale epoch 1, got %v", err)
+	}
+}
+
+func TestQuasarCoordinator_AllocationHistoryAndSupersededWriterRejection(t *testing.T) {
+	ctx := context.Background()
+	fk := newFakeKineKVClient()
+	_, auth := buildS3BFT4Authority(t)
+
+	// Independent clocks simulate clock skew / delayed expiration on former writer A.
+	t0 := time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC)
+	var muA, muB sync.Mutex
+	nowA := t0
+	nowB := t0
+
+	peers := []pb.ServerAddress{"10.0.0.19:9333", "10.0.0.235:9333"}
+	unhealthy := map[string]bool{}
+	var healthMu sync.Mutex
+	probe := func(_ context.Context, m ha.Member) bool {
+		healthMu.Lock()
+		defer healthMu.Unlock()
+		return !unhealthy[m.ID]
+	}
+
+	topoA := newQuasarTestTopology()
+	cA, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
+		Topo:        topoA,
+		Self:        peers[0],
+		Peers:       peers,
+		Endpoints:   []string{"127.0.0.1:2379"},
+		KineDial:    func([]string, time.Duration) (kine.KVClient, error) { return fk, nil },
+		LeaseTTL:    10 * time.Second,
+		Authority:   auth,
+		ProbeHealth: probe,
+		Now: func() time.Time {
+			muA.Lock()
+			defer muA.Unlock()
+			return nowA
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewQuasarCoordinator A: %v", err)
+	}
+	defer cA.Stop()
+	topoA.Coordinator = cA
+	msA := &MasterServer{
+		option:           &MasterOption{Master: peers[0]},
+		Topo:             topoA,
+		coordinatorPeers: make(map[string]pb.ServerAddress),
+	}
+
+	topoB := newQuasarTestTopology()
+	cB, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
+		Topo:        topoB,
+		Self:        peers[1],
+		Peers:       peers,
+		Endpoints:   []string{"127.0.0.1:2379"},
+		KineDial:    func([]string, time.Duration) (kine.KVClient, error) { return fk, nil },
+		LeaseTTL:    10 * time.Second,
+		Authority:   auth,
+		ProbeHealth: probe,
+		Now: func() time.Time {
+			muB.Lock()
+			defer muB.Unlock()
+			return nowB
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewQuasarCoordinator B: %v", err)
+	}
+	defer cB.Stop()
+	topoB.Coordinator = cB
+	msB := &MasterServer{
+		option:           &MasterOption{Master: peers[1]},
+		Topo:             topoB,
+		coordinatorPeers: make(map[string]pb.ServerAddress),
+	}
+
+	// Elect initial writer (deterministic Rendezvous preference picks one of A/B).
+	if _, err := cA.Reconcile(ctx); err != nil {
+		t.Fatalf("cA Reconcile: %v", err)
+	}
+	if _, err := cB.Reconcile(ctx); err != nil {
+		t.Fatalf("cB Reconcile: %v", err)
+	}
+	var (
+		formerCoord, newCoord *QuasarCoordinator
+		formerMS, newMS       *MasterServer
+		formerAddr            pb.ServerAddress
+		advanceNewClock       func(time.Duration)
+	)
+	if cA.IsWriter() {
+		formerCoord, newCoord = cA, cB
+		formerMS, newMS = msA, msB
+		formerAddr = peers[0]
+		advanceNewClock = func(d time.Duration) {
+			muB.Lock()
+			nowB = nowB.Add(d)
+			muB.Unlock()
+		}
+	} else {
+		formerCoord, newCoord = cB, cA
+		formerMS, newMS = msB, msA
+		formerAddr = peers[1]
+		advanceNewClock = func(d time.Duration) {
+			muA.Lock()
+			nowA = nowA.Add(d)
+			muA.Unlock()
+		}
+	}
+
+	// 1. Former writer (Epoch 1) mints TopologyID and allocates volume + file IDs
+	//    through the shared Quasar authority.
+	topoID1, err := formerCoord.EnsureTopologyId()
+	if err != nil || topoID1 == "" {
+		t.Fatalf("former EnsureTopologyId = (%q,%v)", topoID1, err)
+	}
+	v1, err := formerMS.Topo.NextVolumeId()
+	if err != nil || v1 != 1 {
+		t.Fatalf("former NextVolumeId = (%d,%v), want 1", v1, err)
+	}
+	s1, e1, err := formerCoord.AllocateVolumeId(3)
+	if err != nil || s1 != 2 || e1 != 4 {
+		t.Fatalf("former AllocateVolumeId(3) = [%d,%d] err=%v, want [2,4]", s1, e1, err)
+	}
+	f1, err := formerCoord.NextFileId(5)
+	if err != nil || f1 != 1 {
+		t.Fatalf("former NextFileId(5) = (%d,%v), want 1", f1, err)
+	}
+	formerLease, ok := formerCoord.ActiveLease()
+	if !ok || formerLease.Epoch != 1 {
+		t.Fatalf("expected Epoch 1 active lease on former writer, got ok=%t lease=%+v", ok, formerLease)
+	}
+
+	// 2. Former writer stalls; standby master advances past TTL and wins Epoch 2 takeover.
+	//    Crucially, former writer's own clock has NOT advanced (still believes TTL active!).
+	healthMu.Lock()
+	unhealthy[string(formerAddr)] = true
+	healthMu.Unlock()
+	advanceNewClock(11 * time.Second)
+
+	if _, err := newCoord.Reconcile(ctx); err != nil {
+		t.Fatalf("newCoord takeover Reconcile: %v", err)
+	}
+	if !newCoord.IsWriter() || newCoord.FencingEpoch() != 2 {
+		t.Fatalf("expected newCoord to be writer at Epoch 2, got isWriter=%t epoch=%d", newCoord.IsWriter(), newCoord.FencingEpoch())
+	}
+
+	// 3. New writer MUST inherit exact MaxVolumeId=4, MaxFileID=5, and TopologyID
+	//    from shared Quasar authority BEFORE any volume-server heartbeat arrives.
+	if gotMax := newMS.Topo.GetMaxVolumeId(); gotMax != 4 {
+		t.Fatalf("new writer MaxVolumeId = %d, want 4 inherited from Quasar state", gotMax)
+	}
+	if gotTopoID := newMS.Topo.GetTopologyId(); gotTopoID != topoID1 {
+		t.Fatalf("new writer TopologyID = %q, want %q", gotTopoID, topoID1)
+	}
+	vNext, err := newMS.Topo.NextVolumeId()
+	if err != nil || vNext != 5 {
+		t.Fatalf("new writer NextVolumeId = (%d,%v), want 5 (monotonic after 4)", vNext, err)
+	}
+	fNext, err := newCoord.NextFileId(2)
+	if err != nil || fNext != 6 {
+		t.Fatalf("new writer NextFileId(2) = (%d,%v), want 6 (monotonic after 5)", fNext, err)
+	}
+	if _, err := newMS.CollectionDelete(ctx, &master_pb.CollectionDeleteRequest{Name: "empty"}); err != nil {
+		t.Fatalf("active Epoch 2 writer CollectionDelete: %v", err)
+	}
+	if _, err := newMS.VolumeMarkReadonly(ctx, &master_pb.VolumeMarkReadonlyRequest{VolumeId: 1, IsReadonly: true}); err != nil {
+		t.Fatalf("active Epoch 2 writer VolumeMarkReadonly: %v", err)
+	}
+
+	// 4. Superseded Epoch 1 former writer attempts allocations & protected master mutations
+	//    while its own local clock still thinks its Epoch 1 lease is valid.
+	//    First check hits live Quasar store and MUST reject + fence immediately.
+	if _, err := formerMS.Topo.NextVolumeId(); !errors.Is(err, s3topo.ErrNotWriter) {
+		t.Fatalf("superseded writer NextVolumeId = %v, want ErrNotWriter", err)
+	}
+	if formerMS.Topo.IsWriter() {
+		t.Fatal("superseded writer must have stepped down after authority check")
+	}
+	if _, err := formerCoord.NextFileId(1); !errors.Is(err, s3topo.ErrNotWriter) {
+		t.Fatalf("superseded writer NextFileId = %v, want ErrNotWriter", err)
+	}
+	if _, err := formerMS.Assign(ctx, &master_pb.AssignRequest{Count: 1}); !errors.Is(err, s3topo.ErrNotWriter) {
+		t.Fatalf("superseded writer Assign = %v, want ErrNotWriter", err)
+	}
+	if _, err := formerMS.VolumeGrow(ctx, &master_pb.VolumeGrowRequest{WritableVolumeCount: 1}); !errors.Is(err, s3topo.ErrNotWriter) {
+		t.Fatalf("superseded writer VolumeGrow = %v, want ErrNotWriter", err)
+	}
+	if _, err := formerMS.CollectionDelete(ctx, &master_pb.CollectionDeleteRequest{Name: "empty"}); !errors.Is(err, s3topo.ErrNotWriter) {
+		t.Fatalf("superseded writer CollectionDelete = %v, want ErrNotWriter", err)
+	}
+	if _, err := formerMS.VolumeMarkReadonly(ctx, &master_pb.VolumeMarkReadonlyRequest{VolumeId: 1, IsReadonly: true}); !errors.Is(err, s3topo.ErrNotWriter) {
+		t.Fatalf("superseded writer VolumeMarkReadonly = %v, want ErrNotWriter", err)
+	}
+	if _, err := formerMS.VacuumVolume(ctx, &master_pb.VacuumVolumeRequest{VolumeId: 1}); !errors.Is(err, s3topo.ErrNotWriter) {
+		t.Fatalf("superseded writer VacuumVolume = %v, want ErrNotWriter", err)
+	}
+
+	// 5. Direct stale Epoch 1 write against shared QuasarStateStore MUST also fail closed
+	//    with ErrQuasarStaleEpoch and leave MaxVolumeID=5 untouched.
+	stateKey := DefaultQuasarMasterLeaseKey + quasarStateSuffix
+	curRec, err := newCoord.stateStore.Load(ctx, stateKey)
+	if err != nil || !curRec.Exists {
+		t.Fatalf("Load shared Quasar state: rec=%+v err=%v", curRec, err)
+	}
+	_, _, staleCommitErr := newCoord.stateStore.Commit(ctx, stateKey, curRec.ModRev, QuasarMasterState{
+		Epoch:       formerLease.Epoch,
+		Writer:      formerLease.Node,
+		TopologyID:  topoID1,
+		MaxVolumeID: 999,
+		MaxFileID:   999,
+		UpdatedAt:   t0,
+		QuasarCert:  formerLease.QuasarCert,
+	})
+	if !errors.Is(staleCommitErr, ErrQuasarStaleEpoch) {
+		t.Fatalf("expected ErrQuasarStaleEpoch on direct stale Epoch 1 state commit, got %v", staleCommitErr)
+	}
+	afterRec, err := newCoord.stateStore.Load(ctx, stateKey)
+	if err != nil || afterRec.State.MaxVolumeID != 5 || afterRec.State.Epoch != 2 {
+		t.Fatalf("shared Quasar state corrupted after rejected stale write: %+v err=%v", afterRec, err)
 	}
 }
