@@ -11,10 +11,12 @@ import (
 // ClusterStatusResult is the JSON shape served at /cluster/status. It replaces
 // the raft StatusHandler: there is no leader, so it reports the pinned writer.
 type ClusterStatusResult struct {
-	IsWriter    bool               `json:"IsWriter,omitempty"`
-	Writer      pb.ServerAddress   `json:"Writer,omitempty"`
-	Members     []pb.ServerAddress `json:"Members,omitempty"`
-	MaxVolumeId needle.VolumeId    `json:"MaxVolumeId,omitempty"`
+	IsWriter        bool               `json:"IsWriter,omitempty"`
+	Writer          pb.ServerAddress   `json:"Writer,omitempty"`
+	Members         []pb.ServerAddress `json:"Members,omitempty"`
+	MaxVolumeId     needle.VolumeId    `json:"MaxVolumeId,omitempty"`
+	CoordinatorMode string             `json:"CoordinatorMode,omitempty"`
+	FencingEpoch    uint64             `json:"FencingEpoch,omitempty"`
 }
 
 func (ms *MasterServer) ClusterStatusHandler(w http.ResponseWriter, r *http.Request) {
@@ -25,6 +27,12 @@ func (ms *MasterServer) ClusterStatusHandler(w http.ResponseWriter, r *http.Requ
 	if ms.Topo.Coordinator != nil {
 		ret.Writer = ms.Topo.Coordinator.Writer()
 		ret.Members = ms.Topo.Coordinator.Members()
+		if m, ok := ms.Topo.Coordinator.(interface{ CoordinatorMode() string }); ok {
+			ret.CoordinatorMode = m.CoordinatorMode()
+		}
+		if e, ok := ms.Topo.Coordinator.(interface{ FencingEpoch() uint64 }); ok {
+			ret.FencingEpoch = e.FencingEpoch()
+		}
 	}
 	writeJsonQuiet(w, r, http.StatusOK, ret)
 }

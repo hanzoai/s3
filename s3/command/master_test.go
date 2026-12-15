@@ -64,3 +64,26 @@ func TestCheckPeersDeduplicatesAliasPeers(t *testing.T) {
 		t.Fatalf("expected one peer for 127.0.0.1:9002, got %d in %+v", count9002, peers)
 	}
 }
+
+func TestCheckPeersAllowEvenWithQuasar(t *testing.T) {
+	self, peers4 := checkPeersAllowEven("10.0.0.19", 9333, 19333, "10.0.0.19:9333,10.0.0.57:9333,10.0.0.235:9333,10.0.0.42:9333", true)
+	if len(peers4) != 4 {
+		t.Fatalf("expected 4 peers when allowEven=true, got %d: %+v", len(peers4), peers4)
+	}
+	if string(self) != "10.0.0.19:9333.19333" {
+		t.Fatalf("unexpected self address: %q", self)
+	}
+}
+
+func TestResolveQuasarEndpoints(t *testing.T) {
+	t.Setenv("HANZO_QUASAR_ENDPOINTS", "10.0.0.19:2379, 10.0.0.235:2379")
+	eps := resolveQuasarEndpoints(nil)
+	if len(eps) != 2 || eps[0] != "10.0.0.19:2379" || eps[1] != "10.0.0.235:2379" {
+		t.Fatalf("unexpected env endpoints: %+v", eps)
+	}
+	flagVal := "127.0.0.1:2379"
+	epsFlag := resolveQuasarEndpoints(&flagVal)
+	if len(epsFlag) != 1 || epsFlag[0] != "127.0.0.1:2379" {
+		t.Fatalf("unexpected flag endpoints: %+v", epsFlag)
+	}
+}
