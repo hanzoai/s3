@@ -1,16 +1,34 @@
+# syntax=docker/dockerfile:1
 # Hanzo S3 — S3-compatible object storage (Hanzo engine).
 # Builds the `s3` binary from hanzo.ai/s3 (rebranded Hanzo).
-FROM golang:1.27.1-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.1-alpine AS build
 ENV GOTOOLCHAIN=auto
-ENV GOPRIVATE=hanzo.ai/*,zap-proto.io/*,github.com/hanzoai/*
+ENV GOPRIVATE=hanzo.ai/*,zap-proto.io/*,github.com/hanzoai/*,github.com/luxfi/*
 RUN apk add --no-cache git
+ARG TARGETOS
+ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=secret,id=gh_token \
+    --mount=type=cache,target=/go/pkg/mod \
+    if [ -s /run/secrets/gh_token ]; then \
+      export GIT_CONFIG_COUNT=1 \
+             GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/gh_token)@github.com/.insteadOf" \
+             GIT_CONFIG_VALUE_0="https://github.com/"; \
+    fi; \
+    go mod download
 COPY . .
 ARG VERSION=dev
 ARG COMMIT=unknown
-RUN CGO_ENABLED=0 go build -trimpath \
+RUN --mount=type=secret,id=gh_token \
+    --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    if [ -s /run/secrets/gh_token ]; then \
+      export GIT_CONFIG_COUNT=1 \
+             GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/gh_token)@github.com/.insteadOf" \
+             GIT_CONFIG_VALUE_0="https://github.com/"; \
+    fi; \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
       -ldflags "-s -w -X hanzo.ai/s3/s3/util/version.COMMIT=${COMMIT}" \
       -o /out/s3 ./s3
 
