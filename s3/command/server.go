@@ -103,8 +103,11 @@ func init() {
 	masterOptions.metricsAddress = cmdServer.Flag.String("master.metrics.address", "", "Prometheus gateway address")
 	masterOptions.metricsIntervalSec = cmdServer.Flag.Int("master.metrics.intervalSeconds", 15, "Prometheus push interval in seconds")
 	masterOptions.raftResumeState = cmdServer.Flag.Bool("master.resumeState", true, "resume previous state on start master server")
-	masterOptions.raftHashicorp = cmdServer.Flag.Bool("master.raftHashicorp", false, "use hashicorp raft")
-	masterOptions.raftBootstrap = cmdServer.Flag.Bool("master.raftBootstrap", false, "Whether to bootstrap the Raft cluster")
+	masterOptions.raftHashicorp = cmdServer.Flag.Bool("master.raftHashicorp", false, "deprecated no-op (HashiCorp Raft removed; use -master.quasar.endpoints)")
+	masterOptions.raftBootstrap = cmdServer.Flag.Bool("master.raftBootstrap", false, "deprecated no-op (HashiCorp Raft removed)")
+	masterOptions.quasarEndpoints = cmdServer.Flag.String("master.quasar.endpoints", "", "comma-separated hanzod Quasar :2379 endpoints for zero-Raft HA master election and fencing")
+	masterOptions.quasarLeaseKey = cmdServer.Flag.String("master.quasar.leaseKey", defaultQuasarMasterLeaseKey, "Quasar kine lease key for S3 master coordination")
+	masterOptions.quasarLeaseTTL = cmdServer.Flag.Duration("master.quasar.leaseTTL", 15*time.Second, "Quasar master writer lease TTL")
 	masterOptions.heartbeatInterval = cmdServer.Flag.Duration("master.heartbeatInterval", 300*time.Millisecond, "heartbeat interval of master servers, and will be randomly multiplied by [1, 1.25)")
 	masterOptions.electionTimeout = cmdServer.Flag.Duration("master.electionTimeout", 10*time.Second, "election timeout of master servers")
 	masterOptions.telemetryUrl = cmdServer.Flag.String("master.telemetry.url", "", "telemetry server URL to send usage statistics")
@@ -262,7 +265,7 @@ func runServer(cmd *Command, args []string) bool {
 	var actualPeersForComponents string
 	if *isStartingMasterServer {
 		// If we are starting a master, validate and complete the peer list
-		_, peerList := checkPeers(*serverIp, *masterOptions.port, *masterOptions.portGrpc, *masterOptions.peers)
+		_, peerList := checkPeersAllowEven(*serverIp, *masterOptions.port, *masterOptions.portGrpc, *masterOptions.peers, len(resolveQuasarEndpoints(masterOptions.quasarEndpoints)) > 0)
 		actualPeersForComponents = strings.Join(pb.ToAddressStrings(peerList), ",")
 	} else if *masterOptions.peers != "" {
 		if isSingleMasterMode(*masterOptions.peers) {

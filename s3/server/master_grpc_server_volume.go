@@ -276,8 +276,8 @@ func (ms *MasterServer) LookupEcVolume(ctx context.Context, req *master_pb.Looku
 
 func (ms *MasterServer) VacuumVolume(ctx context.Context, req *master_pb.VacuumVolumeRequest) (*master_pb.VacuumVolumeResponse, error) {
 
-	if !ms.Topo.IsWriter() {
-		return nil, topology.ErrNotWriter
+	if err := ms.requireWriterAuthority(ctx); err != nil {
+		return nil, err
 	}
 
 	resp := &master_pb.VacuumVolumeResponse{}
@@ -312,8 +312,8 @@ func (ms *MasterServer) EnableVacuum(ctx context.Context, req *master_pb.EnableV
 
 func (ms *MasterServer) VolumeMarkReadonly(ctx context.Context, req *master_pb.VolumeMarkReadonlyRequest) (*master_pb.VolumeMarkReadonlyResponse, error) {
 
-	if !ms.Topo.IsWriter() {
-		return nil, topology.ErrNotWriter
+	if err := ms.requireWriterAuthority(ctx); err != nil {
+		return nil, err
 	}
 
 	resp := &master_pb.VolumeMarkReadonlyResponse{}
@@ -340,8 +340,8 @@ func (ms *MasterServer) VolumeMarkReadonly(ctx context.Context, req *master_pb.V
 }
 
 func (ms *MasterServer) VolumeGrow(ctx context.Context, req *master_pb.VolumeGrowRequest) (*master_pb.VolumeGrowResponse, error) {
-	if !ms.Topo.IsWriter() {
-		return nil, topology.ErrNotWriter
+	if err := ms.requireWriterAuthority(ctx); err != nil {
+		return nil, err
 	}
 	if req.Replication == "" {
 		req.Replication = ms.option.DefaultReplicaPlacement

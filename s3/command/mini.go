@@ -430,8 +430,11 @@ func initMiniMasterFlags() {
 	miniMasterOptions.raftResumeState = cmdMini.Flag.Bool("master.resumeState", true, "resume previous state on start master server")
 	miniMasterOptions.heartbeatInterval = cmdMini.Flag.Duration("master.heartbeatInterval", 300*time.Millisecond, "heartbeat interval of master servers, and will be randomly multiplied by [1, 1.25)")
 	miniMasterOptions.electionTimeout = cmdMini.Flag.Duration("master.electionTimeout", 10*time.Second, "election timeout of master servers")
-	miniMasterOptions.raftHashicorp = cmdMini.Flag.Bool("master.raftHashicorp", false, "use hashicorp raft")
-	miniMasterOptions.raftBootstrap = cmdMini.Flag.Bool("master.raftBootstrap", false, "whether to bootstrap the Raft cluster")
+	miniMasterOptions.raftHashicorp = cmdMini.Flag.Bool("master.raftHashicorp", false, "deprecated no-op (HashiCorp Raft removed; use -master.quasar.endpoints)")
+	miniMasterOptions.raftBootstrap = cmdMini.Flag.Bool("master.raftBootstrap", false, "deprecated no-op (HashiCorp Raft removed)")
+	miniMasterOptions.quasarEndpoints = cmdMini.Flag.String("master.quasar.endpoints", "", "comma-separated hanzod Quasar :2379 endpoints for zero-Raft HA master election and fencing")
+	miniMasterOptions.quasarLeaseKey = cmdMini.Flag.String("master.quasar.leaseKey", defaultQuasarMasterLeaseKey, "Quasar kine lease key for S3 master coordination")
+	miniMasterOptions.quasarLeaseTTL = cmdMini.Flag.Duration("master.quasar.leaseTTL", 15*time.Second, "Quasar master writer lease TTL")
 	miniMasterOptions.telemetryUrl = cmdMini.Flag.String("master.telemetry.url", "", "telemetry server URL")
 	miniMasterOptions.telemetryEnabled = cmdMini.Flag.Bool("master.telemetry", false, "enable telemetry reporting")
 }
@@ -1205,7 +1208,7 @@ func runMini(cmd *Command, args []string) bool {
 	}
 
 	// Validate and complete the peer list
-	_, peerList := checkPeers(*miniIp, *miniMasterOptions.port, *miniMasterOptions.portGrpc, *miniMasterOptions.peers)
+	_, peerList := checkPeersAllowEven(*miniIp, *miniMasterOptions.port, *miniMasterOptions.portGrpc, *miniMasterOptions.peers, len(resolveQuasarEndpoints(miniMasterOptions.quasarEndpoints)) > 0)
 	actualPeersForComponents := strings.Join(pb.ToAddressStrings(peerList), ",")
 
 	if *miniBindIp == "" {

@@ -33,6 +33,8 @@ import (
 	"zap-proto.io/go/transport"
 )
 
+const defaultQuasarMasterLeaseKey = s3server.DefaultQuasarMasterLeaseKey
+
 var (
 	m MasterOptions
 )
@@ -62,6 +64,9 @@ type MasterOptions struct {
 	electionTimeout    *time.Duration
 	raftHashicorp      *bool
 	raftBootstrap      *bool
+	quasarEndpoints    *string
+	quasarLeaseKey     *string
+	quasarLeaseTTL     *time.Duration
 	telemetryUrl       *string
 	telemetryEnabled   *bool
 	debug              *bool
@@ -95,8 +100,11 @@ func init() {
 	m.raftResumeState = cmdMaster.Flag.Bool("resumeState", true, "resume previous state on start master server")
 	m.heartbeatInterval = cmdMaster.Flag.Duration("heartbeatInterval", 300*time.Millisecond, "heartbeat interval of master servers, and will be randomly multiplied by [1, 1.25)")
 	m.electionTimeout = cmdMaster.Flag.Duration("electionTimeout", 10*time.Second, "election timeout of master servers")
-	m.raftHashicorp = cmdMaster.Flag.Bool("raftHashicorp", false, "use hashicorp raft")
-	m.raftBootstrap = cmdMaster.Flag.Bool("raftBootstrap", false, "Whether to bootstrap the Raft cluster")
+	m.raftHashicorp = cmdMaster.Flag.Bool("raftHashicorp", false, "deprecated no-op (HashiCorp Raft removed; use -quasar.endpoints)")
+	m.raftBootstrap = cmdMaster.Flag.Bool("raftBootstrap", false, "deprecated no-op (HashiCorp Raft removed)")
+	m.quasarEndpoints = cmdMaster.Flag.String("quasar.endpoints", "", "comma-separated hanzod Quasar :2379 endpoints for zero-Raft HA master election and fencing (env: HANZO_QUASAR_ENDPOINTS)")
+	m.quasarLeaseKey = cmdMaster.Flag.String("quasar.leaseKey", s3server.DefaultQuasarMasterLeaseKey, "Quasar kine lease key for S3 master coordination")
+	m.quasarLeaseTTL = cmdMaster.Flag.Duration("quasar.leaseTTL", 15*time.Second, "Quasar master writer lease TTL")
 	m.telemetryUrl = cmdMaster.Flag.String("telemetry.url", "", "telemetry server URL to send usage statistics")
 	m.telemetryEnabled = cmdMaster.Flag.Bool("telemetry", false, "enable telemetry reporting")
 	m.debug = cmdMaster.Flag.Bool("debug", false, "serves runtime profiling data via pprof on the port specified by -debug.port")
@@ -182,7 +190,11 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 	}
 	util.SetOutboundLocalIP(*masterOption.ipBind)
 
-	myMasterAddress, peers := checkPeers(*masterOption.ip, *masterOption.port, *masterOption.portGrpc, *masterOption.peers)
+	if masterOption.raftHashicorp != nil && *masterOption.raftHashicorp {
+		glog.Warningf("-raftHashicorp is retired: HashiCorp Raft has been removed; using zero-Raft Quasar/leaderless coordination")
+	}
+	qEndpoints := resolveQuasarEndpoints(masterOption.quasarEndpoints)
+	myMasterAddress, peers := checkPeersAllowEven(*masterOption.ip, *masterOption.port, *masterOption.portGrpc, *masterOption.peers, len(qEndpoints) > 0)
 
 	masterPeers := make(map[string]pb.ServerAddress)
 	for _, peer := range peers {
@@ -198,18 +210,44 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 		glog.Fatalf("Master startup error: %v", e)
 	}
 
-	// Leaderless coordination: no raft server, no election. NewMasterServer
-	// installed an in-process LocalCoordinator on the topology; configure it
-	// with the real peer membership so the pinned writer is computed over the
-	// cluster, then ensure the TopologyId exists. The schain-backed Coordinator
-	// (production durable backend, over ZAP) is swapped in here when a schain
-	// endpoint is configured.
-	if endpoint := schainEndpoint(); endpoint != "" {
+	// Zero-Raft coordination: prefer hanzoai/ha Quasar (:2379) when configured,
+	// then schain ZAP coordinator, otherwise in-process LocalCoordinator.
+	if len(qEndpoints) > 0 {
+		leaseKey := s3server.DefaultQuasarMasterLeaseKey
+		if masterOption.quasarLeaseKey != nil && strings.TrimSpace(*masterOption.quasarLeaseKey) != "" {
+			leaseKey = strings.TrimSpace(*masterOption.quasarLeaseKey)
+		}
+		if vKey := strings.TrimSpace(util.GetViper().GetString("master.coordinator.quasar_lease_key")); vKey != "" {
+			leaseKey = vKey
+		}
+		leaseTTL := 15 * time.Second
+		if masterOption.quasarLeaseTTL != nil && *masterOption.quasarLeaseTTL > 0 {
+			leaseTTL = *masterOption.quasarLeaseTTL
+		}
+		qc, err := s3server.NewQuasarCoordinator(s3server.QuasarCoordinatorConfig{
+			Topo:      ms.Topo,
+			Self:      myMasterAddress,
+			Peers:     peers,
+			Endpoints: qEndpoints,
+			LeaseKey:  leaseKey,
+			LeaseTTL:  leaseTTL,
+		})
+		if err != nil {
+			glog.Fatalf("quasar master coordinator init: %v", err)
+		}
+		ms.Topo.Coordinator = qc
+		glog.V(0).Infof("master coordination backed by hanzoai/ha Quasar (:2379) endpoints=%v key=%s ttl=%s", qEndpoints, leaseKey, leaseTTL)
+	} else if endpoint := schainEndpoint(); endpoint != "" {
 		ms.Topo.Coordinator = s3server.NewSchainCoordinator(ms.Topo, endpoint,
 			security.LoadClientTLS(util.GetViper(), "grpc.master"))
 		glog.V(0).Infof("master coordination backed by schain VM at %s", endpoint)
 	}
 	ms.ConfigureCoordinator(myMasterAddress, masterPeers)
+	coordCtx := context.Background()
+	if masterOption.shutdownCtx != nil {
+		coordCtx = masterOption.shutdownCtx
+	}
+	ms.StartCoordinator(coordCtx)
 	if len(masterPeers) > 1 {
 		// Multi-master: run the independent writer failure detector so a dead
 		// writer is noticed by its followers and the lowest live master re-pins
@@ -337,7 +375,37 @@ func schainEndpoint() string {
 	return strings.TrimSpace(util.GetViper().GetString("master.coordinator.schain_endpoint"))
 }
 
+// resolveQuasarEndpoints returns configured hanzod Quasar (:2379) endpoints from
+// CLI flag, Viper (master.coordinator.quasar_endpoints), or environment
+// (HANZO_QUASAR_ENDPOINTS, HANZO_HA_KINE_ENDPOINTS).
+func resolveQuasarEndpoints(flagVal *string) []string {
+	var raw string
+	if flagVal != nil && strings.TrimSpace(*flagVal) != "" {
+		raw = *flagVal
+	} else if v := strings.TrimSpace(util.GetViper().GetString("master.coordinator.quasar_endpoints")); v != "" {
+		raw = v
+	} else if env := strings.TrimSpace(os.Getenv("HANZO_QUASAR_ENDPOINTS")); env != "" {
+		raw = env
+	} else if env := strings.TrimSpace(os.Getenv("HANZO_HA_KINE_ENDPOINTS")); env != "" {
+		raw = env
+	}
+	if raw == "" {
+		return nil
+	}
+	var out []string
+	for _, ep := range strings.Split(raw, ",") {
+		if ep = strings.TrimSpace(ep); ep != "" {
+			out = append(out, ep)
+		}
+	}
+	return out
+}
+
 func checkPeers(masterIp string, masterPort int, masterGrpcPort int, peers string) (masterAddress pb.ServerAddress, cleanedPeers []pb.ServerAddress) {
+	return checkPeersAllowEven(masterIp, masterPort, masterGrpcPort, peers, false)
+}
+
+func checkPeersAllowEven(masterIp string, masterPort int, masterGrpcPort int, peers string, allowEven bool) (masterAddress pb.ServerAddress, cleanedPeers []pb.ServerAddress) {
 	glog.V(0).Infof("current: %s:%d peers:%s", masterIp, masterPort, peers)
 	masterAddress = pb.NewServerAddress(masterIp, masterPort, masterGrpcPort)
 
@@ -371,7 +439,7 @@ func checkPeers(masterIp string, masterPort int, masterGrpcPort int, peers strin
 	if !hasSelf {
 		cleanedPeers = append(cleanedPeers, masterAddress)
 	}
-	if len(cleanedPeers)%2 == 0 {
+	if len(cleanedPeers)%2 == 0 && !allowEven {
 		glog.Fatalf("Only odd number of masters are supported: %+v", cleanedPeers)
 	}
 	return

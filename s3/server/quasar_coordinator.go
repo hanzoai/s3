@@ -1,0 +1,1144 @@
+package s3server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"hanzo.ai/ha"
+	"hanzo.ai/ha/adapters"
+	"hanzo.ai/ha/kine"
+	"hanzo.ai/ha/lease"
+	"hanzo.ai/ha/quasarha"
+	clientv3 "go.etcd.io/etcd/client/v3"
+
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/topology"
+)
+
+const (
+	// DefaultQuasarMasterLeaseKey is the kine/etcd key used for S3 master
+	// single-writer lease election over shared hanzod Quasar (:2379).
+	DefaultQuasarMasterLeaseKey = "/hanzo/ha/s3/master"
+	defaultQuasarLeaseTTL       = 15 * time.Second
+	defaultQuasarRenewInterval  = 4 * time.Second
+	quasarStateSuffix           = "/state"
+	quasarDialTimeout           = 2 * time.Second
+	quasarRPCTimeout            = 2500 * time.Millisecond
+)
+
+var (
+	// ErrQuasarQuorumLost indicates the shared hanzod Quasar (:2379) lease store
+	// is unreachable or lost quorum; the master fails closed and refuses writes.
+	ErrQuasarQuorumLost = errors.New("quasar coordinator: quorum lost (fail-closed)")
+	// ErrQuasarStaleEpoch indicates a write or allocation attempted to use a
+	// superseded writer lease epoch.
+	ErrQuasarStaleEpoch = errors.New("quasar coordinator: stale writer epoch (fenced)")
+)
+
+// QuasarMasterState is the monotonically epoch-fenced master coordination state
+// persisted in the shared Quasar authority (`<leaseKey>/state`), preserving
+// allocation history (`MaxVolumeID`, `MaxFileID`, `TopologyID`) across failovers
+// and fencing superseded writers.
+type QuasarMasterState struct {
+	Epoch       uint64                     `json:"epoch"`
+	Writer      string                     `json:"writer"`
+	TopologyID  string                     `json:"topology_id,omitempty"`
+	MaxVolumeID uint32                     `json:"max_volume_id"`
+	MaxFileID   uint64                     `json:"max_file_id"`
+	UpdatedAt   time.Time                  `json:"updated_at"`
+	QuasarCert  *quasarha.LeaseCertificate `json:"quasar_cert,omitempty"`
+}
+
+// QuasarStateRecord pairs a QuasarMasterState with its CAS revision.
+type QuasarStateRecord struct {
+	State  QuasarMasterState
+	ModRev int64
+	Exists bool
+}
+
+// QuasarStateStore persists fenced master allocation history in the shared
+// Quasar coordination plane.
+type QuasarStateStore interface {
+	Load(ctx context.Context, key string) (QuasarStateRecord, error)
+	Commit(ctx context.Context, key string, expectedModRev int64, next QuasarMasterState) (bool, QuasarStateRecord, error)
+	Close()
+}
+
+type kineStateStore struct {
+	endpoints []string
+	dialFn    func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error)
+	auth      *quasarha.Authority
+	fence     *ha.EpochFence
+
+	mu     sync.Mutex
+	client kine.KVClient
+}
+
+func newKineStateStore(
+	endpoints []string,
+	dialFn func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error),
+	auth *quasarha.Authority,
+) *kineStateStore {
+	if dialFn == nil {
+		dialFn = func(eps []string, dt time.Duration) (kine.KVClient, error) {
+			return clientv3.New(clientv3.Config{
+				Endpoints:   eps,
+				DialTimeout: dt,
+			})
+		}
+	}
+	return &kineStateStore{
+		endpoints: append([]string(nil), endpoints...),
+		dialFn:    dialFn,
+		auth:      auth,
+		fence:     ha.NewEpochFence(),
+	}
+}
+
+func (s *kineStateStore) getClient() (kine.KVClient, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client != nil {
+		return s.client, nil
+	}
+	if len(s.endpoints) == 0 {
+		return nil, fmt.Errorf("%w: no kine endpoints configured", ErrQuasarQuorumLost)
+	}
+	cli, err := s.dialFn(s.endpoints, quasarDialTimeout)
+	if err != nil {
+		return nil, err
+	}
+	s.client = cli
+	return cli, nil
+}
+
+func (s *kineStateStore) rotateAndReset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client != nil {
+		_ = s.client.Close()
+		s.client = nil
+	}
+	if len(s.endpoints) > 1 {
+		s.endpoints = append(s.endpoints[1:], s.endpoints[0])
+	}
+}
+
+func (s *kineStateStore) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client != nil {
+		_ = s.client.Close()
+		s.client = nil
+	}
+}
+
+func (s *kineStateStore) Load(ctx context.Context, key string) (QuasarStateRecord, error) {
+	s.mu.Lock()
+	attempts := len(s.endpoints)
+	s.mu.Unlock()
+	if attempts < 1 {
+		attempts = 1
+	}
+	var (
+		resp *clientv3.GetResponse
+		err  error
+	)
+	for i := 0; i < attempts; i++ {
+		if ctx.Err() != nil {
+			return QuasarStateRecord{}, ctx.Err()
+		}
+		cli, cerr := s.getClient()
+		if cerr != nil {
+			err = cerr
+			s.rotateAndReset()
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, quasarRPCTimeout)
+		resp, err = cli.Get(rctx, key)
+		cancel()
+		if err == nil {
+			break
+		}
+		s.rotateAndReset()
+	}
+	if err != nil {
+		return QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
+	}
+	if len(resp.Kvs) == 0 {
+		return QuasarStateRecord{Exists: false}, nil
+	}
+	var st QuasarMasterState
+	if err := json.Unmarshal(resp.Kvs[0].Value, &st); err != nil {
+		return QuasarStateRecord{}, fmt.Errorf("quasar state unmarshal %q: %w", key, err)
+	}
+	return QuasarStateRecord{
+		State:  st,
+		ModRev: resp.Kvs[0].ModRevision,
+		Exists: true,
+	}, nil
+}
+
+func (s *kineStateStore) Commit(ctx context.Context, key string, expectedModRev int64, next QuasarMasterState) (bool, QuasarStateRecord, error) {
+	if next.Epoch == 0 || next.Writer == "" {
+		return false, QuasarStateRecord{}, fmt.Errorf("%w: epoch and writer required", ErrQuasarStaleEpoch)
+	}
+	if s.auth != nil {
+		if err := s.auth.VerifyLeaseCert(next.QuasarCert); err != nil {
+			return false, QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarStaleEpoch, err)
+		}
+	}
+	// Monotonic high-water fence check before submitting Txn.
+	if err := s.fence.Validate(ha.Lease{
+		Key:   key,
+		Owner: ha.Member{ID: next.Writer, Addr: next.Writer},
+		Round: ha.Round(next.Epoch),
+	}); err != nil {
+		return false, QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarStaleEpoch, err)
+	}
+
+	cur, err := s.Load(ctx, key)
+	if err != nil {
+		return false, QuasarStateRecord{}, err
+	}
+	if cur.Exists {
+		if next.Epoch < cur.State.Epoch || (next.Epoch == cur.State.Epoch && next.Writer != cur.State.Writer) {
+			_ = s.fence.Admit(ha.Lease{
+				Key:   key,
+				Owner: ha.Member{ID: cur.State.Writer, Addr: cur.State.Writer},
+				Round: ha.Round(cur.State.Epoch),
+			})
+			return false, cur, fmt.Errorf("%w: state epoch %d < committed %d (writer=%s)", ErrQuasarStaleEpoch, next.Epoch, cur.State.Epoch, cur.State.Writer)
+		}
+		if cur.ModRev != expectedModRev {
+			return false, cur, nil
+		}
+	} else if expectedModRev != 0 {
+		return false, QuasarStateRecord{Exists: false}, nil
+	}
+
+	payload, err := json.Marshal(next)
+	if err != nil {
+		return false, QuasarStateRecord{}, err
+	}
+	cli, err := s.getClient()
+	if err != nil {
+		return false, QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
+	}
+	rctx, cancel := context.WithTimeout(ctx, quasarRPCTimeout)
+	defer cancel()
+	resp, err := cli.Txn(rctx).
+		If(clientv3.Compare(clientv3.ModRevision(key), "=", expectedModRev)).
+		Then(clientv3.OpPut(key, string(payload))).
+		Else(clientv3.OpGet(key)).
+		Commit()
+	if err != nil {
+		s.rotateAndReset()
+		return false, QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
+	}
+	if resp.Succeeded {
+		_ = s.fence.Admit(ha.Lease{
+			Key:   key,
+			Owner: ha.Member{ID: next.Writer, Addr: next.Writer},
+			Round: ha.Round(next.Epoch),
+		})
+		modRev := expectedModRev + 1
+		if resp.Header != nil && resp.Header.Revision > 0 {
+			modRev = resp.Header.Revision
+		}
+		return true, QuasarStateRecord{State: next, ModRev: modRev, Exists: true}, nil
+	}
+	latest, lerr := s.Load(ctx, key)
+	if lerr != nil {
+		return false, QuasarStateRecord{}, lerr
+	}
+	return false, latest, nil
+}
+
+// MemoryQuasarStateStore is an in-memory, epoch-fenced QuasarStateStore for
+// multi-master failover & fencing qualification tests (e.g. with QuorumStore).
+type MemoryQuasarStateStore struct {
+	mu      sync.Mutex
+	rev     int64
+	records map[string]QuasarStateRecord
+	auth    *quasarha.Authority
+	fence   *ha.EpochFence
+	failErr error
+}
+
+// NewMemoryQuasarStateStore creates a fenced in-memory QuasarStateStore.
+func NewMemoryQuasarStateStore(auth *quasarha.Authority) *MemoryQuasarStateStore {
+	return &MemoryQuasarStateStore{
+		records: make(map[string]QuasarStateRecord),
+		auth:    auth,
+		fence:   ha.NewEpochFence(),
+	}
+}
+
+// SetFailErr injects or clears a quorum outage error on the state store.
+func (m *MemoryQuasarStateStore) SetFailErr(err error) {
+	m.mu.Lock()
+	m.failErr = err
+	m.mu.Unlock()
+}
+
+func (m *MemoryQuasarStateStore) Close() {}
+
+func (m *MemoryQuasarStateStore) Load(ctx context.Context, key string) (QuasarStateRecord, error) {
+	if err := ctx.Err(); err != nil {
+		return QuasarStateRecord{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failErr != nil {
+		return QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, m.failErr)
+	}
+	rec, ok := m.records[key]
+	if !ok {
+		return QuasarStateRecord{Exists: false}, nil
+	}
+	return rec, nil
+}
+
+func (m *MemoryQuasarStateStore) Commit(ctx context.Context, key string, expectedModRev int64, next QuasarMasterState) (bool, QuasarStateRecord, error) {
+	if err := ctx.Err(); err != nil {
+		return false, QuasarStateRecord{}, err
+	}
+	if next.Epoch == 0 || next.Writer == "" {
+		return false, QuasarStateRecord{}, fmt.Errorf("%w: epoch and writer required", ErrQuasarStaleEpoch)
+	}
+	if m.auth != nil {
+		if err := m.auth.VerifyLeaseCert(next.QuasarCert); err != nil {
+			return false, QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarStaleEpoch, err)
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failErr != nil {
+		return false, QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, m.failErr)
+	}
+	if err := m.fence.Validate(ha.Lease{
+		Key:   key,
+		Owner: ha.Member{ID: next.Writer, Addr: next.Writer},
+		Round: ha.Round(next.Epoch),
+	}); err != nil {
+		return false, QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarStaleEpoch, err)
+	}
+	cur, exists := m.records[key]
+	if exists {
+		if next.Epoch < cur.State.Epoch || (next.Epoch == cur.State.Epoch && next.Writer != cur.State.Writer) {
+			return false, cur, fmt.Errorf("%w: state epoch %d < committed %d", ErrQuasarStaleEpoch, next.Epoch, cur.State.Epoch)
+		}
+		if cur.ModRev != expectedModRev {
+			return false, cur, nil
+		}
+	} else if expectedModRev != 0 {
+		return false, QuasarStateRecord{Exists: false}, nil
+	}
+
+	_ = m.fence.Admit(ha.Lease{
+		Key:   key,
+		Owner: ha.Member{ID: next.Writer, Addr: next.Writer},
+		Round: ha.Round(next.Epoch),
+	})
+	m.rev++
+	rec := QuasarStateRecord{State: next, ModRev: m.rev, Exists: true}
+	m.records[key] = rec
+	return true, rec, nil
+}
+
+// QuasarCoordinatorConfig configures a zero-Raft Quasar-backed topology.Coordinator
+// over hanzoai/ha (kine.Store -> lease.Elector -> adapters.S3Coordinator).
+type QuasarCoordinatorConfig struct {
+	Topo           *topology.Topology
+	Self           pb.ServerAddress
+	Peers          []pb.ServerAddress
+	Endpoints      []string
+	Store          lease.Store
+	StateStore     QuasarStateStore
+	KineDial       func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error)
+	LeaseKey       string
+	LeaseTTL       time.Duration
+	RenewInterval  time.Duration
+	TakeoverJitter time.Duration
+	Authority      *quasarha.Authority
+	ProbeHealth    func(ctx context.Context, m ha.Member) bool
+	Now            func() time.Time
+}
+
+// QuasarCoordinator replaces HashiCorp Raft and advisory lowest-address pinning
+// with linearizable, monotonically epoch-fenced master election and shared
+// allocation history backed by hanzoai/ha over shared hanzod Quasar (:2379).
+type QuasarCoordinator struct {
+	topo          *topology.Topology
+	store         lease.Store
+	stateStore    QuasarStateStore
+	ownsState     bool
+	leaseKey      string
+	stateKey      string
+	elector       *lease.Elector
+	s3Coord       *adapters.S3Coordinator
+	authority     *quasarha.Authority
+	ownedKine     *kine.Store
+	renewInterval time.Duration
+	now           func() time.Time
+
+	allocMu sync.Mutex
+
+	mu          sync.RWMutex
+	self        pb.ServerAddress
+	members     []pb.ServerAddress
+	writer      pb.ServerAddress
+	isWriter    bool
+	activeLease *lease.WriterLease
+	epoch       uint64
+	maxFileID   uint64
+	lastErr     error
+	started     bool
+	stopped     bool
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+}
+
+var _ topology.Coordinator = (*QuasarCoordinator)(nil)
+
+// NewQuasarCoordinator constructs a zero-Raft Quasar master coordinator.
+func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, error) {
+	if cfg.Topo == nil {
+		return nil, fmt.Errorf("quasar coordinator: topology is required")
+	}
+	if cfg.Self == "" {
+		return nil, fmt.Errorf("quasar coordinator: self address is required")
+	}
+	leaseKey := strings.TrimSpace(cfg.LeaseKey)
+	if leaseKey == "" {
+		leaseKey = DefaultQuasarMasterLeaseKey
+	}
+	stateKey := leaseKey + quasarStateSuffix
+	ttl := cfg.LeaseTTL
+	if ttl <= 0 {
+		ttl = defaultQuasarLeaseTTL
+	}
+	renew := cfg.RenewInterval
+	if renew <= 0 {
+		renew = defaultQuasarRenewInterval
+		if ttl < 12*time.Second {
+			renew = ttl / 3
+		}
+		if renew <= 0 {
+			renew = 100 * time.Millisecond
+		}
+	}
+	nowFn := cfg.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+
+	var (
+		store      lease.Store
+		ownedKine  *kine.Store
+		stateStore = cfg.StateStore
+		ownsState  bool
+	)
+	if cfg.Store != nil {
+		store = cfg.Store
+	} else if len(cfg.Endpoints) > 0 {
+		ownedKine = kine.NewStore(kine.Config{
+			Endpoints: cfg.Endpoints,
+			Dial:      cfg.KineDial,
+		})
+		store = ownedKine
+		if stateStore == nil {
+			stateStore = newKineStateStore(cfg.Endpoints, cfg.KineDial, cfg.Authority)
+			ownsState = true
+		}
+	} else {
+		return nil, fmt.Errorf("quasar coordinator: either Store or Endpoints (:2379) is required")
+	}
+
+	selfMember := ha.Member{ID: string(cfg.Self), Addr: string(cfg.Self)}
+	haPeers, sortedMembers := buildHaPeers(cfg.Self, cfg.Peers)
+
+	elector, err := lease.NewElector(lease.ElectorConfig{
+		Store:          store,
+		Key:            leaseKey,
+		Self:           selfMember,
+		Peers:          haPeers,
+		LeaseTTL:       ttl,
+		RenewInterval:  renew,
+		TakeoverJitter: cfg.TakeoverJitter,
+		Authority:      cfg.Authority,
+		ProbeHealth:    cfg.ProbeHealth,
+		Now:            nowFn,
+	})
+	if err != nil {
+		if ownedKine != nil {
+			ownedKine.Close()
+		}
+		if ownsState && stateStore != nil {
+			stateStore.Close()
+		}
+		return nil, fmt.Errorf("quasar coordinator elector: %w", err)
+	}
+
+	s3Coord, err := adapters.NewS3Coordinator(elector, cfg.Authority)
+	if err != nil {
+		if ownedKine != nil {
+			ownedKine.Close()
+		}
+		if ownsState && stateStore != nil {
+			stateStore.Close()
+		}
+		return nil, fmt.Errorf("quasar coordinator adapter: %w", err)
+	}
+
+	return &QuasarCoordinator{
+		topo:          cfg.Topo,
+		store:         store,
+		stateStore:    stateStore,
+		ownsState:     ownsState,
+		leaseKey:      leaseKey,
+		stateKey:      stateKey,
+		elector:       elector,
+		s3Coord:       s3Coord,
+		authority:     cfg.Authority,
+		ownedKine:     ownedKine,
+		renewInterval: renew,
+		now:           nowFn,
+		self:          cfg.Self,
+		members:       sortedMembers,
+	}, nil
+}
+
+// CoordinatorMode identifies the active coordination backend for /cluster/status.
+func (c *QuasarCoordinator) CoordinatorMode() string {
+	return "quasar"
+}
+
+// FencingEpoch returns the highest monotonically verified lease epoch observed.
+func (c *QuasarCoordinator) FencingEpoch() uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.epoch
+}
+
+// ActiveLease returns a copy of the currently held writer lease, if any.
+func (c *QuasarCoordinator) ActiveLease() (lease.WriterLease, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if !c.isWriter || c.activeLease == nil {
+		return lease.WriterLease{}, false
+	}
+	if !c.now().UTC().Before(c.activeLease.ExpiresAt) {
+		return lease.WriterLease{}, false
+	}
+	cp := *c.activeLease
+	return cp, true
+}
+
+// Start launches the background Quasar lease reconciliation/renewal loop after
+// running an immediate initial Reconcile so startup reflects live quorum state.
+func (c *QuasarCoordinator) Start(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	_, _ = c.Reconcile(ctx)
+
+	c.mu.Lock()
+	if c.started || c.stopped {
+		c.mu.Unlock()
+		return
+	}
+	loopCtx, cancel := context.WithCancel(ctx)
+	c.cancel = cancel
+	c.started = true
+	c.wg.Add(1)
+	c.mu.Unlock()
+
+	go c.reconcileLoop(loopCtx)
+}
+
+// Stop terminates the background reconciliation loop and closes any owned kine client.
+func (c *QuasarCoordinator) Stop() {
+	c.mu.Lock()
+	if c.stopped {
+		c.mu.Unlock()
+		return
+	}
+	c.stopped = true
+	cancel := c.cancel
+	c.cancel = nil
+	c.isWriter = false
+	c.activeLease = nil
+	c.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	c.wg.Wait()
+	if c.ownedKine != nil {
+		c.ownedKine.Close()
+	}
+	if c.ownsState && c.stateStore != nil {
+		c.stateStore.Close()
+	}
+}
+
+func (c *QuasarCoordinator) reconcileLoop(ctx context.Context) {
+	defer c.wg.Done()
+	ticker := time.NewTicker(c.renewInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := c.Reconcile(ctx); err != nil {
+				glog.V(1).Infof("quasar coordinator reconcile: %v", err)
+			}
+		}
+	}
+}
+
+// Reconcile performs one atomic Quasar lease reconciliation step against the
+// shared store, adopting shared allocation history and updating local writer
+// authority and monotonic epoch fencing. On quorum loss or stale lease it fails closed.
+func (c *QuasarCoordinator) Reconcile(ctx context.Context) (lease.Decision, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	dec, err := c.elector.Reconcile(ctx)
+
+	var (
+		sharedRec QuasarStateRecord
+		stateErr  error
+	)
+	if err == nil && c.stateStore != nil {
+		sharedRec, stateErr = c.stateStore.Load(ctx, c.stateKey)
+		if stateErr == nil && sharedRec.Exists && sharedRec.State.QuasarCert != nil && c.authority != nil {
+			if verr := c.authority.VerifyLeaseCert(sharedRec.State.QuasarCert); verr != nil {
+				stateErr = fmt.Errorf("%w: %v", ErrQuasarStaleEpoch, verr)
+			}
+		}
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.stopped {
+		c.isWriter = false
+		c.activeLease = nil
+		return lease.Decision{WriteAuthorized: false, Source: "stopped"}, ErrQuasarQuorumLost
+	}
+
+	if err != nil {
+		// Fail closed on store/quorum/cert/epoch errors: revoke local writer authority.
+		c.isWriter = false
+		c.activeLease = nil
+		c.lastErr = err
+		if dec.QuorumDegraded {
+			c.writer = ""
+			return dec, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
+		}
+		if dec.Lease.Epoch > c.epoch {
+			c.epoch = dec.Lease.Epoch
+		}
+		if dec.Lease.Addr != "" && c.now().UTC().Before(dec.Lease.ExpiresAt) {
+			c.writer = pb.ServerAddress(dec.Lease.Addr)
+		} else {
+			c.writer = ""
+		}
+		return dec, err
+	}
+
+	if stateErr != nil {
+		c.isWriter = false
+		c.activeLease = nil
+		c.writer = ""
+		c.lastErr = stateErr
+		return lease.Decision{WriteAuthorized: false, QuorumDegraded: true, Source: "quasar-state-load-fail-closed"}, stateErr
+	}
+
+	if sharedRec.Exists {
+		c.adoptSharedStateLocked(sharedRec.State)
+		if sharedRec.State.Epoch > c.epoch {
+			c.epoch = sharedRec.State.Epoch
+		}
+	}
+	if dec.Lease.Epoch > c.epoch {
+		c.epoch = dec.Lease.Epoch
+	}
+
+	if !dec.WriteAuthorized {
+		c.isWriter = false
+		c.activeLease = nil
+		if dec.Lease.Node != "" && c.now().UTC().Before(dec.Lease.ExpiresAt) {
+			if dec.Lease.Addr != "" {
+				c.writer = pb.ServerAddress(dec.Lease.Addr)
+			} else {
+				c.writer = pb.ServerAddress(dec.Lease.Node)
+			}
+		} else {
+			c.writer = ""
+		}
+		if dec.Lease.Epoch > 0 && dec.Lease.Node != "" {
+			_ = c.s3Coord.VerifyMetadataWrite(dec.Lease)
+		}
+		return dec, nil
+	}
+
+	// If shared state already moved to a higher epoch held by another writer, fail closed.
+	if sharedRec.Exists && (sharedRec.State.Epoch > dec.Lease.Epoch ||
+		(sharedRec.State.Epoch == dec.Lease.Epoch && sharedRec.State.Writer != "" && sharedRec.State.Writer != dec.Lease.Node)) {
+		c.isWriter = false
+		c.activeLease = nil
+		c.writer = pb.ServerAddress(sharedRec.State.Writer)
+		return lease.Decision{
+			Lease:           dec.Lease,
+			WriteAuthorized: false,
+			Source:          "fenced-by-shared-state-epoch",
+		}, fmt.Errorf("%w: lease epoch %d superseded by shared state epoch %d", ErrQuasarStaleEpoch, dec.Lease.Epoch, sharedRec.State.Epoch)
+	}
+
+	// Verify Quasar PQ cert (when configured) and advance monotonic EpochFence.
+	if fenceErr := c.s3Coord.VerifyMetadataWrite(dec.Lease); fenceErr != nil {
+		c.isWriter = false
+		c.activeLease = nil
+		c.writer = ""
+		c.lastErr = fenceErr
+		return lease.Decision{
+			Lease:           dec.Lease,
+			WriteAuthorized: false,
+			Source:          "fenced-by-epoch-fence",
+		}, fmt.Errorf("%w: %v", ErrQuasarStaleEpoch, fenceErr)
+	}
+
+	wasWriter := c.isWriter
+	leaseCopy := dec.Lease
+	c.isWriter = true
+	c.activeLease = &leaseCopy
+	c.writer = c.self
+	c.lastErr = nil
+	if !wasWriter {
+		c.topo.SetLastLeaderChangeTime(c.now())
+	}
+	return dec, nil
+}
+
+func (c *QuasarCoordinator) adoptSharedStateLocked(st QuasarMasterState) {
+	if st.MaxVolumeID > 0 {
+		c.topo.UpAdjustMaxVolumeId(needle.VolumeId(st.MaxVolumeID))
+	}
+	if st.MaxFileID > 0 {
+		if st.MaxFileID > c.maxFileID {
+			c.maxFileID = st.MaxFileID
+		}
+		c.topo.Sequence.SetMax(st.MaxFileID)
+	}
+	if st.TopologyID != "" && c.topo.GetTopologyId() == "" {
+		c.topo.SetTopologyId(st.TopologyID)
+	}
+}
+
+// ObserveLease verifies and admits an out-of-band WriterLease into the local
+// monotonic fence, immediately fencing this node if a higher epoch exists.
+func (c *QuasarCoordinator) ObserveLease(wl lease.WriterLease) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.s3Coord.VerifyMetadataWrite(wl); err != nil {
+		return fmt.Errorf("%w: %v", ErrQuasarStaleEpoch, err)
+	}
+	if wl.Epoch > c.epoch {
+		c.epoch = wl.Epoch
+	}
+	if wl.Node != string(c.self) {
+		c.isWriter = false
+		c.activeLease = nil
+		if wl.Addr != "" {
+			c.writer = pb.ServerAddress(wl.Addr)
+		} else {
+			c.writer = pb.ServerAddress(wl.Node)
+		}
+	}
+	return nil
+}
+
+// VerifyWrite fences a metadata/allocation operation against both the local lease
+// TTL and the monotonic S3Coordinator EpochFence (and optional Quasar cert).
+func (c *QuasarCoordinator) VerifyWrite() (lease.WriterLease, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.verifyWriteLocked()
+}
+
+func (c *QuasarCoordinator) verifyWriteLocked() (lease.WriterLease, error) {
+	if c.stopped || !c.isWriter || c.activeLease == nil {
+		return lease.WriterLease{}, topology.ErrNotWriter
+	}
+	now := c.now().UTC()
+	if !now.Before(c.activeLease.ExpiresAt) {
+		c.isWriter = false
+		c.activeLease = nil
+		if c.writer == c.self {
+			c.writer = ""
+		}
+		return lease.WriterLease{}, topology.ErrNotWriter
+	}
+	if err := c.s3Coord.VerifyMetadataWrite(*c.activeLease); err != nil {
+		c.isWriter = false
+		c.activeLease = nil
+		if c.writer == c.self {
+			c.writer = ""
+		}
+		return lease.WriterLease{}, fmt.Errorf("%w: %v", topology.ErrNotWriter, err)
+	}
+	return *c.activeLease, nil
+}
+
+func (c *QuasarCoordinator) stepDownLocked(newWriter pb.ServerAddress) {
+	c.isWriter = false
+	c.activeLease = nil
+	c.writer = newWriter
+}
+
+func (c *QuasarCoordinator) selfAddr() pb.ServerAddress {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.self
+}
+
+// verifyAuthorityAndMutateState verifies that the shared Quasar lease store has
+// NOT superseded this writer's epoch and atomically commits any state mutation
+// via fenced CAS before local state is exposed.
+func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
+	ctx context.Context,
+	mutate func(cur QuasarMasterState) (QuasarMasterState, error),
+) (QuasarMasterState, error) {
+	wl, err := c.VerifyWrite()
+	if err != nil {
+		return QuasarMasterState{}, err
+	}
+	selfAddr := c.selfAddr()
+
+	// Verify live lease epoch in the shared Quasar store so a superseded writer
+	// whose local TTL hasn't expired yet is STILL immediately fenced.
+	if c.store != nil {
+		lrec, lerr := c.store.Get(ctx, c.leaseKey)
+		if lerr != nil {
+			c.mu.Lock()
+			c.stepDownLocked("")
+			c.mu.Unlock()
+			return QuasarMasterState{}, fmt.Errorf("%w: %w: %v", topology.ErrNotWriter, ErrQuasarQuorumLost, lerr)
+		}
+		if !lrec.Exists || lrec.Lease.Node != string(selfAddr) || lrec.Lease.Epoch > wl.Epoch {
+			c.mu.Lock()
+			if lrec.Exists && lrec.Lease.Epoch > c.epoch {
+				c.epoch = lrec.Lease.Epoch
+			}
+			var nextWriter pb.ServerAddress
+			if lrec.Exists && lrec.Lease.Addr != "" && c.now().UTC().Before(lrec.Lease.ExpiresAt) {
+				nextWriter = pb.ServerAddress(lrec.Lease.Addr)
+			}
+			c.stepDownLocked(nextWriter)
+			c.mu.Unlock()
+			return QuasarMasterState{}, fmt.Errorf("%w: %w: superseded on lease key (held=%q epoch=%d, self=%q epoch=%d)",
+				topology.ErrNotWriter, ErrQuasarStaleEpoch, lrec.Lease.Node, lrec.Lease.Epoch, selfAddr, wl.Epoch)
+		}
+	}
+
+	if c.stateStore == nil {
+		c.mu.RLock()
+		cur := QuasarMasterState{
+			Epoch:       wl.Epoch,
+			Writer:      string(selfAddr),
+			TopologyID:  c.topo.GetTopologyId(),
+			MaxVolumeID: uint32(c.topo.GetMaxVolumeId()),
+			MaxFileID:   c.maxFileID,
+			UpdatedAt:   c.now().UTC(),
+			QuasarCert:  wl.QuasarCert,
+		}
+		c.mu.RUnlock()
+		return mutate(cur)
+	}
+
+	const maxCASAttempts = 4
+	for attempt := 0; attempt < maxCASAttempts; attempt++ {
+		rec, rerr := c.stateStore.Load(ctx, c.stateKey)
+		if rerr != nil {
+			c.mu.Lock()
+			c.stepDownLocked("")
+			c.mu.Unlock()
+			return QuasarMasterState{}, fmt.Errorf("%w: %v", topology.ErrNotWriter, rerr)
+		}
+		if rec.Exists && (rec.State.Epoch > wl.Epoch || (rec.State.Epoch == wl.Epoch && rec.State.Writer != "" && rec.State.Writer != string(selfAddr))) {
+			c.mu.Lock()
+			if rec.State.Epoch > c.epoch {
+				c.epoch = rec.State.Epoch
+			}
+			c.stepDownLocked(pb.ServerAddress(rec.State.Writer))
+			c.mu.Unlock()
+			return QuasarMasterState{}, fmt.Errorf("%w: %w: state epoch %d > writer epoch %d",
+				topology.ErrNotWriter, ErrQuasarStaleEpoch, rec.State.Epoch, wl.Epoch)
+		}
+
+		var base QuasarMasterState
+		if rec.Exists {
+			base = rec.State
+			c.mu.Lock()
+			c.adoptSharedStateLocked(base)
+			c.mu.Unlock()
+		}
+		c.mu.RLock()
+		if uint32(c.topo.GetMaxVolumeId()) > base.MaxVolumeID {
+			base.MaxVolumeID = uint32(c.topo.GetMaxVolumeId())
+		}
+		if c.maxFileID > base.MaxFileID {
+			base.MaxFileID = c.maxFileID
+		}
+		if base.TopologyID == "" {
+			base.TopologyID = c.topo.GetTopologyId()
+		}
+		c.mu.RUnlock()
+
+		next, merr := mutate(base)
+		if merr != nil {
+			return QuasarMasterState{}, merr
+		}
+		next.Epoch = wl.Epoch
+		next.Writer = string(selfAddr)
+		next.UpdatedAt = c.now().UTC()
+		next.QuasarCert = wl.QuasarCert
+
+		ok, latest, cerr := c.stateStore.Commit(ctx, c.stateKey, rec.ModRev, next)
+		if cerr != nil {
+			if errors.Is(cerr, ErrQuasarStaleEpoch) {
+				c.mu.Lock()
+				var nw pb.ServerAddress
+				if latest.Exists {
+					if latest.State.Epoch > c.epoch {
+						c.epoch = latest.State.Epoch
+					}
+					nw = pb.ServerAddress(latest.State.Writer)
+				}
+				c.stepDownLocked(nw)
+				c.mu.Unlock()
+			} else if errors.Is(cerr, ErrQuasarQuorumLost) {
+				c.mu.Lock()
+				c.stepDownLocked("")
+				c.mu.Unlock()
+			}
+			return QuasarMasterState{}, fmt.Errorf("%w: %v", topology.ErrNotWriter, cerr)
+		}
+		if ok {
+			return next, nil
+		}
+	}
+	return QuasarMasterState{}, fmt.Errorf("%w: %w: CAS contention on shared Quasar state", topology.ErrNotWriter, ErrQuasarStaleEpoch)
+}
+
+// AuthorizeProtectedMutation verifies live Quasar writer authority (and epoch
+// fencing) before executing any protected master RPC or state mutation.
+func (c *QuasarCoordinator) AuthorizeProtectedMutation(ctx context.Context) (uint64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	st, err := c.verifyAuthorityAndMutateState(ctx, func(cur QuasarMasterState) (QuasarMasterState, error) {
+		return cur, nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return st.Epoch, nil
+}
+
+// IsWriter reports whether this master currently holds a valid, unexpired,
+// non-fenced Quasar writer lease.
+func (c *QuasarCoordinator) IsWriter() bool {
+	c.mu.RLock()
+	if c.stopped || !c.isWriter || c.activeLease == nil {
+		c.mu.RUnlock()
+		return false
+	}
+	expired := !c.now().UTC().Before(c.activeLease.ExpiresAt)
+	c.mu.RUnlock()
+	if !expired {
+		return true
+	}
+	// Self-fence immediately on expired TTL even before the next Reconcile tick.
+	c.mu.Lock()
+	if c.activeLease != nil && !c.now().UTC().Before(c.activeLease.ExpiresAt) {
+		c.isWriter = false
+		c.activeLease = nil
+		if c.writer == c.self {
+			c.writer = ""
+		}
+	}
+	c.mu.Unlock()
+	return false
+}
+
+// Writer returns the currently leased Quasar writer address, or "" if unknown/lost.
+func (c *QuasarCoordinator) Writer() pb.ServerAddress {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.isWriter && c.activeLease != nil && !c.now().UTC().Before(c.activeLease.ExpiresAt) {
+		return ""
+	}
+	return c.writer
+}
+
+// Members returns the known master members.
+func (c *QuasarCoordinator) Members() []pb.ServerAddress {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make([]pb.ServerAddress, len(c.members))
+	copy(out, c.members)
+	return out
+}
+
+// SetMembers updates the advisory master membership list without altering the
+// authoritative Quasar-leased writer (which comes strictly from lease.Elector).
+func (c *QuasarCoordinator) SetMembers(self pb.ServerAddress, members []pb.ServerAddress) {
+	if self == "" {
+		c.mu.RLock()
+		self = c.self
+		c.mu.RUnlock()
+	}
+	_, sorted := buildHaPeers(self, members)
+	c.mu.Lock()
+	c.self = self
+	c.members = sorted
+	c.mu.Unlock()
+}
+
+// AllocateVolumeId reserves `count` globally unique, monotonically increasing
+// volume IDs through the shared Quasar authority iff this master holds an active,
+// unfenced Quasar writer lease.
+func (c *QuasarCoordinator) AllocateVolumeId(count uint64) (start, end needle.VolumeId, err error) {
+	c.allocMu.Lock()
+	defer c.allocMu.Unlock()
+
+	if count == 0 {
+		count = 1
+	}
+	var allocStart, allocEnd needle.VolumeId
+	_, err = c.verifyAuthorityAndMutateState(context.Background(), func(cur QuasarMasterState) (QuasarMasterState, error) {
+		allocStart = needle.VolumeId(cur.MaxVolumeID) + 1
+		allocEnd = needle.VolumeId(cur.MaxVolumeID) + needle.VolumeId(count)
+		cur.MaxVolumeID = uint32(allocEnd)
+		return cur, nil
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	c.topo.UpAdjustMaxVolumeId(allocEnd)
+	return allocStart, allocEnd, nil
+}
+
+// NextFileId reserves `count` file IDs through the shared Quasar authority iff
+// this master holds an active, unfenced Quasar writer lease.
+func (c *QuasarCoordinator) NextFileId(count uint64) (uint64, error) {
+	c.allocMu.Lock()
+	defer c.allocMu.Unlock()
+
+	if count == 0 {
+		count = 1
+	}
+	var start uint64
+	_, err := c.verifyAuthorityAndMutateState(context.Background(), func(cur QuasarMasterState) (QuasarMasterState, error) {
+		c.topo.Sequence.SetMax(cur.MaxFileID)
+		start = cur.MaxFileID + 1
+		cur.MaxFileID += count
+		return cur, nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	c.mu.Lock()
+	if start+count-1 > c.maxFileID {
+		c.maxFileID = start + count - 1
+	}
+	c.mu.Unlock()
+	c.topo.Sequence.SetMax(start + count - 1)
+	return start, nil
+}
+
+// ObserveMaxVolumeId raises the local volume ID allocation floor from heartbeats/recovery.
+func (c *QuasarCoordinator) ObserveMaxVolumeId(vid needle.VolumeId) {
+	c.topo.UpAdjustMaxVolumeId(vid)
+}
+
+// ObserveMaxFileId raises the local file ID floor from heartbeats/recovery.
+func (c *QuasarCoordinator) ObserveMaxFileId(v uint64) {
+	c.mu.Lock()
+	if v > c.maxFileID {
+		c.maxFileID = v
+	}
+	c.mu.Unlock()
+	c.topo.Sequence.SetMax(v)
+}
+
+// EnsureTopologyId mints or adopts the cluster topology UUID through the shared
+// Quasar authority iff this master holds the active Quasar writer lease.
+func (c *QuasarCoordinator) EnsureTopologyId() (string, error) {
+	if id := c.topo.GetTopologyId(); id != "" {
+		return id, nil
+	}
+	c.allocMu.Lock()
+	defer c.allocMu.Unlock()
+	if id := c.topo.GetTopologyId(); id != "" {
+		return id, nil
+	}
+	var minted string
+	_, err := c.verifyAuthorityAndMutateState(context.Background(), func(cur QuasarMasterState) (QuasarMasterState, error) {
+		if cur.TopologyID != "" {
+			minted = cur.TopologyID
+			return cur, nil
+		}
+		minted = uuid.New().String()
+		cur.TopologyID = minted
+		return cur, nil
+	})
+	if err != nil {
+		return "", nil
+	}
+	if minted != "" && c.topo.GetTopologyId() == "" {
+		c.topo.SetTopologyId(minted)
+	}
+	return c.topo.GetTopologyId(), nil
+}
+
+func buildHaPeers(self pb.ServerAddress, members []pb.ServerAddress) ([]ha.Member, []pb.ServerAddress) {
+	seen := make(map[pb.ServerAddress]struct{}, len(members)+1)
+	sorted := make([]pb.ServerAddress, 0, len(members)+1)
+	for _, m := range members {
+		if m == "" {
+			continue
+		}
+		if _, ok := seen[m]; ok {
+			continue
+		}
+		seen[m] = struct{}{}
+		sorted = append(sorted, m)
+	}
+	if self != "" {
+		if _, ok := seen[self]; !ok {
+			sorted = append(sorted, self)
+		}
+	}
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	haMembers := make([]ha.Member, 0, len(sorted))
+	for _, m := range sorted {
+		haMembers = append(haMembers, ha.Member{ID: string(m), Addr: string(m)})
+	}
+	return haMembers, sorted
+}

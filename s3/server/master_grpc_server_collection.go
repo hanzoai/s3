@@ -29,8 +29,8 @@ func (ms *MasterServer) CollectionList(ctx context.Context, req *master_pb.Colle
 
 func (ms *MasterServer) CollectionDelete(ctx context.Context, req *master_pb.CollectionDeleteRequest) (*master_pb.CollectionDeleteResponse, error) {
 
-	if !ms.Topo.IsWriter() {
-		return nil, topology.ErrNotWriter
+	if err := ms.requireWriterAuthority(ctx); err != nil {
+		return nil, err
 	}
 
 	resp := &master_pb.CollectionDeleteResponse{}
