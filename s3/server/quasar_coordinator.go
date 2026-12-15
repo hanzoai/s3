@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/hanzoai/ha"
-	"github.com/hanzoai/ha/adapters"
-	"github.com/hanzoai/ha/kine"
-	"github.com/hanzoai/ha/lease"
-	"github.com/hanzoai/ha/quasarha"
+	"hanzo.ai/ha"
+	"hanzo.ai/ha/adapters"
+	"hanzo.ai/ha/kine"
+	"hanzo.ai/ha/lease"
+	"hanzo.ai/ha/quasarha"
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"hanzo.ai/s3/s3/glog"

@@ -31,7 +31,6 @@ require (
 	github.com/gorilla/sessions v1.4.0
 	github.com/hanzoai/go-fuse/v2 v2.9.4
 	github.com/hanzoai/goexif v1.0.4
-	github.com/hanzoai/ha v1.0.4
 	github.com/hanzoai/sqlite v0.4.0
 	github.com/hanzos3/crc64nvme v1.1.2
 	github.com/jackc/pgx/v5 v5.9.2
@@ -82,6 +81,7 @@ require (
 	golang.org/x/time v0.15.0
 	golang.org/x/tools/godoc v0.1.0-deprecated
 	google.golang.org/protobuf v1.36.11
+	hanzo.ai/ha v1.1.1
 	zap-proto.io/go v1.9.5
 )
 
