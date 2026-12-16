@@ -95,6 +95,21 @@ import it aliased: `zapdb "github.com/luxfi/zapdb"`).
   ydb, gohbase, olivere/elastic*). *elastic stays (meta-tail CLI); mongo-driver stays
   as a pure transitive dep.
 
+## Filer peer metadata aggregation
+Every filer follows every filer of its group, itself included, through
+`SubscribeLocalMetadata` (`s3/filer/meta_aggregator.go`). The master re-announces all
+peers whenever a filer's master stream reconnects, and each announcement re-subscribes
+under the same client name with a higher epoch.
+- `log_buffer.LogBuffer` notification channels belong to one reader: `RegisterSubscriber()`
+  returns a private channel and `UnregisterSubscriber(ch)` takes it back. Never key them by
+  reader name. A re-subscribed client has two readers with one name for a moment; a shared
+  channel is closed when the first leaves, and a closed channel makes
+  `awaitNotificationOrTimeout` return at once, so the other reader spins at one core or more
+  until its stream ends. Covered by `log_read_spin_test.go`.
+- A failed peer attempt waits `peerRetryDelay`: 2 s doubling to 30 s with +-25% jitter,
+  restarting after an attempt that stayed connected for 30 s. The wait ends the moment the
+  master drops the peer, and a peer the master announces again is followed without waiting.
+
 ## gRPC rip — transport status
 The filer, master, and **MQ broker** RPC services run **end to end over the native
 ZAP transport** (`zap-proto/go`); gRPC is gone from those paths. Error semantics cross the wire as

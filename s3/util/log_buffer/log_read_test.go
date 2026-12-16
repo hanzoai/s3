@@ -171,8 +171,8 @@ func TestLoopFlush_NotifiesSubscribersAfterFlush(t *testing.T) {
 	logBuffer := NewLogBuffer("test", 1*time.Minute, flushFn, nil, nil)
 	defer logBuffer.ShutdownLogBuffer()
 
-	notifyChan := logBuffer.RegisterSubscriber("flush-notify-test")
-	defer logBuffer.UnregisterSubscriber("flush-notify-test")
+	notifyChan := logBuffer.RegisterSubscriber()
+	defer logBuffer.UnregisterSubscriber(notifyChan)
 
 	if err := logBuffer.AddToBuffer(&mq_pb.DataMessage{
 		Key:   []byte("k"),

@@ -98,8 +98,8 @@ func (logBuffer *LogBuffer) LoopProcessLogData(readerName string, startPosition 
 	waitForDataFn func() bool, eachLogDataFn EachLogEntryFuncType) (lastReadPosition MessagePosition, isDone bool, err error) {
 
 	// Register for instant notifications (<1ms latency)
-	notifyChan := logBuffer.RegisterSubscriber(readerName)
-	defer logBuffer.UnregisterSubscriber(readerName)
+	notifyChan := logBuffer.RegisterSubscriber()
+	defer logBuffer.UnregisterSubscriber(notifyChan)
 
 	// loop through all messages
 	var bytesBuf *bytes.Buffer
@@ -311,8 +311,8 @@ func (logBuffer *LogBuffer) LoopProcessLogDataWithOffset(readerName string, star
 	glog.V(4).Infof("LoopProcessLogDataWithOffset started for %s, startPosition=%v", readerName, startPosition)
 
 	// Register for instant notifications (<1ms latency)
-	notifyChan := logBuffer.RegisterSubscriber(readerName)
-	defer logBuffer.UnregisterSubscriber(readerName)
+	notifyChan := logBuffer.RegisterSubscriber()
+	defer logBuffer.UnregisterSubscriber(notifyChan)
 
 	// loop through all messages
 	var bytesBuf *bytes.Buffer

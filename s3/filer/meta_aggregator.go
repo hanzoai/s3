@@ -103,19 +103,47 @@ func (ma *MetaAggregator) HasPeer(address pb.ServerAddress) bool {
 	return false
 }
 
+const (
+	// peerRetryBase is the wait after the first failed attempt to follow a peer.
+	peerRetryBase = 2 * time.Second
+	// peerRetryCap bounds the wait: a peer that stays unreachable costs one
+	// attempt per peerRetryCap. A peer that comes back is followed at once,
+	// because the master announces it and OnPeerUpdate starts a fresh loop.
+	peerRetryCap = 30 * time.Second
+)
+
+// peerRetryDelay is the jittered wait after the given number of consecutive
+// failed attempts (at least 1): peerRetryBase, doubling per failure up to peerRetryCap.
+func peerRetryDelay(failures int) time.Duration {
+	delay := peerRetryBase
+	for i := 1; i < failures && delay < peerRetryCap; i++ {
+		delay *= 2
+	}
+	if delay > peerRetryCap {
+		delay = peerRetryCap
+	}
+	return util.JitteredDelay(delay)
+}
+
+// loopSubscribeToOneFiler follows one peer until stopChan closes. Each attempt
+// resumes from the last offset it reached. After a failed attempt it waits
+// peerRetryDelay, which grows with consecutive failures; an attempt that stayed
+// connected for peerRetryCap ended a healthy stream, so the next failure starts
+// the wait over. The wait ends at once when stopChan closes.
 func (ma *MetaAggregator) loopSubscribeToOneFiler(f *Filer, self pb.ServerAddress, peer pb.ServerAddress, startFrom time.Time, stopChan chan struct{}) {
 	lastTsNs := startFrom.UnixNano()
+	failures := 0
 	for {
-		glog.V(0).Infof("loopSubscribeToOneFiler read %s start from %v %d", peer, time.Unix(0, lastTsNs), lastTsNs)
-		nextLastTsNs, err := ma.doSubscribeToOneFiler(f, self, peer, lastTsNs)
-
-		// check stopChan to see if we should stop
 		select {
 		case <-stopChan:
 			glog.V(0).Infof("stop subscribing peer %s meta change", peer)
 			return
 		default:
 		}
+
+		glog.V(0).Infof("loopSubscribeToOneFiler read %s start from %v %d", peer, time.Unix(0, lastTsNs), lastTsNs)
+		attemptStart := time.Now()
+		nextLastTsNs, err := ma.doSubscribeToOneFiler(f, self, peer, lastTsNs)
 
 		if err != nil {
 			errLvl := glog.Level(0)
@@ -127,7 +155,19 @@ func (ma *MetaAggregator) loopSubscribeToOneFiler(f *Filer, self pb.ServerAddres
 		if lastTsNs < nextLastTsNs {
 			lastTsNs = nextLastTsNs
 		}
-		time.Sleep(1733 * time.Millisecond)
+		if time.Since(attemptStart) >= peerRetryCap {
+			failures = 0
+		}
+		failures++
+
+		timer := time.NewTimer(peerRetryDelay(failures))
+		select {
+		case <-stopChan:
+			timer.Stop()
+			glog.V(0).Infof("stop subscribing peer %s meta change", peer)
+			return
+		case <-timer.C:
+		}
 	}
 }
 
