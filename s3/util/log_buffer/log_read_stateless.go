@@ -498,8 +498,8 @@ func (logBuffer *LogBuffer) WaitForDataWithTimeout(startOffset int64, maxWaitMs 
 	defer timeout.Stop()
 
 	// Register for notifications
-	notifyChan := logBuffer.RegisterSubscriber(fmt.Sprintf("fetch-%d", startOffset))
-	defer logBuffer.UnregisterSubscriber(fmt.Sprintf("fetch-%d", startOffset))
+	notifyChan := logBuffer.RegisterSubscriber()
+	defer logBuffer.UnregisterSubscriber(notifyChan)
 
 	// Check if data is already available
 	logBuffer.RLock()

@@ -84,7 +84,7 @@ type LogBuffer struct {
 	notifyFn       func()
 	// Per-subscriber notification channels for instant wake-up
 	subscribersMu sync.RWMutex
-	subscribers   map[string]chan struct{} // subscriberID -> notification channel
+	subscribers   map[chan struct{}]struct{} // one private notification channel per registration
 	isStopping    *atomic.Bool
 	shutdownCh    chan struct{} // closed by ShutdownLogBuffer to wake blocked subscribers
 	isAllFlushed  bool
@@ -107,7 +107,7 @@ func NewLogBuffer(name string, flushInterval time.Duration, flushFn LogFlushFunc
 		flushFn:        flushFn,
 		ReadFromDiskFn: readFromDiskFn,
 		notifyFn:       notifyFn,
-		subscribers:    make(map[string]chan struct{}),
+		subscribers:    make(map[chan struct{}]struct{}),
 		flushChan:      make(chan *dataToFlush, flushQueueDepth),
 		isStopping:     new(atomic.Bool),
 		shutdownCh:     make(chan struct{}),
@@ -124,31 +124,26 @@ func NewLogBuffer(name string, flushInterval time.Duration, flushFn LogFlushFunc
 }
 
 // RegisterSubscriber registers a subscriber for instant notifications when data is written
-// Returns a channel that will receive notifications (<1ms latency)
-func (logBuffer *LogBuffer) RegisterSubscriber(subscriberID string) chan struct{} {
+// and returns its notification channel (<1ms latency). Every call gets its own channel:
+// two readers of one client name (a client that reconnected before the old stream
+// left) must not share a channel, or the first to leave tears it down under the other.
+func (logBuffer *LogBuffer) RegisterSubscriber() chan struct{} {
 	logBuffer.subscribersMu.Lock()
 	defer logBuffer.subscribersMu.Unlock()
 
-	// Check if already registered
-	if existingChan, exists := logBuffer.subscribers[subscriberID]; exists {
-		return existingChan
-	}
-
-	// Create buffered channel (size 1) so notifications never block
+	// Buffered (size 1) so notifications never block
 	notifyChan := make(chan struct{}, 1)
-	logBuffer.subscribers[subscriberID] = notifyChan
+	logBuffer.subscribers[notifyChan] = struct{}{}
 	return notifyChan
 }
 
-// UnregisterSubscriber removes a subscriber and closes its notification channel
-func (logBuffer *LogBuffer) UnregisterSubscriber(subscriberID string) {
+// UnregisterSubscriber stops notifications to a channel returned by RegisterSubscriber.
+// The channel stays open: closing it would make every later wait on it return at once.
+func (logBuffer *LogBuffer) UnregisterSubscriber(notifyChan chan struct{}) {
 	logBuffer.subscribersMu.Lock()
 	defer logBuffer.subscribersMu.Unlock()
 
-	if ch, exists := logBuffer.subscribers[subscriberID]; exists {
-		close(ch)
-		delete(logBuffer.subscribers, subscriberID)
-	}
+	delete(logBuffer.subscribers, notifyChan)
 }
 
 // IsOffsetInMemory checks if the given offset is available in the in-memory buffer
@@ -210,7 +205,7 @@ func (logBuffer *LogBuffer) notifySubscribers() {
 		return // No subscribers, skip notification
 	}
 
-	for _, notifyChan := range logBuffer.subscribers {
+	for notifyChan := range logBuffer.subscribers {
 		select {
 		case notifyChan <- struct{}{}:
 			// Notification sent successfully
