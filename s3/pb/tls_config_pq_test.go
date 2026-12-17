@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -110,8 +111,13 @@ func generateTestPKI(t *testing.T, cn string) testPKI {
 
 func TestRequirePQ_EnvAndViper(t *testing.T) {
 	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
+	t.Setenv("HANZO_ZAP_PURE_PQ", "")
 	util.GetViper().Set("zap.require_pq", false)
-	t.Cleanup(func() { util.GetViper().Set("zap.require_pq", false) })
+	util.GetViper().Set("zap.pure_pq", false)
+	t.Cleanup(func() {
+		util.GetViper().Set("zap.require_pq", false)
+		util.GetViper().Set("zap.pure_pq", false)
+	})
 
 	if RequirePQ() {
 		t.Fatal("expected RequirePQ() == false by default")
@@ -188,7 +194,8 @@ func TestPQZapRoundtrip_X25519MLKEM768_AndRejectsClassicalX25519(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MustPQServerTLSConfig: %v", err)
 	}
-	if srvCfg.MinVersion != tls.VersionTLS13 || len(srvCfg.CurvePreferences) != 1 || srvCfg.CurvePreferences[0] != tls.X25519MLKEM768 {
+	if srvCfg.MinVersion != tls.VersionTLS13 || len(srvCfg.CurvePreferences) != 2 ||
+		srvCfg.CurvePreferences[0] != tls.MLKEM1024 || srvCfg.CurvePreferences[1] != tls.X25519MLKEM768 {
 		t.Fatalf("server TLS config not PQ-pinned: min=%x curves=%v", srvCfg.MinVersion, srvCfg.CurvePreferences)
 	}
 
@@ -197,7 +204,8 @@ func TestPQZapRoundtrip_X25519MLKEM768_AndRejectsClassicalX25519(t *testing.T) {
 		t.Fatalf("MustPQClientTLSConfig: %v", err)
 	}
 	cliCfg.ServerName = "filer.hanzo.test"
-	if cliCfg.MinVersion != tls.VersionTLS13 || len(cliCfg.CurvePreferences) != 1 || cliCfg.CurvePreferences[0] != tls.X25519MLKEM768 {
+	if cliCfg.MinVersion != tls.VersionTLS13 || len(cliCfg.CurvePreferences) != 2 ||
+		cliCfg.CurvePreferences[0] != tls.MLKEM1024 || cliCfg.CurvePreferences[1] != tls.X25519MLKEM768 {
 		t.Fatalf("client TLS config not PQ-pinned: min=%x curves=%v", cliCfg.MinVersion, cliCfg.CurvePreferences)
 	}
 
@@ -295,5 +303,322 @@ func TestPQZapRoundtrip_X25519MLKEM768_AndRejectsClassicalX25519(t *testing.T) {
 	if badConn, err := transport.DialTLS("tcp", classicalLn.Addr().String(), cliCfg); err == nil {
 		_ = badConn.Close()
 		t.Fatal("expected PQ client DialTLS to reject classical-only X25519 server")
+	}
+}
+
+func generateTestMLDSA65PKI(t *testing.T, cn string) testPKI {
+	t.Helper()
+	dir := t.TempDir()
+
+	caKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatalf("mldsa.GenerateKey(CA): %v", err)
+	}
+	caTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "hanzo-pure-pq-test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, caKey.Public(), caKey)
+	if err != nil {
+		t.Fatalf("create ML-DSA-65 ca cert: %v", err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatalf("parse ML-DSA-65 ca cert: %v", err)
+	}
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
+	caPath := filepath.Join(dir, "ca.crt")
+	if err := os.WriteFile(caPath, caPEM, 0600); err != nil {
+		t.Fatalf("write ca.crt: %v", err)
+	}
+
+	leafKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatalf("mldsa.GenerateKey(leaf): %v", err)
+	}
+	leafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: cn},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		DNSNames:     []string{"localhost", cn},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, leafKey.Public(), caKey)
+	if err != nil {
+		t.Fatalf("create ML-DSA-65 leaf cert: %v", err)
+	}
+	leafPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER})
+	keyDER, err := x509.MarshalPKCS8PrivateKey(leafKey)
+	if err != nil {
+		t.Fatalf("marshal ML-DSA-65 leaf key: %v", err)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+
+	certPath := filepath.Join(dir, "leaf.crt")
+	keyPath := filepath.Join(dir, "leaf.key")
+	if err := os.WriteFile(certPath, leafPEM, 0600); err != nil {
+		t.Fatalf("write leaf.crt: %v", err)
+	}
+	if err := os.WriteFile(keyPath, keyPEM, 0600); err != nil {
+		t.Fatalf("write leaf.key: %v", err)
+	}
+
+	tlsCert, err := tls.X509KeyPair(leafPEM, keyPEM)
+	if err != nil {
+		t.Fatalf("X509KeyPair(ML-DSA-65): %v", err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(caPEM)
+	return testPKI{
+		caPath:   caPath,
+		certPath: certPath,
+		keyPath:  keyPath,
+		cert:     tlsCert,
+		caPool:   pool,
+	}
+}
+
+func TestPurePQ_EnvAndViper(t *testing.T) {
+	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
+	t.Setenv("HANZO_ZAP_PURE_PQ", "")
+	util.GetViper().Set("zap.require_pq", false)
+	util.GetViper().Set("zap.pure_pq", false)
+	t.Cleanup(func() {
+		util.GetViper().Set("zap.require_pq", false)
+		util.GetViper().Set("zap.pure_pq", false)
+	})
+
+	if PurePQ() {
+		t.Fatal("expected PurePQ() == false by default")
+	}
+
+	for _, val := range []string{"1", "true", "TRUE", "yes", "Yes"} {
+		t.Setenv("HANZO_ZAP_PURE_PQ", val)
+		if !PurePQ() || !RequirePQ() {
+			t.Fatalf("expected PurePQ() && RequirePQ() == true for HANZO_ZAP_PURE_PQ=%q", val)
+		}
+	}
+
+	t.Setenv("HANZO_ZAP_PURE_PQ", "0")
+	if PurePQ() {
+		t.Fatal("expected PurePQ() == false for HANZO_ZAP_PURE_PQ=0")
+	}
+
+	util.GetViper().Set("zap.pure_pq", true)
+	if !PurePQ() || !RequirePQ() {
+		t.Fatal("expected PurePQ() && RequirePQ() == true when viper zap.pure_pq=true")
+	}
+}
+
+func TestPurePQZapRoundtrip_MLKEM1024_MLDSA65_AndRejectsP256CertAndKEM(t *testing.T) {
+	t.Setenv("HANZO_ZAP_PURE_PQ", "true")
+	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
+
+	pqPKI := generateTestMLDSA65PKI(t, "filer.purepq.hanzo.test")
+	p256PKI := generateTestPKI(t, "filer.purepq.hanzo.test")
+
+	// 0. Fail closed when certs are missing under HANZO_ZAP_PURE_PQ=true.
+	emptyVP := &util.ViperProxy{Viper: viper.New()}
+	if cfg, err := MustPQServerTLSConfig(emptyVP, "grpc.filer"); !errors.Is(err, transport.ErrPurePQRequired) || cfg != nil {
+		t.Fatalf("MustPQServerTLSConfig missing certs under PurePQ = (%v, %v), want ErrPurePQRequired", cfg, err)
+	}
+	if cfg, err := MustPQClientTLSConfig(emptyVP, "grpc.filer"); !errors.Is(err, transport.ErrPurePQRequired) || cfg != nil {
+		t.Fatalf("MustPQClientTLSConfig missing certs under PurePQ = (%v, %v), want ErrPurePQRequired", cfg, err)
+	}
+
+	// 1. Fail closed when P-256 cert is configured under HANZO_ZAP_PURE_PQ=true.
+	vP256 := viper.New()
+	vP256.Set("grpc.ca", p256PKI.caPath)
+	vP256.Set("grpc.filer.cert", p256PKI.certPath)
+	vP256.Set("grpc.filer.key", p256PKI.keyPath)
+	vpP256 := &util.ViperProxy{Viper: vP256}
+	if cfg, err := MustPQServerTLSConfig(vpP256, "grpc.filer"); !errors.Is(err, transport.ErrPurePQRequired) || cfg != nil {
+		t.Fatalf("MustPQServerTLSConfig(P-256 cert) under PurePQ = (%v, %v), want ErrPurePQRequired", cfg, err)
+	}
+	if cfg, err := MustPQClientTLSConfig(vpP256, "grpc.filer"); !errors.Is(err, transport.ErrPurePQRequired) || cfg != nil {
+		t.Fatalf("MustPQClientTLSConfig(P-256 cert) under PurePQ = (%v, %v), want ErrPurePQRequired", cfg, err)
+	}
+
+	// 2. Build Pure-PQ ML-DSA-65 configs and verify exclusive MLKEM1024 curve pin.
+	vPQ := viper.New()
+	vPQ.Set("grpc.ca", pqPKI.caPath)
+	vPQ.Set("grpc.filer.cert", pqPKI.certPath)
+	vPQ.Set("grpc.filer.key", pqPKI.keyPath)
+	vPQ.Set("grpc.filer.allowed_commonNames", "filer.purepq.hanzo.test")
+	vpPQ := &util.ViperProxy{Viper: vPQ}
+
+	srvCfg, err := MustPQServerTLSConfig(vpPQ, "grpc.filer")
+	if err != nil {
+		t.Fatalf("MustPQServerTLSConfig(ML-DSA-65): %v", err)
+	}
+	if srvCfg.MinVersion != tls.VersionTLS13 || len(srvCfg.CurvePreferences) != 1 || srvCfg.CurvePreferences[0] != tls.MLKEM1024 {
+		t.Fatalf("pure-PQ server TLS config not MLKEM1024-only: min=%x curves=%v", srvCfg.MinVersion, srvCfg.CurvePreferences)
+	}
+
+	cliCfg, err := MustPQClientTLSConfig(vpPQ, "grpc.filer")
+	if err != nil {
+		t.Fatalf("MustPQClientTLSConfig(ML-DSA-65): %v", err)
+	}
+	cliCfg.ServerName = "filer.purepq.hanzo.test"
+	if cliCfg.MinVersion != tls.VersionTLS13 || len(cliCfg.CurvePreferences) != 1 || cliCfg.CurvePreferences[0] != tls.MLKEM1024 {
+		t.Fatalf("pure-PQ client TLS config not MLKEM1024-only: min=%x curves=%v", cliCfg.MinVersion, cliCfg.CurvePreferences)
+	}
+
+	wantPayload := []byte("pure-pq-mlkem1024-mldsa65-ok")
+	dispatch := func(env []byte) ([]byte, error) {
+		c, err := rpc.ParseRequest(env)
+		if err != nil {
+			return nil, err
+		}
+		return rpc.BuildResponse(rpc.StatusOK, c.PromiseID, wantPayload), nil
+	}
+
+	srv, err := transport.ListenStreamPurePQ("tcp", "127.0.0.1:0", srvCfg, dispatch, nil)
+	if err != nil {
+		t.Fatalf("ListenStreamPurePQ: %v", err)
+	}
+	defer srv.Close()
+
+	// 3. Positive path: Pure-PQ MLKEM1024 + ML-DSA-65 succeeds end-to-end.
+	conn, err := transport.DialPurePQ("tcp", srv.Addr().String(), cliCfg)
+	if err != nil {
+		t.Fatalf("DialPurePQ: %v", err)
+	}
+	defer conn.Close()
+
+	st := conn.TLS()
+	if st == nil || st.CurveID != tls.MLKEM1024 {
+		t.Fatalf("expected negotiated curve MLKEM1024, got %+v", st)
+	}
+	if err := transport.VerifyPurePQTLSState(st); err != nil {
+		t.Fatalf("VerifyPurePQTLSState failed on pure-PQ conn: %v", err)
+	}
+	if err := VerifyZapConnPQ(conn); err != nil {
+		t.Fatalf("VerifyZapConnPQ failed on pure-PQ conn: %v", err)
+	}
+	if _, err := NewVerifiedZapFilerClient(conn); err != nil {
+		t.Fatalf("NewVerifiedZapFilerClient failed on pure-PQ conn: %v", err)
+	}
+	callEnv := rpc.BuildRequest(rpc.Call{
+		Method:    1,
+		PromiseID: conn.NextPromiseID(),
+		Payload:   []byte("ping-pure-pq"),
+	})
+	resp, err := conn.Call(callEnv)
+	if err != nil {
+		t.Fatalf("Pure-PQ ZAP Call: %v", err)
+	}
+	if !bytes.Equal(resp.Body, wantPayload) {
+		t.Fatalf("Pure-PQ ZAP response = %q, want %q", resp.Body, wantPayload)
+	}
+
+	// 4. Negative path: client offering only P-256 KEM (with ML-DSA-65 cert) is rejected by Pure-PQ server.
+	p256KEMClient := &tls.Config{
+		Certificates:     []tls.Certificate{pqPKI.cert},
+		RootCAs:          pqPKI.caPool,
+		ServerName:       "filer.purepq.hanzo.test",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.CurveP256},
+	}
+	cConn, cErr := tls.Dial("tcp", srv.Addr().String(), p256KEMClient)
+	if cErr == nil {
+		_ = cConn.SetDeadline(time.Now().Add(500 * time.Millisecond))
+		buf := make([]byte, 1)
+		_, cErr = cConn.Read(buf)
+		_ = cConn.Close()
+	}
+	if cErr == nil {
+		t.Fatal("expected Pure-PQ server to reject P-256 KEM client")
+	}
+
+	// 5. Negative path: client offering X25519MLKEM768 hybrid is rejected by Pure-PQ server.
+	hybridClient := &tls.Config{
+		Certificates:     []tls.Certificate{pqPKI.cert},
+		RootCAs:          pqPKI.caPool,
+		ServerName:       "filer.purepq.hanzo.test",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+	}
+	hConn, hErr := tls.Dial("tcp", srv.Addr().String(), hybridClient)
+	if hErr == nil {
+		_ = hConn.SetDeadline(time.Now().Add(500 * time.Millisecond))
+		buf := make([]byte, 1)
+		_, hErr = hConn.Read(buf)
+		_ = hConn.Close()
+	}
+	if hErr == nil {
+		t.Fatal("expected Pure-PQ server to reject X25519MLKEM768 hybrid client")
+	}
+
+	// 6. Negative path: Pure-PQ client rejects server presenting P-256 cert even with MLKEM1024 KEM.
+	p256SrvCfg := &tls.Config{
+		Certificates:     []tls.Certificate{p256PKI.cert},
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.MLKEM1024},
+	}
+	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen P-256 cert server: %v", err)
+	}
+	defer rawLn.Close()
+	p256Ln := tls.NewListener(rawLn, p256SrvCfg)
+	go func() {
+		for {
+			nc, err := p256Ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_ = c.(*tls.Conn).Handshake()
+			}(nc)
+		}
+	}()
+
+	cliTrustP256 := cliCfg.Clone()
+	cliTrustP256.RootCAs = p256PKI.caPool
+	if badConn, err := transport.DialPurePQ("tcp", p256Ln.Addr().String(), cliTrustP256); err == nil {
+		_ = badConn.Close()
+		t.Fatal("expected Pure-PQ client to reject server presenting P-256 cert even over MLKEM1024")
+	}
+
+	// 7. Negative path: Pure-PQ client rejects server offering P-256 KEM even with ML-DSA-65 cert.
+	p256KEMSrvCfg := &tls.Config{
+		Certificates:     []tls.Certificate{pqPKI.cert},
+		ClientCAs:        pqPKI.caPool,
+		ClientAuth:       tls.RequireAndVerifyClientCert,
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.CurveP256},
+	}
+	rawLn2, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen P-256 KEM server: %v", err)
+	}
+	defer rawLn2.Close()
+	p256KEMLn := tls.NewListener(rawLn2, p256KEMSrvCfg)
+	go func() {
+		for {
+			nc, err := p256KEMLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_ = c.(*tls.Conn).Handshake()
+			}(nc)
+		}
+	}()
+
+	if badConn, err := transport.DialPurePQ("tcp", p256KEMLn.Addr().String(), cliCfg); err == nil {
+		_ = badConn.Close()
+		t.Fatal("expected Pure-PQ client to reject server offering P-256 KEM")
 	}
 }

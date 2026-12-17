@@ -63,17 +63,55 @@ func parseHAEnvBool(v string) bool {
 	}
 }
 
-// LoadKinePQTLSConfigFromEnv builds a PQ-pinned *tls.Config (via kine.PQTLSConfig:
-// TLS 1.3 + X25519MLKEM768) for Quasar kine (:2379) connections from:
+// KinePurePQFromEnv reports whether 100% pure post-quantum TLS 1.3
+// (MLKEM1024 + FIPS 204 ML-DSA certificates) is enabled for Quasar kine
+// connections via HANZO_HA_PURE_PQ or HANZO_ZAP_PURE_PQ ("1"/"true"/"yes").
+func KinePurePQFromEnv() bool {
+	return parseHAEnvBool(os.Getenv("HANZO_HA_PURE_PQ")) || parseHAEnvBool(os.Getenv("HANZO_ZAP_PURE_PQ"))
+}
+
+func isPurePQTLSConfig(cfg *tls.Config) bool {
+	return cfg != nil && len(cfg.CurvePreferences) == 1 && cfg.CurvePreferences[0] == tls.MLKEM1024
+}
+
+func validateMLDSATLSCert(cert tls.Certificate) error {
+	if len(cert.Certificate) == 0 {
+		return fmt.Errorf("%w: missing certificate chain", kine.ErrNonPQCertificate)
+	}
+	for i, der := range cert.Certificate {
+		parsed, err := x509.ParseCertificate(der)
+		if err != nil {
+			return fmt.Errorf("%w: parse certificate[%d]: %v", kine.ErrNonPQCertificate, i, err)
+		}
+		if parsed.PublicKeyAlgorithm != x509.MLDSA {
+			return fmt.Errorf("%w: certificate[%d] uses public key algorithm %v, want ML-DSA",
+				kine.ErrNonPQCertificate, i, parsed.PublicKeyAlgorithm)
+		}
+		switch parsed.SignatureAlgorithm {
+		case x509.MLDSA44, x509.MLDSA65, x509.MLDSA87:
+		default:
+			return fmt.Errorf("%w: certificate[%d] uses signature algorithm %v, want ML-DSA-44/65/87",
+				kine.ErrNonPQCertificate, i, parsed.SignatureAlgorithm)
+		}
+	}
+	return nil
+}
+
+// LoadKinePQTLSConfigFromEnv builds a PQ-pinned *tls.Config for Quasar kine
+// (:2379) connections from:
 //   - HANZO_HA_TLS_CERT / HANZO_HA_TLS_KEY (optional mTLS client cert/key)
 //   - HANZO_HA_TLS_CA (optional CA bundle)
 //   - HANZO_HA_REQUIRE_PQ ("1"/"true"/"yes" — fail closed with kine.ErrPQConfigRequired
 //     when no TLS material is configured)
+//   - HANZO_HA_PURE_PQ / HANZO_ZAP_PURE_PQ ("1"/"true"/"yes" — enforce 100%
+//     Pure-PQ TLS 1.3 via kine.PurePQTLSConfig: MLKEM1024 + FIPS 204 ML-DSA
+//     certs only, rejecting P-256/RSA/ECDSA/Ed25519/X25519 certs and curves)
 func LoadKinePQTLSConfigFromEnv() (*tls.Config, bool, error) {
 	certFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CERT"))
 	keyFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_KEY"))
 	caFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CA"))
-	requirePQ := parseHAEnvBool(os.Getenv("HANZO_HA_REQUIRE_PQ"))
+	purePQ := KinePurePQFromEnv()
+	requirePQ := parseHAEnvBool(os.Getenv("HANZO_HA_REQUIRE_PQ")) || purePQ
 
 	if certFile == "" && keyFile == "" && caFile == "" {
 		if requirePQ {
@@ -91,6 +129,11 @@ func LoadKinePQTLSConfigFromEnv() (*tls.Config, bool, error) {
 		if err != nil {
 			return nil, requirePQ, fmt.Errorf("quasar kine TLS: load keypair: %w", err)
 		}
+		if purePQ {
+			if err := validateMLDSATLSCert(cert); err != nil {
+				return nil, true, fmt.Errorf("quasar kine pure-PQ TLS: %w", err)
+			}
+		}
 		cfg.Certificates = []tls.Certificate{cert}
 	}
 	if caFile != "" {
@@ -103,6 +146,9 @@ func LoadKinePQTLSConfigFromEnv() (*tls.Config, bool, error) {
 			return nil, requirePQ, fmt.Errorf("quasar kine TLS: no certificates parsed from %q", caFile)
 		}
 		cfg.RootCAs = pool
+	}
+	if purePQ {
+		return kine.PurePQTLSConfig(cfg), true, nil
 	}
 	return kine.PQTLSConfig(cfg), requirePQ, nil
 }
@@ -162,6 +208,7 @@ func newKineStateStore(
 	dialFn func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error),
 	tlsCfg *tls.Config,
 	requirePQ bool,
+	purePQ bool,
 	auth *quasarha.Authority,
 ) *kineStateStore {
 	var (
@@ -169,10 +216,14 @@ func newKineStateStore(
 		initErr error
 	)
 	if tlsCfg != nil {
-		pqTLS = kine.PQTLSConfig(tlsCfg)
+		if purePQ {
+			pqTLS = kine.PurePQTLSConfig(tlsCfg)
+		} else {
+			pqTLS = kine.PQTLSConfig(tlsCfg)
+		}
 	}
 	if dialFn == nil {
-		if requirePQ && pqTLS == nil {
+		if (requirePQ || purePQ) && pqTLS == nil {
 			initErr = kine.ErrPQConfigRequired
 		} else {
 			dialFn = func(eps []string, dt time.Duration) (kine.KVClient, error) {
@@ -468,6 +519,7 @@ type QuasarCoordinatorConfig struct {
 	KineDial       func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error)
 	KineTLSConfig  *tls.Config
 	KineRequirePQ  bool
+	KinePurePQ     bool
 	LeaseKey       string
 	LeaseTTL       time.Duration
 	RenewInterval  time.Duration
@@ -560,18 +612,28 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 	if cfg.Store != nil {
 		store = cfg.Store
 	} else if len(cfg.Endpoints) > 0 {
-		if cfg.KineRequirePQ && cfg.KineTLSConfig == nil && cfg.KineDial == nil {
+		purePQ := cfg.KinePurePQ || isPurePQTLSConfig(cfg.KineTLSConfig)
+		requirePQ := cfg.KineRequirePQ || purePQ
+		if requirePQ && cfg.KineTLSConfig == nil && cfg.KineDial == nil {
 			return nil, fmt.Errorf("quasar coordinator: %w", kine.ErrPQConfigRequired)
+		}
+		if purePQ && cfg.KineTLSConfig != nil {
+			for _, cert := range cfg.KineTLSConfig.Certificates {
+				if err := validateMLDSATLSCert(cert); err != nil {
+					return nil, fmt.Errorf("quasar coordinator: %w", err)
+				}
+			}
 		}
 		ownedKine = kine.NewStore(kine.Config{
 			Endpoints: cfg.Endpoints,
 			TLSConfig: cfg.KineTLSConfig,
-			RequirePQ: cfg.KineRequirePQ,
+			RequirePQ: requirePQ,
+			PurePQ:    purePQ,
 			Dial:      cfg.KineDial,
 		})
 		store = ownedKine
 		if stateStore == nil {
-			stateStore = newKineStateStore(cfg.Endpoints, cfg.KineDial, cfg.KineTLSConfig, cfg.KineRequirePQ, cfg.Authority)
+			stateStore = newKineStateStore(cfg.Endpoints, cfg.KineDial, cfg.KineTLSConfig, requirePQ, purePQ, cfg.Authority)
 			ownsState = true
 		}
 	} else {

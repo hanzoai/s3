@@ -240,6 +240,7 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 			Endpoints:     qEndpoints,
 			KineTLSConfig: kineTLS,
 			KineRequirePQ: kineRequirePQ,
+			KinePurePQ:    s3server.KinePurePQFromEnv(),
 			LeaseKey:      leaseKey,
 			LeaseTTL:      leaseTTL,
 		})
