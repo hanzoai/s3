@@ -177,13 +177,13 @@ func NewMasterServer(r *mux.Router, option *MasterOption, peers map[string]pb.Se
 	r.HandleFunc("/", ms.proxyToLeader(requestIDMiddleware(ms.uiStatusHandler)))
 	r.HandleFunc("/ui/index.html", requestIDMiddleware(ms.uiStatusHandler))
 	if !ms.option.DisableHttp {
-		r.HandleFunc("/dir/assign", ms.proxyToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.dirAssignHandler))))
+		r.HandleFunc("/dir/assign", ms.proxyWriteToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.dirAssignHandler))))
 		r.HandleFunc("/dir/lookup", ms.guard.WhiteList(requestIDMiddleware(ms.dirLookupHandler)))
 		r.HandleFunc("/dir/status", ms.proxyToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.dirStatusHandler))))
-		r.HandleFunc("/col/delete", ms.proxyToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.collectionDeleteHandler))))
-		r.HandleFunc("/vol/grow", ms.proxyToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.volumeGrowHandler))))
+		r.HandleFunc("/col/delete", ms.proxyWriteToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.collectionDeleteHandler))))
+		r.HandleFunc("/vol/grow", ms.proxyWriteToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.volumeGrowHandler))))
 		r.HandleFunc("/vol/status", ms.proxyToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.volumeStatusHandler))))
-		r.HandleFunc("/vol/vacuum", ms.proxyToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.volumeVacuumHandler))))
+		r.HandleFunc("/vol/vacuum", ms.proxyWriteToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.volumeVacuumHandler))))
 		r.HandleFunc("/submit", ms.guard.WhiteList(requestIDMiddleware(ms.submitFromMasterServerHandler)))
 		r.HandleFunc("/collection/info", ms.guard.WhiteList(requestIDMiddleware(ms.collectionInfoHandler)))
 		/*
@@ -295,6 +295,42 @@ func (ms *MasterServer) ensureTopologyId() {
 		glog.Errorf("ensureTopologyId: %v", err)
 	} else if id != "" {
 		glog.V(1).Infof("ensureTopologyId: %s", id)
+	}
+}
+
+// proxyWriteToLeader fences mutating HTTP endpoints under the active writer
+// authority. Unlike proxyToLeader (used for read/status views), it refuses to
+// execute locally when no writer is available or when live Quasar epoch
+// verification fails (returning 503 Service Unavailable).
+func (ms *MasterServer) proxyWriteToLeader(f http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ms.Topo.IsWriter() {
+			if err := ms.requireWriterAuthority(r.Context()); err != nil {
+				writeJsonError(w, r, http.StatusServiceUnavailable, err)
+				return
+			}
+			f(w, r)
+			return
+		}
+
+		writerAddr, _ := ms.Topo.MaybeWriter()
+		writerLeaderAddr := writerAddr.ToHttpAddress()
+		if writerLeaderAddr == "" {
+			writeJsonError(w, r, http.StatusServiceUnavailable, topology.ErrNotWriter)
+			return
+		}
+
+		scheme := util_http.GetGlobalHttpClient().GetHttpScheme()
+		targetUrl, err := url.Parse(scheme + "://" + writerLeaderAddr)
+		if err != nil {
+			writeJsonError(w, r, http.StatusInternalServerError,
+				fmt.Errorf("Leader URL %s://%s Parse Error: %v", scheme, writerLeaderAddr, err))
+			return
+		}
+		glog.V(4).Infoln("proxying write to leader", writerLeaderAddr, "using", scheme)
+		proxy := httputil.NewSingleHostReverseProxy(targetUrl)
+		proxy.Transport = util_http.GetGlobalHttpClient().GetClientTransport()
+		proxy.ServeHTTP(w, r)
 	}
 }
 

@@ -121,13 +121,14 @@ var (
 // allocation history (`MaxVolumeID`, `MaxFileID`, `TopologyID`) across failovers
 // and fencing superseded writers.
 type QuasarMasterState struct {
-	Epoch       uint64                     `json:"epoch"`
-	Writer      string                     `json:"writer"`
-	TopologyID  string                     `json:"topology_id,omitempty"`
-	MaxVolumeID uint32                     `json:"max_volume_id"`
-	MaxFileID   uint64                     `json:"max_file_id"`
-	UpdatedAt   time.Time                  `json:"updated_at"`
-	QuasarCert  *quasarha.LeaseCertificate `json:"quasar_cert,omitempty"`
+	Epoch               uint64                     `json:"epoch"`
+	Writer              string                     `json:"writer"`
+	TopologyID          string                     `json:"topology_id,omitempty"`
+	MaxVolumeID         uint32                     `json:"max_volume_id"`
+	MaxFileID           uint64                     `json:"max_file_id"`
+	PlacementGeneration uint64                     `json:"placement_generation,omitempty"`
+	UpdatedAt           time.Time                  `json:"updated_at"`
+	QuasarCert          *quasarha.LeaseCertificate `json:"quasar_cert,omitempty"`
 }
 
 // QuasarStateRecord pairs a QuasarMasterState with its CAS revision.
@@ -502,10 +503,11 @@ type QuasarCoordinator struct {
 	members     []pb.ServerAddress
 	writer      pb.ServerAddress
 	isWriter    bool
-	activeLease *lease.WriterLease
-	epoch       uint64
-	maxFileID   uint64
-	lastErr     error
+	activeLease         *lease.WriterLease
+	epoch               uint64
+	maxFileID           uint64
+	placementGeneration uint64
+	lastErr             error
 	started     bool
 	stopped     bool
 	cancel      context.CancelFunc
@@ -905,6 +907,9 @@ func (c *QuasarCoordinator) adoptSharedStateLocked(st QuasarMasterState) {
 	if st.TopologyID != "" && c.topo.GetTopologyId() == "" {
 		c.topo.SetTopologyId(st.TopologyID)
 	}
+	if st.PlacementGeneration > c.placementGeneration {
+		c.placementGeneration = st.PlacementGeneration
+	}
 }
 
 // ObserveLease verifies and admits an out-of-band WriterLease into the local
@@ -1113,6 +1118,49 @@ func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
 		}
 	}
 	return QuasarMasterState{}, fmt.Errorf("%w: %w: CAS contention on shared Quasar state", topology.ErrNotWriter, ErrQuasarStaleEpoch)
+}
+
+// PlacementGeneration returns the highest monotonically committed placement
+// generation observed under the shared Quasar authority.
+func (c *QuasarCoordinator) PlacementGeneration() uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.placementGeneration
+}
+
+// ErrPlacementGenerationConflict indicates a conditional placement publication
+// targeted a stale placement generation.
+var ErrPlacementGenerationConflict = errors.New("quasar coordinator: placement generation conflict")
+
+// CommitPlacementGeneration conditionally publishes placement generation
+// expectedGen+1 through the shared Quasar authority iff this master holds an
+// active, unfenced Quasar writer lease and the committed generation still
+// equals expectedGen.
+func (c *QuasarCoordinator) CommitPlacementGeneration(ctx context.Context, expectedGen uint64) (uint64, uint64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	c.allocMu.Lock()
+	defer c.allocMu.Unlock()
+
+	var nextGen uint64
+	st, err := c.verifyAuthorityAndMutateState(ctx, func(cur QuasarMasterState) (QuasarMasterState, error) {
+		if cur.PlacementGeneration != expectedGen {
+			return cur, fmt.Errorf("%w: expected %d, committed %d", ErrPlacementGenerationConflict, expectedGen, cur.PlacementGeneration)
+		}
+		nextGen = cur.PlacementGeneration + 1
+		cur.PlacementGeneration = nextGen
+		return cur, nil
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	c.mu.Lock()
+	if nextGen > c.placementGeneration {
+		c.placementGeneration = nextGen
+	}
+	c.mu.Unlock()
+	return nextGen, st.Epoch, nil
 }
 
 // AuthorizeProtectedMutation verifies live Quasar writer authority (and epoch
