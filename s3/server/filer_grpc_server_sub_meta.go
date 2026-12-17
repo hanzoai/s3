@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"hanzo.ai/s3/s3/stats"
@@ -184,6 +183,9 @@ func (fs *FilerServer) SubscribeMetadata(req *filer_pb.SubscribeMetadataRequest,
 	sender := newPipelinedSender(stream, 1024, req.ClientSupportsBatching)
 	defer sender.Close()
 
+	localNotifyChan := fs.filer.LocalMetaLogBuffer.RegisterSubscriber()
+	defer fs.filer.LocalMetaLogBuffer.UnregisterSubscriber(localNotifyChan)
+
 	// Register for instant notification when new data arrives in the aggregated log buffer.
 	// Used to replace the 1127ms sleep with event-driven wake-up.
 	aggNotifyChan := fs.filer.MetaAggregator.MetaLogBuffer.RegisterSubscriber()
@@ -288,21 +290,48 @@ func (fs *FilerServer) SubscribeMetadata(req *filer_pb.SubscribeMetadataRequest,
 			return nil
 		}
 
-		// Wait for new data (event-driven instead of 1127ms polling).
-		// Drain any stale notification first to avoid a spurious wake-up.
-		select {
-		case <-aggNotifyChan:
-		default:
-		}
-		select {
-		case <-aggNotifyChan:
-		case <-ctx.Done():
+		// Wait for new data (event-driven instead of polling) while remaining
+		// responsive to context cancellation or client epoch replacement.
+		if !fs.waitForMetaEventOrCancel(ctx, aggNotifyChan, req.ClientId, req.ClientEpoch) {
 			return nil
 		}
 	}
 
 	return readInMemoryLogErr
 
+}
+
+const subscriberWaitHealthCheckInterval = 250 * time.Millisecond
+
+// waitForMetaEventOrCancel waits until notifyChan signals new metadata, ctx is
+// cancelled, or the subscriber is superseded by a higher client epoch.
+// Returns true when the caller should resume reading, or false when the stream
+// should exit cleanly.
+func (fs *FilerServer) waitForMetaEventOrCancel(ctx context.Context, notifyChan <-chan struct{}, clientId, clientEpoch int32) bool {
+	// Drain any stale notification first to avoid a spurious immediate wake-up.
+	select {
+	case <-notifyChan:
+	default:
+	}
+
+	timer := time.NewTimer(subscriberWaitHealthCheckInterval)
+	defer timer.Stop()
+	for {
+		if ctx.Err() != nil || !fs.hasClient(clientId, clientEpoch) {
+			return false
+		}
+		select {
+		case <-notifyChan:
+			return true
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			if ctx.Err() != nil || !fs.hasClient(clientId, clientEpoch) {
+				return false
+			}
+			timer.Reset(subscriberWaitHealthCheckInterval)
+		}
+	}
 }
 
 func (fs *FilerServer) SubscribeLocalMetadata(req *filer_pb.SubscribeMetadataRequest, stream filer_pb.HanzoFiler_SubscribeLocalMetadataServer) error {
@@ -330,6 +359,9 @@ func (fs *FilerServer) SubscribeLocalMetadata(req *filer_pb.SubscribeMetadataReq
 
 	sender := newPipelinedSender(stream, 1024, req.ClientSupportsBatching)
 	defer sender.Close()
+
+	localNotifyChan := fs.filer.LocalMetaLogBuffer.RegisterSubscriber()
+	defer fs.filer.LocalMetaLogBuffer.UnregisterSubscriber(localNotifyChan)
 
 	var unsyncedEvents int64
 	eachEventNotificationFn := fs.eachEventNotificationFn(req, sender, clientName, &unsyncedEvents)
@@ -397,12 +429,10 @@ func (fs *FilerServer) SubscribeLocalMetadata(req *filer_pb.SubscribeMetadataReq
 						lastReadTime = log_buffer.NewMessagePosition(earliestTime.UnixNano(), -2)
 						readInMemoryLogErr = nil // Clear the error since we're skipping forward
 					} else {
-						// No memory data yet, wait for new data (event-driven)
-						fs.listenersLock.Lock()
-						atomic.AddInt64(&fs.listenersWaits, 1)
-						fs.listenersCond.Wait()
-						atomic.AddInt64(&fs.listenersWaits, -1)
-						fs.listenersLock.Unlock()
+						// No memory data yet, wait for new data or stream cancellation/replacement.
+						if !fs.waitForMetaEventOrCancel(ctx, localNotifyChan, req.ClientId, req.ClientEpoch) {
+							return nil
+						}
 						continue
 					}
 				} else {
@@ -466,12 +496,10 @@ func (fs *FilerServer) SubscribeLocalMetadata(req *filer_pb.SubscribeMetadataReq
 					readInMemoryLogErr = nil
 					continue
 				}
-				// No progress possible, wait for new data to arrive (event-driven, not polling)
-				fs.listenersLock.Lock()
-				atomic.AddInt64(&fs.listenersWaits, 1)
-				fs.listenersCond.Wait()
-				atomic.AddInt64(&fs.listenersWaits, -1)
-				fs.listenersLock.Unlock()
+				// No progress possible, wait for new data or stream cancellation/replacement.
+				if !fs.waitForMetaEventOrCancel(ctx, localNotifyChan, req.ClientId, req.ClientEpoch) {
+					return nil
+				}
 				continue
 			}
 			glog.Errorf("processed to %v: %v", lastReadTime, readInMemoryLogErr)

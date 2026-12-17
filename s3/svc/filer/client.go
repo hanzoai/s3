@@ -287,47 +287,79 @@ func (a *zapFilerClient) MountList(ctx context.Context, in *filer_pb.MountListRe
 
 // --- streaming RPCs --------------------------------------------------------
 
+// bindStreamContext wires ctx cancellation to closeFn (which sends dirStreamEnd
+// on the underlying ZAP stream, releasing the server handler's stream.Context()
+// immediately over pooled connections). Returns a stop function that detaches
+// the callback once the stream ends normally.
+func bindStreamContext(ctx context.Context, closeFn func() error) func() {
+	if ctx == nil || ctx.Done() == nil {
+		return func() {}
+	}
+	stop := context.AfterFunc(ctx, func() {
+		_ = closeFn()
+	})
+	return func() { _ = stop() }
+}
+
 func (a *zapFilerClient) ListEntries(ctx context.Context, in *filer_pb.ListEntriesRequest) (rpc.ServerStream[filer_pb.ListEntriesResponse], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s, err := a.stream.ListEntries(ListEntriesReqToWire(in))
 	if err != nil {
 		return nil, err
 	}
-	return &zapListEntriesClientStream{s: s}, nil
+	return &zapListEntriesClientStream{s: s, ctx: ctx, stop: bindStreamContext(ctx, s.Close)}, nil
 }
 
 func (a *zapFilerClient) StreamRenameEntry(ctx context.Context, in *filer_pb.StreamRenameEntryRequest) (rpc.ServerStream[filer_pb.StreamRenameEntryResponse], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s, err := a.stream.StreamRenameEntry(StreamRenameEntryReqToWire(in))
 	if err != nil {
 		return nil, err
 	}
-	return &zapStreamRenameClientStream{s: s}, nil
+	return &zapStreamRenameClientStream{s: s, ctx: ctx, stop: bindStreamContext(ctx, s.Close)}, nil
 }
 
 func (a *zapFilerClient) TraverseBfsMetadata(ctx context.Context, in *filer_pb.TraverseBfsMetadataRequest) (rpc.ServerStream[filer_pb.TraverseBfsMetadataResponse], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s, err := a.stream.TraverseBfsMetadata(TraverseBfsMetadataReqToWire(in))
 	if err != nil {
 		return nil, err
 	}
-	return &zapTraverseBfsClientStream{s: s}, nil
+	return &zapTraverseBfsClientStream{s: s, ctx: ctx, stop: bindStreamContext(ctx, s.Close)}, nil
 }
 
 func (a *zapFilerClient) SubscribeMetadata(ctx context.Context, in *filer_pb.SubscribeMetadataRequest) (rpc.ServerStream[filer_pb.SubscribeMetadataResponse], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s, err := a.stream.SubscribeMetadata(SubscribeMetadataReqToWire(in))
 	if err != nil {
 		return nil, err
 	}
-	return &zapSubscribeMetadataClientStream{s: s}, nil
+	return &zapSubscribeMetadataClientStream{s: s, ctx: ctx, stop: bindStreamContext(ctx, s.Close)}, nil
 }
 
 func (a *zapFilerClient) SubscribeLocalMetadata(ctx context.Context, in *filer_pb.SubscribeMetadataRequest) (rpc.ServerStream[filer_pb.SubscribeMetadataResponse], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s, err := a.stream.SubscribeLocalMetadata(SubscribeMetadataReqToWire(in))
 	if err != nil {
 		return nil, err
 	}
-	return &zapSubscribeMetadataClientStream{s: s}, nil
+	return &zapSubscribeMetadataClientStream{s: s, ctx: ctx, stop: bindStreamContext(ctx, s.Close)}, nil
 }
 
-func (a *zapFilerClient) StreamMutateEntry(_ context.Context) (rpc.BidiStream[filer_pb.StreamMutateEntryRequest, filer_pb.StreamMutateEntryResponse], error) {
+func (a *zapFilerClient) StreamMutateEntry(ctx context.Context) (rpc.BidiStream[filer_pb.StreamMutateEntryRequest, filer_pb.StreamMutateEntryResponse], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// The bidi stream carries requests via Send; open it with an empty (Which=0,
 	// "no member") request frame so the server has a parseable opener that yields
 	// no response.
@@ -335,7 +367,7 @@ func (a *zapFilerClient) StreamMutateEntry(_ context.Context) (rpc.BidiStream[fi
 	if err != nil {
 		return nil, err
 	}
-	return &zapStreamMutateClientStream{s: s}, nil
+	return &zapStreamMutateClientStream{s: s, ctx: ctx, stop: bindStreamContext(ctx, s.CloseSend)}, nil
 }
 
 // The stream wrappers below implement exactly the rpc.* seam each RPC returns:
@@ -346,66 +378,104 @@ func (a *zapFilerClient) StreamMutateEntry(_ context.Context) (rpc.BidiStream[fi
 // zapListEntriesClientStream adapts a filerstream ListEntries stream to
 // rpc.ServerStream[ListEntriesResponse].
 type zapListEntriesClientStream struct {
-	s *filerstream.ClientListEntriesStream
+	s    *filerstream.ClientListEntriesStream
+	ctx  context.Context
+	stop func()
 }
 
 func (x *zapListEntriesClientStream) Recv() (*filer_pb.ListEntriesResponse, error) {
 	b, err := x.s.RecvBytes()
 	if err != nil {
+		x.stop()
+		if x.ctx != nil && x.ctx.Err() != nil {
+			return nil, x.ctx.Err()
+		}
 		return nil, err
 	}
 	return ListEntriesRespFromWire(b)
 }
-func (x *zapListEntriesClientStream) CloseSend() error { return x.s.Close() }
+func (x *zapListEntriesClientStream) CloseSend() error {
+	x.stop()
+	return x.s.Close()
+}
 
 // zapStreamRenameClientStream adapts a filerstream StreamRenameEntry stream.
 type zapStreamRenameClientStream struct {
-	s *filerstream.ClientStreamRenameEntryStream
+	s    *filerstream.ClientStreamRenameEntryStream
+	ctx  context.Context
+	stop func()
 }
 
 func (x *zapStreamRenameClientStream) Recv() (*filer_pb.StreamRenameEntryResponse, error) {
 	b, err := x.s.RecvBytes()
 	if err != nil {
+		x.stop()
+		if x.ctx != nil && x.ctx.Err() != nil {
+			return nil, x.ctx.Err()
+		}
 		return nil, err
 	}
 	return StreamRenameEntryRespFromWire(b)
 }
-func (x *zapStreamRenameClientStream) CloseSend() error { return x.s.Close() }
+func (x *zapStreamRenameClientStream) CloseSend() error {
+	x.stop()
+	return x.s.Close()
+}
 
 // zapTraverseBfsClientStream adapts a filerstream TraverseBfsMetadata stream. No
 // package-level caller consumes TraverseBfsMetadata responses, and there is no
 // TraverseBfsMetadataResponse decoder, so this drains to EOF — the adapter still
 // implements the RPC to honor the full filer_pb.HanzoFilerClient contract.
 type zapTraverseBfsClientStream struct {
-	s *filerstream.ClientTraverseBfsMetadataStream
+	s    *filerstream.ClientTraverseBfsMetadataStream
+	ctx  context.Context
+	stop func()
 }
 
 func (x *zapTraverseBfsClientStream) Recv() (*filer_pb.TraverseBfsMetadataResponse, error) {
 	if _, err := x.s.RecvBytes(); err != nil {
+		x.stop()
+		if x.ctx != nil && x.ctx.Err() != nil {
+			return nil, x.ctx.Err()
+		}
 		return nil, err
 	}
 	return nil, io.EOF
 }
-func (x *zapTraverseBfsClientStream) CloseSend() error { return x.s.Close() }
+func (x *zapTraverseBfsClientStream) CloseSend() error {
+	x.stop()
+	return x.s.Close()
+}
 
 // zapSubscribeMetadataClientStream adapts a filerstream SubscribeMetadata stream
 // (used for both cluster-wide and local subscriptions).
 type zapSubscribeMetadataClientStream struct {
-	s *filerstream.ClientSubscribeMetadataStream
+	s    *filerstream.ClientSubscribeMetadataStream
+	ctx  context.Context
+	stop func()
 }
 
 func (x *zapSubscribeMetadataClientStream) Recv() (*filer_pb.SubscribeMetadataResponse, error) {
 	b, err := x.s.RecvBytes()
 	if err != nil {
+		x.stop()
+		if x.ctx != nil && x.ctx.Err() != nil {
+			return nil, x.ctx.Err()
+		}
 		return nil, err
 	}
 	return SubscribeMetadataResponseFromWire(b)
 }
-func (x *zapSubscribeMetadataClientStream) CloseSend() error { return x.s.Close() }
+func (x *zapSubscribeMetadataClientStream) CloseSend() error {
+	x.stop()
+	return x.s.Close()
+}
 
 // zapStreamMutateClientStream adapts the bidirectional StreamMutateEntry stream.
 type zapStreamMutateClientStream struct {
-	s *filerstream.ClientStreamMutateEntryStream
+	s    *filerstream.ClientStreamMutateEntryStream
+	ctx  context.Context
+	stop func()
 }
 
 func (x *zapStreamMutateClientStream) Send(in *filer_pb.StreamMutateEntryRequest) error {
@@ -414,8 +484,15 @@ func (x *zapStreamMutateClientStream) Send(in *filer_pb.StreamMutateEntryRequest
 func (x *zapStreamMutateClientStream) Recv() (*filer_pb.StreamMutateEntryResponse, error) {
 	b, err := x.s.RecvBytes()
 	if err != nil {
+		x.stop()
+		if x.ctx != nil && x.ctx.Err() != nil {
+			return nil, x.ctx.Err()
+		}
 		return nil, err
 	}
 	return StreamMutateEntryRespFromWire(b)
 }
-func (x *zapStreamMutateClientStream) CloseSend() error { return x.s.CloseSend() }
+func (x *zapStreamMutateClientStream) CloseSend() error {
+	x.stop()
+	return x.s.CloseSend()
+}
