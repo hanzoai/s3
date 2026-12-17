@@ -162,6 +162,9 @@ func (mqBrokerOpt *MessageQueueBrokerOptions) startQueueServer() bool {
 // its own goroutine; Close stops it.
 func serveBrokerZap(addr string, tlsCfg *tls.Config, dispatch transport.Dispatch, stream transport.StreamHandler) (*transport.Server, error) {
 	if tlsCfg != nil {
+		if pb.PurePQ() {
+			return transport.ListenStreamPurePQ("tcp", addr, tlsCfg, dispatch, stream)
+		}
 		return transport.ListenStreamTLS("tcp", addr, transport.PQTLSConfig(tlsCfg), dispatch, stream)
 	}
 	return transport.ListenStream("tcp", addr, dispatch, stream)
