@@ -308,9 +308,14 @@ func TestPQZapRoundtrip_X25519MLKEM768_AndRejectsClassicalX25519(t *testing.T) {
 
 func generateTestMLDSA65PKI(t *testing.T, cn string) testPKI {
 	t.Helper()
+	return generateSuitePKI(t, cn, mldsa.MLDSA65(), mldsa.MLDSA65())
+}
+
+func generateSuitePKI(t *testing.T, cn string, leafParams, issuerParams mldsa.Parameters) testPKI {
+	t.Helper()
 	dir := t.TempDir()
 
-	caKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	caKey, err := mldsa.GenerateKey(issuerParams)
 	if err != nil {
 		t.Fatalf("mldsa.GenerateKey(CA): %v", err)
 	}
@@ -337,7 +342,7 @@ func generateTestMLDSA65PKI(t *testing.T, cn string) testPKI {
 		t.Fatalf("write ca.crt: %v", err)
 	}
 
-	leafKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	leafKey, err := mldsa.GenerateKey(leafParams)
 	if err != nil {
 		t.Fatalf("mldsa.GenerateKey(leaf): %v", err)
 	}
@@ -620,5 +625,89 @@ func TestPurePQZapRoundtrip_MLKEM1024_MLDSA65_AndRejectsP256CertAndKEM(t *testin
 	if badConn, err := transport.DialPurePQ("tcp", p256KEMLn.Addr().String(), cliCfg); err == nil {
 		_ = badConn.Close()
 		t.Fatal("expected Pure-PQ client to reject server offering P-256 KEM")
+	}
+}
+
+func TestFleetSuiteTLS(t *testing.T) {
+	const suite = "HANZO_PQ_CRYPTO_SUITE"
+	const name = "fleet.s3.test"
+	const component = "grpc.filer"
+	t.Setenv(suite, "mlkem1024-mldsa65")
+	if !PurePQ() || !RequirePQ() {
+		t.Fatal("fleet suite must require pure PQ")
+	}
+	config := func(pki testPKI) *util.ViperProxy {
+		v := viper.New()
+		v.Set(component+".cert", pki.certPath)
+		v.Set(component+".key", pki.keyPath)
+		v.Set("grpc.ca", pki.caPath)
+		return &util.ViperProxy{Viper: v}
+	}
+	reject := func(c *util.ViperProxy) {
+		t.Helper()
+		for _, makeTLS := range []func(*util.ViperProxy, string) (*tls.Config, error){MustPQClientTLSConfig, MustPQServerTLSConfig} {
+			if cfg, err := makeTLS(c, component); cfg != nil || !errors.Is(err, transport.ErrPurePQRequired) {
+				t.Fatalf("expected pure PQ error, got %v", err)
+			}
+		}
+	}
+	reject(nil)
+	missing := config(generateTestMLDSA65PKI(t, name))
+	missing.Set("grpc.ca", "")
+	reject(missing)
+	reject(config(generateSuitePKI(t, name, mldsa.MLDSA44(), mldsa.MLDSA65())))
+	reject(config(generateSuitePKI(t, name, mldsa.MLDSA87(), mldsa.MLDSA65())))
+	reject(config(generateSuitePKI(t, name, mldsa.MLDSA65(), mldsa.MLDSA44())))
+	for _, issuer := range []mldsa.Parameters{mldsa.MLDSA65(), mldsa.MLDSA87()} {
+		v := config(generateSuitePKI(t, name, mldsa.MLDSA65(), issuer))
+		srv, err := MustPQServerTLSConfig(v, component)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli, err := MustPQClientTLSConfig(v, component)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if srv.ClientAuth != tls.RequireAndVerifyClientCert || cli.RootCAs == nil || !cli.SessionTicketsDisabled || !srv.SessionTicketsDisabled {
+			t.Fatal("incomplete fleet policy")
+		}
+		cli.ServerName = name
+		a, b := net.Pipe()
+		deadline := time.Now().Add(5 * time.Second)
+		if err := a.SetDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.SetDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		server, client := tls.Server(a, srv), tls.Client(b, cli)
+		done := make(chan error, 1)
+		go func() { done <- server.Handshake() }()
+		err = client.Handshake()
+		if err != nil {
+			a.Close()
+			b.Close()
+			t.Fatal(err)
+		}
+		if err = <-done; err != nil {
+			a.Close()
+			b.Close()
+			t.Fatal(err)
+		}
+		a.Close()
+		b.Close()
+		for _, state := range []tls.ConnectionState{client.ConnectionState(), server.ConnectionState()} {
+			if state.CurveID != tls.MLKEM1024 || len(state.VerifiedChains) == 0 || len(state.LocalCertificate) == 0 {
+				t.Fatal("missing verified mutual ML-KEM-1024 handshake")
+			}
+		}
+	}
+	valid := config(generateTestMLDSA65PKI(t, name))
+	for _, flag := range []string{"HANZO_ZAP_PURE_PQ", "HANZO_ZAP_REQUIRE_PQ"} {
+		t.Run(flag, func(t *testing.T) { t.Setenv(flag, "false"); reject(valid) })
+	}
+	for _, invalid := range []string{"", "unknown"} {
+		t.Setenv(suite, invalid)
+		reject(valid)
 	}
 }
