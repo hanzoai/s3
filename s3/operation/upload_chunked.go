@@ -19,16 +19,20 @@ import (
 
 // ChunkedUploadResult contains the result of a chunked upload
 type ChunkedUploadResult struct {
-	FileChunks   []*filer_pb.FileChunk
-	Md5Hash      hash.Hash
-	TotalSize    int64
-	SmallContent []byte // For files smaller than threshold
+	FileChunks        []*filer_pb.FileChunk
+	Md5Hash           hash.Hash
+	TotalSize         int64
+	SmallContent      []byte   // For files smaller than threshold
+	SingleChunkMd5    [16]byte // Populated when upload completed as a single chunk
+	HasSingleChunkMd5 bool
 }
 
 // ChunkedUploadOption contains options for chunked uploads
 type ChunkedUploadOption struct {
 	ChunkSize       int32
 	SmallFileLimit  int64
+	ExpectedSize    int64 // Optional hint (e.g. Content-Length) to pre-size chunk buffer
+	SkipStreamMd5   bool  // Skip whole-stream TeeReader MD5 when caller computes or reuses SingleChunkMd5
 	Collection      string
 	Replication     string
 	DataCenter      string
@@ -51,11 +55,17 @@ var chunkBufferPool = sync.Pool{
 // Returns file chunks, MD5 hash, total size, and any small content stored inline
 func UploadReaderInChunks(ctx context.Context, reader io.Reader, opt *ChunkedUploadOption) (*ChunkedUploadResult, error) {
 
-	md5Hash := md5.New()
-	var partReader = io.TeeReader(reader, md5Hash)
+	var md5Hash hash.Hash
+	partReader := reader
+	if !opt.SkipStreamMd5 {
+		md5Hash = md5.New()
+		partReader = io.TeeReader(reader, md5Hash)
+	}
 
 	var fileChunks []*filer_pb.FileChunk
 	var fileChunksLock sync.Mutex
+	var firstChunkMd5 [16]byte
+	var hasFirstChunkMd5 bool
 	var uploadErr error
 	var uploadErrLock sync.Mutex
 	var chunkOffset int64 = 0
@@ -98,6 +108,16 @@ uploadLoop:
 		bytesBuffer := chunkBufferPool.Get().(*bytes.Buffer)
 		limitedReader := io.LimitReader(partReader, int64(opt.ChunkSize))
 		bytesBuffer.Reset()
+		growHint := int64(opt.ChunkSize)
+		if opt.ExpectedSize > 0 {
+			remaining := opt.ExpectedSize - chunkOffset
+			if remaining > 0 && remaining < growHint {
+				growHint = remaining
+			}
+		}
+		if growHint > 0 && int64(bytesBuffer.Cap()) < growHint {
+			bytesBuffer.Grow(int(growHint))
+		}
 
 		// Read one chunk
 		dataSize, err := bytesBuffer.ReadFrom(limitedReader)
@@ -243,6 +263,10 @@ uploadLoop:
 				IsCompressed: uploadResult.Gzip > 0,
 			}
 			fileChunksLock.Lock()
+			if offset == 0 {
+				firstChunkMd5 = chunkMd5
+				hasFirstChunkMd5 = true
+			}
 			fileChunks = append(fileChunks, chunk)
 			fileChunksLock.Unlock()
 
@@ -277,10 +301,15 @@ uploadLoop:
 		}, uploadErr
 	}
 
-	return &ChunkedUploadResult{
+	res := &ChunkedUploadResult{
 		FileChunks:   fileChunks,
 		Md5Hash:      md5Hash,
 		TotalSize:    chunkOffset,
 		SmallContent: nil,
-	}, nil
+	}
+	if len(fileChunks) == 1 && hasFirstChunkMd5 {
+		res.SingleChunkMd5 = firstChunkMd5
+		res.HasSingleChunkMd5 = true
+	}
+	return res, nil
 }

@@ -417,9 +417,6 @@ func (s3a *S3ApiServer) putToFiler(r *http.Request, filePath string, dataReader 
 	// Each part is encrypted independently, then decrypted using metadata during GET
 	partOffset := int64(0)
 
-	plaintextHash := md5.New()
-	dataReader = io.TeeReader(dataReader, plaintextHash)
-
 	// Parse the request's query string once. AWS SDK presigners hoist signed
 	// headers such as x-amz-sdk-checksum-algorithm into the URL's query string,
 	// so the checksum detection and (later) expected-checksum verification below
@@ -430,6 +427,32 @@ func (s3a *S3ApiServer) putToFiler(r *http.Request, filePath string, dataReader 
 	checksumAlgo, checksumHeaderName, checksumErrCode := detectRequestedChecksumAlgorithmQ(r, requestQuery)
 	if checksumErrCode != s3err.ErrNone {
 		return "", checksumErrCode, SSEResponseMetadata{}
+	}
+
+	const chunkSize = 8 * 1024 * 1024       // 8MB chunks (S3 standard)
+	const inlineSmallObjectLimit = 4 * 1024 // 4KB - store tiny unencrypted single-part objects inline in filer
+
+	// Fast path: for unencrypted single-chunk objects (<= 8 MiB) without extra
+	// checksum algorithms, skip the outer MD5 TeeReader and reuse the MD5 that
+	// UploadReaderInChunks already computes for Content-MD5. This reduces
+	// gateway MD5 passes from 3x to 1x (~90% of gateway CPU on arm64).
+	canReuseSingleChunkMd5 := false
+	skipBucketDefaultEncCheck := false
+	if checksumAlgo == ChecksumAlgorithmNone &&
+		!s3a.cipher &&
+		!IsSSECRequest(r) && !IsSSEKMSRequest(r) && !IsSSES3RequestInternal(r) &&
+		r.ContentLength > 0 && r.ContentLength <= chunkSize {
+		encCfg, encErr := s3a.GetBucketEncryptionConfig(bucket)
+		if errors.Is(encErr, ErrNoEncryptionConfig) || (encErr == nil && (encCfg == nil || encCfg.SseAlgorithm == "")) {
+			canReuseSingleChunkMd5 = true
+			skipBucketDefaultEncCheck = true
+		}
+	}
+
+	var plaintextHash hash.Hash
+	if !canReuseSingleChunkMd5 {
+		plaintextHash = md5.New()
+		dataReader = io.TeeReader(dataReader, plaintextHash)
 	}
 	var checksumHash hash.Hash
 	if checksumAlgo != ChecksumAlgorithmNone {
@@ -457,7 +480,7 @@ func (s3a *S3ApiServer) putToFiler(r *http.Request, filePath string, dataReader 
 
 	// Apply bucket default encryption if no explicit encryption was provided
 	// This implements AWS S3 behavior where bucket default encryption automatically applies
-	if !hasExplicitEncryption(customerKey, sseKMSKey, sseS3Key) && !s3a.cipher {
+	if !skipBucketDefaultEncCheck && !hasExplicitEncryption(customerKey, sseKMSKey, sseS3Key) && !s3a.cipher {
 		glog.V(4).Infof("putToFiler: no explicit encryption detected, checking for bucket default encryption")
 
 		// Apply bucket default encryption and get the result
@@ -503,9 +526,6 @@ func (s3a *S3ApiServer) putToFiler(r *http.Request, filePath string, dataReader 
 	// filePath is already provided directly - no URL parsing needed
 	// Step 1 & 2: Use auto-chunking to handle large files without OOM
 	// This splits large uploads into 8MB chunks, preventing memory issues on both S3 API and volume servers
-	const chunkSize = 8 * 1024 * 1024       // 8MB chunks (S3 standard)
-	const inlineSmallObjectLimit = 4 * 1024 // 4KB - store tiny unencrypted single-part objects inline in filer
-
 	allowInline := partNumber == 0 &&
 		customerKey == nil &&
 		sseKMSKey == nil &&
@@ -562,6 +582,8 @@ func (s3a *S3ApiServer) putToFiler(r *http.Request, filePath string, dataReader 
 	chunkResult, err := operation.UploadReaderInChunks(context.Background(), dataReader, &operation.ChunkedUploadOption{
 		ChunkSize:       chunkSize,
 		SmallFileLimit:  inlineSmallObjectLimit,
+		ExpectedSize:    r.ContentLength,
+		SkipStreamMd5:   true,
 		Collection:      collection,
 		DataCenter:      s3a.option.DataCenter,
 		SaveSmallInline: allowInline, // Tiny unencrypted objects (<4KB, e.g. CAS leases) avoid volume chunk & orphan churn
@@ -588,7 +610,15 @@ func (s3a *S3ApiServer) putToFiler(r *http.Request, filePath string, dataReader 
 	}
 
 	// Step 3: Calculate MD5 hash and add SSE metadata to chunks
-	md5Sum := plaintextHash.Sum(nil)
+	var md5Sum []byte
+	if plaintextHash != nil {
+		md5Sum = plaintextHash.Sum(nil)
+	} else if chunkResult.HasSingleChunkMd5 {
+		md5Sum = chunkResult.SingleChunkMd5[:]
+	} else {
+		sum := md5.Sum(chunkResult.SmallContent)
+		md5Sum = sum[:]
+	}
 	contentMd5 := r.Header.Get("Content-Md5")
 	if contentMd5 != "" {
 		expectedMd5, err := base64.StdEncoding.DecodeString(contentMd5)
