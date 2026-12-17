@@ -1,6 +1,7 @@
 package s3server
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -541,4 +542,113 @@ func TestFilteredEventsEmitMaxUnsyncedMarker(t *testing.T) {
 		t.Errorf("marker TsNs = %d, want fresh source ts %d", marker.TsNs, lastTsNs)
 	}
 	t.Logf("source emits marker{EventNotification:&{}, TsNs:%d} after %d filtered events", marker.TsNs, total)
+}
+
+type fakeLocalSubStream struct {
+	filer_pb.HanzoFiler_SubscribeLocalMetadataServer
+	ctx context.Context
+}
+
+func (s *fakeLocalSubStream) Context() context.Context { return s.ctx }
+
+func (s *fakeLocalSubStream) Send(_ *filer_pb.SubscribeMetadataResponse) error {
+	select {
+	case <-s.ctx.Done():
+		return s.ctx.Err()
+	default:
+		return nil
+	}
+}
+
+// TestWaitForMetaEventOrCancel_ExitsOnContextCancelAndReplacement verifies the
+// wait helper used by SubscribeLocalMetadata and SubscribeMetadata exits
+// promptly both on context cancellation and on client-epoch replacement,
+// preventing abandoned readers on idle filers.
+func TestWaitForMetaEventOrCancel_ExitsOnContextCancelAndReplacement(t *testing.T) {
+	lb := log_buffer.NewLogBuffer("test-wait", time.Minute, nil, nil, nil)
+	defer lb.ShutdownLogBuffer()
+
+	fs := &FilerServer{
+		option:         &FilerOption{Host: pb.ServerAddress("127.0.0.1:8888")},
+		knownListeners: make(map[int32]int32),
+		subscribers:    make(map[int32]*metadataSubscriber),
+	}
+
+	t.Run("context cancel exits immediately", func(t *testing.T) {
+		fs.addClient("local", "peer-a", "127.0.0.1", "/", -101, 1)
+		defer fs.deleteClient("local", "peer-a@127.0.0.1", -101, 1)
+
+		notifyCh := lb.RegisterSubscriber()
+		defer lb.UnregisterSubscriber(notifyCh)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan bool, 1)
+		go func() {
+			done <- fs.waitForMetaEventOrCancel(ctx, notifyCh, -101, 1)
+		}()
+
+		time.Sleep(30 * time.Millisecond)
+		cancel()
+
+		select {
+		case cont := <-done:
+			if cont {
+				t.Fatal("expected waitForMetaEventOrCancel to return false on ctx cancel")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("waitForMetaEventOrCancel hung after ctx cancel — abandoned reader leak")
+		}
+	})
+
+	t.Run("higher client epoch evicts superseded reader", func(t *testing.T) {
+		fs.addClient("local", "peer-b", "127.0.0.1", "/", -102, 1)
+		defer fs.deleteClient("local", "peer-b@127.0.0.1", -102, 2)
+
+		notifyCh := lb.RegisterSubscriber()
+		defer lb.UnregisterSubscriber(notifyCh)
+
+		done := make(chan bool, 1)
+		go func() {
+			done <- fs.waitForMetaEventOrCancel(context.Background(), notifyCh, -102, 1)
+		}()
+
+		time.Sleep(30 * time.Millisecond)
+		fs.addClient("local", "peer-b", "127.0.0.1", "/", -102, 2)
+
+		select {
+		case cont := <-done:
+			if cont {
+				t.Fatal("expected waitForMetaEventOrCancel to return false after epoch replacement")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("waitForMetaEventOrCancel hung after client epoch replacement")
+		}
+	})
+
+	t.Run("new buffer write wakes idle waiter", func(t *testing.T) {
+		fs.addClient("local", "peer-c", "127.0.0.1", "/", -103, 1)
+		defer fs.deleteClient("local", "peer-c@127.0.0.1", -103, 1)
+
+		notifyCh := lb.RegisterSubscriber()
+		defer lb.UnregisterSubscriber(notifyCh)
+
+		done := make(chan bool, 1)
+		go func() {
+			done <- fs.waitForMetaEventOrCancel(context.Background(), notifyCh, -103, 1)
+		}()
+
+		time.Sleep(30 * time.Millisecond)
+		if err := lb.AddDataToBuffer([]byte("/k"), []byte("v"), time.Now().UnixNano()); err != nil {
+			t.Fatalf("AddDataToBuffer: %v", err)
+		}
+
+		select {
+		case cont := <-done:
+			if !cont {
+				t.Fatal("expected waitForMetaEventOrCancel to return true on data notification")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("waitForMetaEventOrCancel did not wake on AddDataToBuffer")
+		}
+	})
 }

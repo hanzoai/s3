@@ -29,6 +29,9 @@ type MetaAggregator struct {
 	MetaLogBuffer  *log_buffer.LogBuffer
 	peerChans      map[pb.ServerAddress]chan struct{}
 	peerChansLock  sync.Mutex
+	peerWg         sync.WaitGroup
+	stopped        bool
+	replayTracker  *ReplayTracker
 	// notifying clients
 	ListenersLock  sync.Mutex
 	ListenersWaits int64 // Atomic counter
@@ -43,6 +46,7 @@ func NewMetaAggregator(filer *Filer, self pb.ServerAddress, grpcDialOption pb.Di
 		self:           self,
 		grpcDialOption: grpcDialOption,
 		peerChans:      make(map[pb.ServerAddress]chan struct{}),
+		replayTracker:  NewReplayTracker(),
 	}
 	t.ListenersCond = sync.NewCond(&t.ListenersLock)
 	t.MetaLogBuffer = log_buffer.NewLogBuffer("aggr", LogFlushInterval, nil, nil, func() {
@@ -56,6 +60,9 @@ func NewMetaAggregator(filer *Filer, self pb.ServerAddress, grpcDialOption pb.Di
 func (ma *MetaAggregator) OnPeerUpdate(update *master_pb.ClusterNodeUpdate, startFrom time.Time) {
 	ma.peerChansLock.Lock()
 	defer ma.peerChansLock.Unlock()
+	if ma.stopped {
+		return
+	}
 
 	address := pb.ServerAddress(update.Address)
 	if update.IsAdd {
@@ -65,12 +72,44 @@ func (ma *MetaAggregator) OnPeerUpdate(update *master_pb.ClusterNodeUpdate, star
 		}
 		stopChan := make(chan struct{})
 		ma.peerChans[address] = stopChan
-		go ma.loopSubscribeToOneFiler(ma.filer, ma.self, address, startFrom, stopChan)
+		ma.peerWg.Add(1)
+		go func() {
+			defer ma.peerWg.Done()
+			ma.loopSubscribeToOneFiler(ma.filer, ma.self, address, startFrom, stopChan)
+		}()
 	} else {
 		if prevChan, found := ma.peerChans[address]; found {
 			close(prevChan)
 			delete(ma.peerChans, address)
 		}
+	}
+}
+
+// Shutdown stops all peer metadata subscriptions and waits briefly for active
+// loops to flush their final replay offsets before the filer store closes.
+func (ma *MetaAggregator) Shutdown() {
+	if ma == nil {
+		return
+	}
+	ma.peerChansLock.Lock()
+	ma.stopped = true
+	for addr, ch := range ma.peerChans {
+		close(ch)
+		delete(ma.peerChans, addr)
+	}
+	ma.peerChansLock.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		ma.peerWg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+	}
+	if ma.MetaLogBuffer != nil {
+		ma.MetaLogBuffer.ShutdownLogBuffer()
 	}
 }
 
@@ -143,7 +182,14 @@ func (ma *MetaAggregator) loopSubscribeToOneFiler(f *Filer, self pb.ServerAddres
 
 		glog.V(0).Infof("loopSubscribeToOneFiler read %s start from %v %d", peer, time.Unix(0, lastTsNs), lastTsNs)
 		attemptStart := time.Now()
-		nextLastTsNs, err := ma.doSubscribeToOneFiler(f, self, peer, lastTsNs)
+		nextLastTsNs, err := ma.doSubscribeToOneFiler(f, self, peer, lastTsNs, stopChan)
+
+		select {
+		case <-stopChan:
+			glog.V(0).Infof("stop subscribing peer %s meta change", peer)
+			return
+		default:
+		}
 
 		if err != nil {
 			errLvl := glog.Level(0)
@@ -171,7 +217,7 @@ func (ma *MetaAggregator) loopSubscribeToOneFiler(f *Filer, self pb.ServerAddres
 	}
 }
 
-func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress, peer pb.ServerAddress, startFrom int64) (int64, error) {
+func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress, peer pb.ServerAddress, startFrom int64, stopChan <-chan struct{}) (int64, error) {
 
 	/*
 		Each filer reads the "filer.store.id", which is the store's signature when filer starts.
@@ -183,11 +229,23 @@ func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress,
 
 	*/
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if stopChan != nil {
+		go func() {
+			select {
+			case <-stopChan:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+	}
+
 	var maybeReplicateMetadataChange func(*filer_pb.SubscribeMetadataResponse)
 	lastPersistTime := time.Now()
 	lastTsNs := startFrom
 
-	peerSignature, err := ma.readFilerStoreSignature(peer)
+	peerSignature, err := ma.readFilerStoreSignature(ctx, peer)
 	if err != nil {
 		return lastTsNs, fmt.Errorf("connecting to peer filer %s: %v", peer, err)
 	}
@@ -207,7 +265,7 @@ func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress,
 			// different concept and can be set to arbitrary values.
 			preTraverseTime := time.Now()
 			glog.V(0).Infof("no previous offset for peer %s, starting full metadata sync", peer)
-			if traverseErr := ma.traversePeerMetadata(f, peer); traverseErr != nil {
+			if traverseErr := ma.traversePeerMetadata(ctx, f, peer); traverseErr != nil {
 				return lastTsNs, fmt.Errorf("initial metadata sync from %s: %v", peer, traverseErr)
 			}
 			lastTsNs = preTraverseTime.Add(-time.Minute).UnixNano()
@@ -232,15 +290,15 @@ func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress,
 		var counter int64
 		var synced bool
 		maybeReplicateMetadataChange = func(event *filer_pb.SubscribeMetadataResponse) {
-			if err := Replay(f.Store, event); err != nil {
+			if err := ReplayWithTracker(f.Store, event, ma.replayTracker); err != nil {
 				glog.Errorf("failed to reply metadata change from %v: %v", peer, err)
 				return
 			}
 			counter++
-			if lastPersistTime.Add(time.Minute).Before(time.Now()) {
+			if lastPersistTime.Add(2 * time.Second).Before(time.Now()) {
 				if err := ma.updateOffset(f, peer, peerSignature, event.TsNs); err == nil {
 					if event.TsNs < time.Now().Add(-2*time.Minute).UnixNano() {
-						glog.V(0).Infof("sync with %s progressed to: %v %0.2f/sec", peer, time.Unix(0, event.TsNs), float64(counter)/60.0)
+						glog.V(0).Infof("sync with %s progressed to: %v %0.2f/sec", peer, time.Unix(0, event.TsNs), float64(counter)/2.0)
 					} else if !synced {
 						synced = true
 						glog.V(0).Infof("synced with %s", peer)
@@ -274,21 +332,21 @@ func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress,
 
 	glog.V(0).Infof("subscribing remote %s meta change: %v, clientId:%d", peer, time.Unix(0, lastTsNs), ma.filer.UniqueFilerId)
 	err = pb.WithFilerClient(true, 0, peer, ma.grpcDialOption, func(client filer_pb.HanzoFilerClient) error {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		atomic.AddInt32(&ma.filer.UniqueFilerEpoch, 1)
+		streamCtx, streamCancel := context.WithCancel(ctx)
+		defer streamCancel()
+		clientEpoch := atomic.AddInt32(&ma.filer.UniqueFilerEpoch, 1)
 		// Construct a log file reader that reads chunks via the peer filer's LookupVolume.
 		lookupFn := LookupFn(filerClient{client})
 		logFileReaderFn := func(chunks []*filer_pb.FileChunk) (io.ReadCloser, error) {
-			return NewChunkStreamReaderFromLookup(ctx, lookupFn, chunks), nil
+			return NewChunkStreamReaderFromLookup(streamCtx, lookupFn, chunks), nil
 		}
 
-		stream, err := client.SubscribeLocalMetadata(ctx, &filer_pb.SubscribeMetadataRequest{
+		stream, err := client.SubscribeLocalMetadata(streamCtx, &filer_pb.SubscribeMetadataRequest{
 			ClientName:                   "filer:" + string(self),
 			PathPrefix:                   "/",
 			SinceNs:                      lastTsNs,
 			ClientId:                     ma.filer.UniqueFilerId,
-			ClientEpoch:                  atomic.LoadInt32(&ma.filer.UniqueFilerEpoch),
+			ClientEpoch:                  clientEpoch,
 			ClientSupportsBatching:       true,
 			ClientSupportsMetadataChunks: true,
 		})
@@ -365,9 +423,9 @@ func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress,
 // traversePeerMetadata does a full BFS traversal of a peer filer's metadata
 // and inserts all entries into the local store. This is used when a filer
 // connects to a peer for the first time and needs to bootstrap pre-existing data.
-func (ma *MetaAggregator) traversePeerMetadata(f *Filer, peer pb.ServerAddress) error {
+func (ma *MetaAggregator) traversePeerMetadata(parentCtx context.Context, f *Filer, peer pb.ServerAddress) error {
 	return pb.WithFilerClient(true, 0, peer, ma.grpcDialOption, func(client filer_pb.HanzoFilerClient) error {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(parentCtx)
 		defer cancel()
 		stream, err := client.TraverseBfsMetadata(ctx, &filer_pb.TraverseBfsMetadataRequest{
 			Directory:        "/",
@@ -390,15 +448,15 @@ func (ma *MetaAggregator) traversePeerMetadata(f *Filer, peer pb.ServerAddress) 
 			}
 			fullpath := util.Join(resp.Directory, resp.Entry.Name)
 			entry := FromPbEntry(resp.Directory, resp.Entry)
-			if insertErr := f.Store.InsertEntry(context.Background(), entry); insertErr != nil {
+			if insertErr := f.Store.InsertEntry(ctx, entry); insertErr != nil {
 				// Entry may already exist (root dir, or partial previous bootstrap).
-				existing, findErr := f.Store.FindEntry(context.Background(), entry.FullPath)
+				existing, findErr := f.Store.FindEntry(ctx, entry.FullPath)
 				if findErr != nil {
 					return fmt.Errorf("insert entry %s: %w", fullpath, insertErr)
 				}
 				// Only overwrite if the peer's entry is newer.
 				if entry.Attr.Mtime.After(existing.Attr.Mtime) {
-					if updateErr := f.Store.UpdateEntry(context.Background(), entry); updateErr != nil {
+					if updateErr := f.Store.UpdateEntry(ctx, entry); updateErr != nil {
 						return fmt.Errorf("update entry %s: %w", fullpath, updateErr)
 					}
 				} else {
@@ -415,9 +473,9 @@ func (ma *MetaAggregator) traversePeerMetadata(f *Filer, peer pb.ServerAddress) 
 	})
 }
 
-func (ma *MetaAggregator) readFilerStoreSignature(peer pb.ServerAddress) (sig int32, err error) {
+func (ma *MetaAggregator) readFilerStoreSignature(ctx context.Context, peer pb.ServerAddress) (sig int32, err error) {
 	err = pb.WithFilerClient(false, 0, peer, ma.grpcDialOption, func(client filer_pb.HanzoFilerClient) error {
-		resp, err := client.GetFilerConfiguration(context.Background(), &filer_pb.GetFilerConfigurationRequest{})
+		resp, err := client.GetFilerConfiguration(ctx, &filer_pb.GetFilerConfigurationRequest{})
 		if err != nil {
 			return err
 		}

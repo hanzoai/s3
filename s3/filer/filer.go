@@ -589,6 +589,9 @@ func (f *Filer) Shutdown() {
 	if f.EmptyFolderCleaner != nil {
 		f.EmptyFolderCleaner.Stop()
 	}
+	if f.MetaAggregator != nil {
+		f.MetaAggregator.Shutdown()
+	}
 	f.LocalMetaLogBuffer.ShutdownLogBuffer()
 	f.Store.Shutdown()
 }
