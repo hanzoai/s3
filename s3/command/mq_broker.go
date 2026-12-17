@@ -109,7 +109,10 @@ func (mqBrokerOpt *MessageQueueBrokerOptions) startQueueServer() bool {
 	// broker was plaintext when no cert was configured.
 	dispatch := mq_brokerwire.Dispatch(mq.NewServerBackend(qs))
 	streamHandler := mq.NewStreamServer(qs).ServeStream
-	tlsCfg := pb.ServerTLSConfig(util.GetViper(), "grpc.msg_broker")
+	tlsCfg, tlsErr := pb.MustPQServerTLSConfig(util.GetViper(), "grpc.msg_broker")
+	if tlsErr != nil {
+		glog.Fatalf("failed to configure MQ Broker ZAP PQ-TLS: %v", tlsErr)
+	}
 
 	// zapServers collects every ZAP listener so shutdown can close them all.
 	var zapServers []*transport.Server

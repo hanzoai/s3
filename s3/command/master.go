@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -30,7 +31,6 @@ import (
 	"hanzo.ai/s3/s3/util"
 	masterwire "hanzo.ai/s3/s3/wire/master"
 	masterstream "hanzo.ai/s3/s3/wire/master/masterstream"
-	"zap-proto.io/go/transport"
 )
 
 const defaultQuasarMasterLeaseKey = s3server.DefaultQuasarMasterLeaseKey
@@ -67,6 +67,7 @@ type MasterOptions struct {
 	quasarEndpoints    *string
 	quasarLeaseKey     *string
 	quasarLeaseTTL     *time.Duration
+	quasarRequire      *bool
 	telemetryUrl       *string
 	telemetryEnabled   *bool
 	debug              *bool
@@ -105,6 +106,7 @@ func init() {
 	m.quasarEndpoints = cmdMaster.Flag.String("quasar.endpoints", "", "comma-separated hanzod Quasar :2379 endpoints for zero-Raft HA master election and fencing (env: HANZO_QUASAR_ENDPOINTS)")
 	m.quasarLeaseKey = cmdMaster.Flag.String("quasar.leaseKey", s3server.DefaultQuasarMasterLeaseKey, "Quasar kine lease key for S3 master coordination")
 	m.quasarLeaseTTL = cmdMaster.Flag.Duration("quasar.leaseTTL", 15*time.Second, "Quasar master writer lease TTL")
+	m.quasarRequire = cmdMaster.Flag.Bool("quasar.require", false, "require Quasar HA coordinator; fail closed if -quasar.endpoints / HANZO_QUASAR_ENDPOINTS is empty (env: HANZO_HA_BACKEND=quasar)")
 	m.telemetryUrl = cmdMaster.Flag.String("telemetry.url", "", "telemetry server URL to send usage statistics")
 	m.telemetryEnabled = cmdMaster.Flag.Bool("telemetry", false, "enable telemetry reporting")
 	m.debug = cmdMaster.Flag.Bool("debug", false, "serves runtime profiling data via pprof on the port specified by -debug.port")
@@ -193,7 +195,10 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 	if masterOption.raftHashicorp != nil && *masterOption.raftHashicorp {
 		glog.Warningf("-raftHashicorp is retired: HashiCorp Raft has been removed; using zero-Raft Quasar/leaderless coordination")
 	}
-	qEndpoints := resolveQuasarEndpoints(masterOption.quasarEndpoints)
+	qEndpoints, qErr := validateQuasarConfig(masterOption.quasarEndpoints, masterOption.quasarRequire)
+	if qErr != nil {
+		glog.Fatalf("master startup refused: %v", qErr)
+	}
 	myMasterAddress, peers := checkPeersAllowEven(*masterOption.ip, *masterOption.port, *masterOption.portGrpc, *masterOption.peers, len(qEndpoints) > 0)
 
 	masterPeers := make(map[string]pb.ServerAddress)
@@ -224,13 +229,19 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 		if masterOption.quasarLeaseTTL != nil && *masterOption.quasarLeaseTTL > 0 {
 			leaseTTL = *masterOption.quasarLeaseTTL
 		}
+		kineTLS, kineRequirePQ, tlsErr := s3server.LoadKinePQTLSConfigFromEnv()
+		if tlsErr != nil {
+			glog.Fatalf("quasar kine PQ-TLS config: %v", tlsErr)
+		}
 		qc, err := s3server.NewQuasarCoordinator(s3server.QuasarCoordinatorConfig{
-			Topo:      ms.Topo,
-			Self:      myMasterAddress,
-			Peers:     peers,
-			Endpoints: qEndpoints,
-			LeaseKey:  leaseKey,
-			LeaseTTL:  leaseTTL,
+			Topo:          ms.Topo,
+			Self:          myMasterAddress,
+			Peers:         peers,
+			Endpoints:     qEndpoints,
+			KineTLSConfig: kineTLS,
+			KineRequirePQ: kineRequirePQ,
+			LeaseKey:      leaseKey,
+			LeaseTTL:      leaseTTL,
 		})
 		if err != nil {
 			glog.Fatalf("quasar master coordinator init: %v", err)
@@ -285,18 +296,14 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 	masterZapAddr := util.JoinHostPort(*masterOption.ipBind, pb.ZapPort(grpcPort))
 	masterDispatch := masterwire.Dispatch(master.NewServerBackend(ms))
 	masterStream := masterstream.Handler(master.NewStreamServer(ms))
-	var masterZapSrv *transport.Server
-	var zapErr error
-	if tlsCfg := pb.ServerTLSConfig(util.GetViper(), "grpc.master"); tlsCfg != nil {
-		masterZapSrv, zapErr = transport.ListenStreamTLS("tcp", masterZapAddr,
-			transport.PQTLSConfig(tlsCfg), masterDispatch, masterStream)
-		glog.V(0).Infof("Serving Hanzo S3 Master %s over PQ-TLS (X25519MLKEM768) ZAP transport at %s", version.Version(), masterZapAddr)
-	} else {
-		masterZapSrv, zapErr = transport.ListenStream("tcp", masterZapAddr, masterDispatch, masterStream)
-		glog.V(0).Infof("Start Hanzo S3 Master %s ZAP transport (unary+streaming; plaintext, set grpc.master.cert/.key for PQ-TLS) at %s", version.Version(), masterZapAddr)
-	}
+	masterZapSrv, pqTLS, zapErr := pb.ListenStreamZap(masterZapAddr, "grpc.master", masterDispatch, masterStream)
 	if zapErr != nil {
 		glog.Fatalf("master failed to serve over ZAP on %s: %v", masterZapAddr, zapErr)
+	}
+	if pqTLS {
+		glog.V(0).Infof("Serving Hanzo S3 Master %s over PQ-TLS (X25519MLKEM768) ZAP transport at %s", version.Version(), masterZapAddr)
+	} else {
+		glog.V(0).Infof("Start Hanzo S3 Master %s ZAP transport (unary+streaming; plaintext, set grpc.master.cert/.key for PQ-TLS) at %s", version.Version(), masterZapAddr)
 	}
 	grace.OnInterrupt(func() { masterZapSrv.Close() })
 
@@ -399,6 +406,29 @@ func resolveQuasarEndpoints(flagVal *string) []string {
 		}
 	}
 	return out
+}
+
+// requireQuasarCoordinator reports whether strict Quasar HA coordination is
+// required (no fallback to local/legacy coordination) via -quasar.require=true,
+// viper master.coordinator.quasar_require, or HANZO_HA_BACKEND=quasar.
+func requireQuasarCoordinator(flagVal *bool) bool {
+	if flagVal != nil && *flagVal {
+		return true
+	}
+	if util.GetViper().GetBool("master.coordinator.quasar_require") {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("HANZO_HA_BACKEND")), "quasar")
+}
+
+// validateQuasarConfig resolves Quasar endpoints and fails closed if Quasar HA
+// is required (HANZO_HA_BACKEND=quasar or -quasar.require=true) with no endpoints.
+func validateQuasarConfig(flagEndpoints *string, flagRequire *bool) ([]string, error) {
+	eps := resolveQuasarEndpoints(flagEndpoints)
+	if len(eps) == 0 && requireQuasarCoordinator(flagRequire) {
+		return nil, fmt.Errorf("quasar HA required (HANZO_HA_BACKEND=quasar or -quasar.require=true) but no Quasar endpoints configured (-quasar.endpoints / HANZO_QUASAR_ENDPOINTS / HANZO_HA_KINE_ENDPOINTS); refusing to fall back to local/legacy coordination")
+	}
+	return eps, nil
 }
 
 func checkPeers(masterIp string, masterPort int, masterGrpcPort int, peers string) (masterAddress pb.ServerAddress, cleanedPeers []pb.ServerAddress) {

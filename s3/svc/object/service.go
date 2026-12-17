@@ -95,6 +95,10 @@ func DialTLS(network, addr string, conf *tls.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := transport.VerifyPQTLSState(conn.TLS()); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
 	return &Client{conn: conn, rpc: objectwire.NewHanzoS3ObjectClient(conn, nil)}, nil
 }
 

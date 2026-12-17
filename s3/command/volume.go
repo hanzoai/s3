@@ -582,17 +582,14 @@ func (v VolumeServerOptions) startGrpcService(vs volume_server_pb.VolumeServerSe
 	store := volume.NewServerBackend(vs)
 	dispatch := volume_serverwire.Dispatch(store)
 	stream := volume_serverwire.StreamHandler(store)
-	var srv *transport.Server
-	var err error
-	if tlsCfg := pb.ServerTLSConfig(util.GetViper(), "grpc.volume"); tlsCfg != nil {
-		srv, err = transport.ListenStreamTLS("tcp", volumeAddr, transport.PQTLSConfig(tlsCfg), dispatch, stream)
-		glog.V(0).Infof("Serving VolumeServer over PQ-TLS (X25519MLKEM768) ZAP transport on port %d", grpcPort)
-	} else {
-		srv, err = transport.ListenStream("tcp", volumeAddr, dispatch, stream)
-		glog.V(0).Infof("Serving VolumeServer over native ZAP transport (plaintext; set grpc.volume.cert/.key for PQ-TLS) on port %d", grpcPort)
-	}
+	srv, pqTLS, err := pb.ListenStreamZap(volumeAddr, "grpc.volume", dispatch, stream)
 	if err != nil {
 		glog.Fatalf("failed to serve volume over ZAP on port %d: %v", grpcPort, err)
+	}
+	if pqTLS {
+		glog.V(0).Infof("Serving VolumeServer over PQ-TLS (X25519MLKEM768) ZAP transport on port %d", grpcPort)
+	} else {
+		glog.V(0).Infof("Serving VolumeServer over native ZAP transport (plaintext; set grpc.volume.cert/.key for PQ-TLS) on port %d", grpcPort)
 	}
 	return srv
 }

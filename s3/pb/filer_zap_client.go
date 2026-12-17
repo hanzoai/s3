@@ -22,3 +22,13 @@ import (
 func NewZapFilerClient(conn transport.Conn) filer_pb.HanzoFilerClient {
 	return filer.NewZapFilerClient(conn, nil)
 }
+
+// NewVerifiedZapFilerClient verifies conn satisfies PQ ZAP requirements via
+// VerifyZapConnPQ (transport.VerifyPQTLSState whenever TLS is active or
+// RequirePQ() is true) before returning a filer_pb.HanzoFilerClient.
+func NewVerifiedZapFilerClient(conn transport.Conn) (filer_pb.HanzoFilerClient, error) {
+	if err := VerifyZapConnPQ(conn); err != nil {
+		return nil, err
+	}
+	return NewZapFilerClient(conn), nil
+}

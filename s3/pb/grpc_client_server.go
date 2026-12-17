@@ -180,10 +180,7 @@ func GrpcAddressToServerAddress(grpcAddress string) (serverAddress string) {
 // the legacy gRPC master client used. Otherwise plaintext (loopback / dev). The
 // returned *Conn drives both unary Call and OpenStream.
 func DialMasterZapAddr(addr string) (transport.Conn, error) {
-	if cfg := ClientTLSConfig(util.GetViper(), "grpc.master"); cfg != nil {
-		return transport.DialTLS("tcp", addr, transport.PQTLSConfig(cfg))
-	}
-	return transport.Dial("tcp", addr)
+	return DialZap(addr, "grpc.master")
 }
 
 // masterPool reuses one ZAP connection per master address across calls — a Conn
@@ -212,10 +209,7 @@ func WithMasterClient(ctx context.Context, streamingMode bool, masterAddr Server
 // plaintext (loopback / dev), matching the volume server's gating in
 // command/volume.go. The returned *Conn drives both unary Call and OpenStream.
 func dialVolumeZapAddr(addr string) (transport.Conn, error) {
-	if cfg := ClientTLSConfig(util.GetViper(), "grpc.volume"); cfg != nil {
-		return transport.DialTLS("tcp", addr, transport.PQTLSConfig(cfg))
-	}
-	return transport.Dial("tcp", addr)
+	return DialZap(addr, "grpc.volume")
 }
 
 // volumePool reuses one ZAP connection per volume-server address across calls — a
@@ -260,10 +254,7 @@ func WithOneOfGrpcMasterClients(streamingMode bool, masterGrpcAddresses map[stri
 // returned *Conn drives both unary Call and OpenStream. The broker fully cut over to
 // ZAP, so its address IS the ZAP endpoint (no port offset, unlike master/IAM).
 func DialBrokerZapAddr(addr string) (transport.Conn, error) {
-	if cfg := ClientTLSConfig(util.GetViper(), "grpc.msg_broker"); cfg != nil {
-		return transport.DialTLS("tcp", addr, transport.PQTLSConfig(cfg))
-	}
-	return transport.Dial("tcp", addr)
+	return DialZap(addr, "grpc.msg_broker")
 }
 
 // brokerPool reuses one ZAP connection per broker address across calls — a Conn is
@@ -297,10 +288,7 @@ func WithFilerClient(streamingMode bool, signature int32, filer ServerAddress, g
 // plaintext (loopback / dev), matching the filer server's gating in
 // command/filer.go. The returned *Conn drives both unary Call and OpenStream.
 func dialFilerZapAddr(addr string) (transport.Conn, error) {
-	if cfg := ClientTLSConfig(util.GetViper(), "grpc.filer"); cfg != nil {
-		return transport.DialTLS("tcp", addr, transport.PQTLSConfig(cfg))
-	}
-	return transport.Dial("tcp", addr)
+	return DialZap(addr, "grpc.filer")
 }
 
 // filerPool reuses one ZAP connection per filer address across calls — a Conn is
@@ -317,7 +305,11 @@ var filerPool = transport.NewPool(dialFilerZapAddr)
 func WithGrpcFilerClient(streamingMode bool, signature int32, filerAddress ServerAddress, grpcDialOption DialOption, fn func(client filer_pb.HanzoFilerClient) error) error {
 	_, _, _ = streamingMode, signature, grpcDialOption
 	return filerPool.With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
-		return fn(NewZapFilerClient(conn))
+		client, err := NewVerifiedZapFilerClient(conn)
+		if err != nil {
+			return err
+		}
+		return fn(client)
 	})
 }
 
@@ -327,7 +319,11 @@ func WithOneOfGrpcFilerClients(streamingMode bool, filerAddresses []ServerAddres
 	_, _ = streamingMode, grpcDialOption
 	for _, filerAddress := range filerAddresses {
 		err = filerPool.With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
-			return fn(NewZapFilerClient(conn))
+			client, verr := NewVerifiedZapFilerClient(conn)
+			if verr != nil {
+				return verr
+			}
+			return fn(client)
 		})
 		if err == nil {
 			return nil

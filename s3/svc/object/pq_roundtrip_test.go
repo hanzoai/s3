@@ -15,6 +15,8 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"zap-proto.io/go/transport"
 )
 
 // selfSignedTLS mints an in-memory cert for 127.0.0.1 so the PQ round-trip needs
@@ -67,10 +69,8 @@ func TestRoundTrip_PQ(t *testing.T) {
 	defer cli.Close()
 
 	// Confirm the negotiated curve is the PQ hybrid, not a classical fallback.
-	if st := cli.conn.TLS(); st == nil {
-		t.Fatal("TLS() nil — not a secured connection")
-	} else if st.Version != tls.VersionTLS13 {
-		t.Fatalf("TLS version = %x, want 1.3", st.Version)
+	if err := transport.VerifyPQTLSState(cli.conn.TLS()); err != nil {
+		t.Fatalf("VerifyPQTLSState failed: %v", err)
 	}
 
 	want := []byte("pq-x-wing carries the bytes")

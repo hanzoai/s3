@@ -2,15 +2,18 @@ package s3server
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"hanzo.ai/ha"
+	"hanzo.ai/ha/adapters"
 	"hanzo.ai/ha/kine"
 	"hanzo.ai/ha/lease"
 	"hanzo.ai/ha/quasarha"
@@ -840,5 +843,140 @@ func TestQuasarCoordinator_AllocationHistoryAndSupersededWriterRejection(t *test
 	afterRec, err := newCoord.stateStore.Load(ctx, stateKey)
 	if err != nil || afterRec.State.MaxVolumeID != 5 || afterRec.State.Epoch != 2 {
 		t.Fatalf("shared Quasar state corrupted after rejected stale write: %+v err=%v", afterRec, err)
+	}
+}
+
+func TestQuasarCoordinator_CanonicalS3DataPlaneParity(t *testing.T) {
+	spec, ok := adapters.DataPlaneByName("s3")
+	if !ok {
+		t.Fatal("adapters.DataPlaneByName(\"s3\") returned !ok")
+	}
+	canonical := CanonicalS3DataPlane()
+	if canonical != spec {
+		t.Fatalf("CanonicalS3DataPlane() = %+v, want %+v", canonical, spec)
+	}
+	if spec.LeaseKey != "/hanzo/ha/s3/master" {
+		t.Fatalf("canonical S3 LeaseKey = %q, want /hanzo/ha/s3/master", spec.LeaseKey)
+	}
+	if spec.LeaseKey != DefaultQuasarMasterLeaseKey {
+		t.Fatalf("DefaultQuasarMasterLeaseKey = %q, want %q", DefaultQuasarMasterLeaseKey, spec.LeaseKey)
+	}
+	if spec.Domain != quasarha.DomainDataS3 {
+		t.Fatalf("canonical S3 Domain = %q, want %q", spec.Domain, quasarha.DomainDataS3)
+	}
+
+	// Non-S3 Quasar authority domain must be rejected fail-closed.
+	signers := make([]quasarha.VoterSigner, 4)
+	for i, name := range []string{"dgx", "evo", "van", "ra"} {
+		v, err := quasarha.GenerateVoter(name, "host-"+name, 1)
+		if err != nil {
+			t.Fatalf("GenerateVoter(%s): %v", name, err)
+		}
+		signers[i] = v
+	}
+	sqlAuth, err := quasarha.NewAuthority(quasarha.AuthorityConfig{
+		Domain:  quasarha.DomainDataSQL,
+		Profile: topology.ProfileBFT4,
+		Voters:  signers,
+	})
+	if err != nil {
+		t.Fatalf("NewAuthority(SQL): %v", err)
+	}
+	_, err = NewQuasarCoordinator(QuasarCoordinatorConfig{
+		Topo:      newQuasarTestTopology(),
+		Self:      "127.0.0.1:9333",
+		Endpoints: []string{"127.0.0.1:2379"},
+		KineDial:  func([]string, time.Duration) (kine.KVClient, error) { return newFakeKineKVClient(), nil },
+		Authority: sqlAuth,
+	})
+	if !errors.Is(err, quasarha.ErrCertInvalid) {
+		t.Fatalf("expected ErrCertInvalid for non-S3 authority domain, got %v", err)
+	}
+}
+
+func TestQuasarCoordinator_KineRequirePQ_FailClosedAndPQTLS(t *testing.T) {
+	// 1. Direct NewQuasarCoordinator fails closed when KineRequirePQ=true and KineTLSConfig==nil.
+	_, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
+		Topo:          newQuasarTestTopology(),
+		Self:          "127.0.0.1:9333",
+		Endpoints:     []string{"127.0.0.1:2379"},
+		KineRequirePQ: true,
+	})
+	if !errors.Is(err, kine.ErrPQConfigRequired) {
+		t.Fatalf("NewQuasarCoordinator(KineRequirePQ=true, TLS=nil) = %v, want kine.ErrPQConfigRequired", err)
+	}
+
+	// 2. LoadKinePQTLSConfigFromEnv fails closed when HANZO_HA_REQUIRE_PQ=1 and no cert/CA set.
+	t.Setenv("HANZO_HA_TLS_CERT", "")
+	t.Setenv("HANZO_HA_TLS_KEY", "")
+	t.Setenv("HANZO_HA_TLS_CA", "")
+	t.Setenv("HANZO_HA_REQUIRE_PQ", "1")
+	if cfg, req, envErr := LoadKinePQTLSConfigFromEnv(); !errors.Is(envErr, kine.ErrPQConfigRequired) || !req || cfg != nil {
+		t.Fatalf("LoadKinePQTLSConfigFromEnv(REQUIRE_PQ=1, no TLS) = (%v, %v, %v), want kine.ErrPQConfigRequired", cfg, req, envErr)
+	}
+
+	// 3. With a TLS config provided, kine.Store pins TLS 1.3 + X25519MLKEM768.
+	c, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
+		Topo:          newQuasarTestTopology(),
+		Self:          "127.0.0.1:9333",
+		Endpoints:     []string{"127.0.0.1:2379"},
+		KineTLSConfig: &tls.Config{ServerName: "quasar.hanzo.svc"},
+		KineRequirePQ: true,
+	})
+	if err != nil {
+		t.Fatalf("NewQuasarCoordinator with PQ TLSConfig: %v", err)
+	}
+	defer c.Stop()
+	if c.LeaseKey() != "/hanzo/ha/s3/master" {
+		t.Fatalf("LeaseKey() = %q, want /hanzo/ha/s3/master", c.LeaseKey())
+	}
+	pqCfg := c.KineTLSConfig()
+	if pqCfg == nil {
+		t.Fatal("expected non-nil PQ-pinned KineTLSConfig()")
+	}
+	if pqCfg.MinVersion != tls.VersionTLS13 || len(pqCfg.CurvePreferences) != 1 || pqCfg.CurvePreferences[0] != tls.X25519MLKEM768 {
+		t.Fatalf("KineTLSConfig not PQ-pinned: min=%x curves=%v", pqCfg.MinVersion, pqCfg.CurvePreferences)
+	}
+}
+
+func TestQuasarCoordinator_DemoteOnQuorumLossHook(t *testing.T) {
+	ctx := context.Background()
+	fk := newFakeKineKVClient()
+	_, auth := buildS3BFT4Authority(t)
+
+	var demoteCount atomic.Int32
+	c, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
+		Topo:      newQuasarTestTopology(),
+		Self:      "10.0.0.19:9333",
+		Endpoints: []string{"127.0.0.1:2379"},
+		KineDial:  func([]string, time.Duration) (kine.KVClient, error) { return fk, nil },
+		Authority: auth,
+		OnDemote:  func() { demoteCount.Add(1) },
+	})
+	if err != nil {
+		t.Fatalf("NewQuasarCoordinator: %v", err)
+	}
+	defer c.Stop()
+
+	if _, err := c.Reconcile(ctx); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if !c.IsWriter() {
+		t.Fatal("expected coordinator to become writer")
+	}
+	if got := demoteCount.Load(); got != 0 {
+		t.Fatalf("expected 0 demotions while healthy, got %d", got)
+	}
+
+	// Quorum loss triggers adapters.S3Coordinator.DemoteOnQuorumLoss() and steps down.
+	fk.SetFailErr(errors.New("quorum unreachable"))
+	if _, err := c.Reconcile(ctx); !errors.Is(err, ErrQuasarQuorumLost) {
+		t.Fatalf("expected ErrQuasarQuorumLost, got %v", err)
+	}
+	if c.IsWriter() {
+		t.Fatal("expected writer to be demoted on quorum loss")
+	}
+	if got := demoteCount.Load(); got < 1 {
+		t.Fatalf("expected OnDemote hook to fire via S3Coordinator.DemoteOnQuorumLoss(), got %d", got)
 	}
 }
