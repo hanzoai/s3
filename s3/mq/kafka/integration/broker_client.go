@@ -31,10 +31,7 @@ const (
 // grpc.msg_broker.cert/.key is configured and plaintext otherwise — the single place this
 // package's broker dial-side security gate lives, mirroring pb.dialBrokerZapAddr.
 func dialBrokerZap(brokerAddress string) (transport.Conn, error) {
-	if cfg := pb.ClientTLSConfig(util.GetViper(), "grpc.msg_broker"); cfg != nil {
-		return transport.DialTLS("tcp", brokerAddress, transport.PQTLSConfig(cfg))
-	}
-	return transport.Dial("tcp", brokerAddress)
+	return pb.DialZap(brokerAddress, "grpc.msg_broker")
 }
 
 // NewBrokerClientWithFilerAccessor creates a client with a shared filer accessor

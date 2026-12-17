@@ -108,6 +108,7 @@ func init() {
 	masterOptions.quasarEndpoints = cmdServer.Flag.String("master.quasar.endpoints", "", "comma-separated hanzod Quasar :2379 endpoints for zero-Raft HA master election and fencing")
 	masterOptions.quasarLeaseKey = cmdServer.Flag.String("master.quasar.leaseKey", defaultQuasarMasterLeaseKey, "Quasar kine lease key for S3 master coordination")
 	masterOptions.quasarLeaseTTL = cmdServer.Flag.Duration("master.quasar.leaseTTL", 15*time.Second, "Quasar master writer lease TTL")
+	masterOptions.quasarRequire = cmdServer.Flag.Bool("master.quasar.require", false, "require Quasar HA coordinator; fail closed if -master.quasar.endpoints / HANZO_QUASAR_ENDPOINTS is empty (env: HANZO_HA_BACKEND=quasar)")
 	masterOptions.heartbeatInterval = cmdServer.Flag.Duration("master.heartbeatInterval", 300*time.Millisecond, "heartbeat interval of master servers, and will be randomly multiplied by [1, 1.25)")
 	masterOptions.electionTimeout = cmdServer.Flag.Duration("master.electionTimeout", 10*time.Second, "election timeout of master servers")
 	masterOptions.telemetryUrl = cmdServer.Flag.String("master.telemetry.url", "", "telemetry server URL to send usage statistics")

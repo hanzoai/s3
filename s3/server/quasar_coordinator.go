@@ -2,9 +2,12 @@ package s3server
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -25,8 +28,9 @@ import (
 )
 
 const (
-	// DefaultQuasarMasterLeaseKey is the kine/etcd key used for S3 master
-	// single-writer lease election over shared hanzod Quasar (:2379).
+	// DefaultQuasarMasterLeaseKey is the canonical kine/etcd key used for S3 master
+	// single-writer lease election over shared hanzod Quasar (:2379), matching
+	// adapters.DataPlaneByName("s3").LeaseKey.
 	DefaultQuasarMasterLeaseKey = "/hanzo/ha/s3/master"
 	defaultQuasarLeaseTTL       = 15 * time.Second
 	defaultQuasarRenewInterval  = 4 * time.Second
@@ -34,6 +38,74 @@ const (
 	quasarDialTimeout           = 2 * time.Second
 	quasarRPCTimeout            = 2500 * time.Millisecond
 )
+
+// CanonicalS3DataPlane returns the canonical hanzo.ai/ha DataPlaneSpec for S3
+// ("/hanzo/ha/s3/master", quasarha.DomainDataS3).
+func CanonicalS3DataPlane() adapters.DataPlaneSpec {
+	spec, ok := adapters.DataPlaneByName("s3")
+	if !ok {
+		return adapters.DataPlaneSpec{
+			Name:     "s3",
+			Domain:   quasarha.DomainDataS3,
+			LeaseKey: DefaultQuasarMasterLeaseKey,
+			ZAPPort:  18901,
+		}
+	}
+	return spec
+}
+
+func parseHAEnvBool(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+// LoadKinePQTLSConfigFromEnv builds a PQ-pinned *tls.Config (via kine.PQTLSConfig:
+// TLS 1.3 + X25519MLKEM768) for Quasar kine (:2379) connections from:
+//   - HANZO_HA_TLS_CERT / HANZO_HA_TLS_KEY (optional mTLS client cert/key)
+//   - HANZO_HA_TLS_CA (optional CA bundle)
+//   - HANZO_HA_REQUIRE_PQ ("1"/"true"/"yes" — fail closed with kine.ErrPQConfigRequired
+//     when no TLS material is configured)
+func LoadKinePQTLSConfigFromEnv() (*tls.Config, bool, error) {
+	certFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CERT"))
+	keyFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_KEY"))
+	caFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CA"))
+	requirePQ := parseHAEnvBool(os.Getenv("HANZO_HA_REQUIRE_PQ"))
+
+	if certFile == "" && keyFile == "" && caFile == "" {
+		if requirePQ {
+			return nil, true, kine.ErrPQConfigRequired
+		}
+		return nil, false, nil
+	}
+	if (certFile == "") != (keyFile == "") {
+		return nil, requirePQ, fmt.Errorf("quasar kine TLS: HANZO_HA_TLS_CERT and HANZO_HA_TLS_KEY must both be set")
+	}
+
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13}
+	if certFile != "" {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, requirePQ, fmt.Errorf("quasar kine TLS: load keypair: %w", err)
+		}
+		cfg.Certificates = []tls.Certificate{cert}
+	}
+	if caFile != "" {
+		pemBytes, err := os.ReadFile(caFile)
+		if err != nil {
+			return nil, requirePQ, fmt.Errorf("quasar kine TLS: read CA %q: %w", caFile, err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pemBytes) {
+			return nil, requirePQ, fmt.Errorf("quasar kine TLS: no certificates parsed from %q", caFile)
+		}
+		cfg.RootCAs = pool
+	}
+	return kine.PQTLSConfig(cfg), requirePQ, nil
+}
 
 var (
 	// ErrQuasarQuorumLost indicates the shared hanzod Quasar (:2379) lease store
@@ -76,6 +148,8 @@ type QuasarStateStore interface {
 type kineStateStore struct {
 	endpoints []string
 	dialFn    func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error)
+	tlsConfig *tls.Config
+	initErr   error
 	auth      *quasarha.Authority
 	fence     *ha.EpochFence
 
@@ -86,19 +160,39 @@ type kineStateStore struct {
 func newKineStateStore(
 	endpoints []string,
 	dialFn func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error),
+	tlsCfg *tls.Config,
+	requirePQ bool,
 	auth *quasarha.Authority,
 ) *kineStateStore {
+	var (
+		pqTLS   *tls.Config
+		initErr error
+	)
+	if tlsCfg != nil {
+		pqTLS = kine.PQTLSConfig(tlsCfg)
+	}
 	if dialFn == nil {
-		dialFn = func(eps []string, dt time.Duration) (kine.KVClient, error) {
-			return clientv3.New(clientv3.Config{
-				Endpoints:   eps,
-				DialTimeout: dt,
-			})
+		if requirePQ && pqTLS == nil {
+			initErr = kine.ErrPQConfigRequired
+		} else {
+			dialFn = func(eps []string, dt time.Duration) (kine.KVClient, error) {
+				var dialTLS *tls.Config
+				if pqTLS != nil {
+					dialTLS = pqTLS.Clone()
+				}
+				return clientv3.New(clientv3.Config{
+					Endpoints:   eps,
+					DialTimeout: dt,
+					TLS:         dialTLS,
+				})
+			}
 		}
 	}
 	return &kineStateStore{
 		endpoints: append([]string(nil), endpoints...),
 		dialFn:    dialFn,
+		tlsConfig: pqTLS,
+		initErr:   initErr,
 		auth:      auth,
 		fence:     ha.NewEpochFence(),
 	}
@@ -107,6 +201,9 @@ func newKineStateStore(
 func (s *kineStateStore) getClient() (kine.KVClient, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.initErr != nil {
+		return nil, s.initErr
+	}
 	if s.client != nil {
 		return s.client, nil
 	}
@@ -159,6 +256,9 @@ func (s *kineStateStore) Load(ctx context.Context, key string) (QuasarStateRecor
 		}
 		cli, cerr := s.getClient()
 		if cerr != nil {
+			if errors.Is(cerr, kine.ErrPQConfigRequired) {
+				return QuasarStateRecord{}, cerr
+			}
 			err = cerr
 			s.rotateAndReset()
 			continue
@@ -366,12 +466,15 @@ type QuasarCoordinatorConfig struct {
 	Store          lease.Store
 	StateStore     QuasarStateStore
 	KineDial       func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error)
+	KineTLSConfig  *tls.Config
+	KineRequirePQ  bool
 	LeaseKey       string
 	LeaseTTL       time.Duration
 	RenewInterval  time.Duration
 	TakeoverJitter time.Duration
 	Authority      *quasarha.Authority
 	ProbeHealth    func(ctx context.Context, m ha.Member) bool
+	OnDemote       func()
 	Now            func() time.Time
 }
 
@@ -419,9 +522,14 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 	if cfg.Self == "" {
 		return nil, fmt.Errorf("quasar coordinator: self address is required")
 	}
+	spec := CanonicalS3DataPlane()
+	if cfg.Authority != nil && cfg.Authority.Domain() != spec.Domain {
+		return nil, fmt.Errorf("%w: s3 coordinator requires domain %q, got %q",
+			quasarha.ErrCertInvalid, spec.Domain, cfg.Authority.Domain())
+	}
 	leaseKey := strings.TrimSpace(cfg.LeaseKey)
 	if leaseKey == "" {
-		leaseKey = DefaultQuasarMasterLeaseKey
+		leaseKey = spec.LeaseKey
 	}
 	stateKey := leaseKey + quasarStateSuffix
 	ttl := cfg.LeaseTTL
@@ -452,13 +560,18 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 	if cfg.Store != nil {
 		store = cfg.Store
 	} else if len(cfg.Endpoints) > 0 {
+		if cfg.KineRequirePQ && cfg.KineTLSConfig == nil && cfg.KineDial == nil {
+			return nil, fmt.Errorf("quasar coordinator: %w", kine.ErrPQConfigRequired)
+		}
 		ownedKine = kine.NewStore(kine.Config{
 			Endpoints: cfg.Endpoints,
+			TLSConfig: cfg.KineTLSConfig,
+			RequirePQ: cfg.KineRequirePQ,
 			Dial:      cfg.KineDial,
 		})
 		store = ownedKine
 		if stateStore == nil {
-			stateStore = newKineStateStore(cfg.Endpoints, cfg.KineDial, cfg.Authority)
+			stateStore = newKineStateStore(cfg.Endpoints, cfg.KineDial, cfg.KineTLSConfig, cfg.KineRequirePQ, cfg.Authority)
 			ownsState = true
 		}
 	} else {
@@ -500,6 +613,9 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 		}
 		return nil, fmt.Errorf("quasar coordinator adapter: %w", err)
 	}
+	if cfg.OnDemote != nil {
+		s3Coord.WithDemoteHook(cfg.OnDemote)
+	}
 
 	return &QuasarCoordinator{
 		topo:          cfg.Topo,
@@ -522,6 +638,33 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 // CoordinatorMode identifies the active coordination backend for /cluster/status.
 func (c *QuasarCoordinator) CoordinatorMode() string {
 	return "quasar"
+}
+
+// LeaseKey returns the canonical Quasar lease key governing this coordinator
+// (defaulting to adapters.DataPlaneByName("s3").LeaseKey = "/hanzo/ha/s3/master").
+func (c *QuasarCoordinator) LeaseKey() string {
+	return c.leaseKey
+}
+
+// KineTLSConfig returns a clone of the PQ-pinned kine TLS configuration active
+// on the underlying kine.Store, or nil if no TLS configuration was supplied.
+func (c *QuasarCoordinator) KineTLSConfig() *tls.Config {
+	if c.ownedKine == nil {
+		return nil
+	}
+	return c.ownedKine.TLSConfig()
+}
+
+// DemoteOnQuorumLoss immediately revokes local S3 writer authority and invokes
+// adapters.S3Coordinator.DemoteOnQuorumLoss() so a partitioned master fails
+// closed. Returns true if write authority transitioned from active to demoted.
+func (c *QuasarCoordinator) DemoteOnQuorumLoss() bool {
+	c.mu.Lock()
+	wasWriter := c.isWriter
+	c.stepDownLocked("")
+	c.mu.Unlock()
+	demoted := c.s3Coord.DemoteOnQuorumLoss()
+	return wasWriter || demoted
 }
 
 // FencingEpoch returns the highest monotonically verified lease epoch observed.
@@ -581,6 +724,7 @@ func (c *QuasarCoordinator) Stop() {
 	c.activeLease = nil
 	c.mu.Unlock()
 
+	c.s3Coord.DemoteOnQuorumLoss()
 	if cancel != nil {
 		cancel()
 	}
@@ -631,12 +775,19 @@ func (c *QuasarCoordinator) Reconcile(ctx context.Context) (lease.Decision, erro
 		}
 	}
 
+	var demote bool
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	defer func() {
+		c.mu.Unlock()
+		if demote {
+			c.s3Coord.DemoteOnQuorumLoss()
+		}
+	}()
 
 	if c.stopped {
 		c.isWriter = false
 		c.activeLease = nil
+		demote = true
 		return lease.Decision{WriteAuthorized: false, Source: "stopped"}, ErrQuasarQuorumLost
 	}
 
@@ -645,6 +796,7 @@ func (c *QuasarCoordinator) Reconcile(ctx context.Context) (lease.Decision, erro
 		c.isWriter = false
 		c.activeLease = nil
 		c.lastErr = err
+		demote = true
 		if dec.QuorumDegraded {
 			c.writer = ""
 			return dec, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
@@ -665,6 +817,7 @@ func (c *QuasarCoordinator) Reconcile(ctx context.Context) (lease.Decision, erro
 		c.activeLease = nil
 		c.writer = ""
 		c.lastErr = stateErr
+		demote = true
 		return lease.Decision{WriteAuthorized: false, QuorumDegraded: true, Source: "quasar-state-load-fail-closed"}, stateErr
 	}
 
@@ -679,6 +832,9 @@ func (c *QuasarCoordinator) Reconcile(ctx context.Context) (lease.Decision, erro
 	}
 
 	if !dec.WriteAuthorized {
+		if c.isWriter {
+			demote = true
+		}
 		c.isWriter = false
 		c.activeLease = nil
 		if dec.Lease.Node != "" && c.now().UTC().Before(dec.Lease.ExpiresAt) {
@@ -702,6 +858,7 @@ func (c *QuasarCoordinator) Reconcile(ctx context.Context) (lease.Decision, erro
 		c.isWriter = false
 		c.activeLease = nil
 		c.writer = pb.ServerAddress(sharedRec.State.Writer)
+		demote = true
 		return lease.Decision{
 			Lease:           dec.Lease,
 			WriteAuthorized: false,
@@ -715,6 +872,7 @@ func (c *QuasarCoordinator) Reconcile(ctx context.Context) (lease.Decision, erro
 		c.activeLease = nil
 		c.writer = ""
 		c.lastErr = fenceErr
+		demote = true
 		return lease.Decision{
 			Lease:           dec.Lease,
 			WriteAuthorized: false,
@@ -752,8 +910,14 @@ func (c *QuasarCoordinator) adoptSharedStateLocked(st QuasarMasterState) {
 // ObserveLease verifies and admits an out-of-band WriterLease into the local
 // monotonic fence, immediately fencing this node if a higher epoch exists.
 func (c *QuasarCoordinator) ObserveLease(wl lease.WriterLease) error {
+	var demote bool
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	defer func() {
+		c.mu.Unlock()
+		if demote {
+			c.s3Coord.DemoteOnQuorumLoss()
+		}
+	}()
 	if err := c.s3Coord.VerifyMetadataWrite(wl); err != nil {
 		return fmt.Errorf("%w: %v", ErrQuasarStaleEpoch, err)
 	}
@@ -761,6 +925,9 @@ func (c *QuasarCoordinator) ObserveLease(wl lease.WriterLease) error {
 		c.epoch = wl.Epoch
 	}
 	if wl.Node != string(c.self) {
+		if c.isWriter {
+			demote = true
+		}
 		c.isWriter = false
 		c.activeLease = nil
 		if wl.Addr != "" {
@@ -776,8 +943,14 @@ func (c *QuasarCoordinator) ObserveLease(wl lease.WriterLease) error {
 // TTL and the monotonic S3Coordinator EpochFence (and optional Quasar cert).
 func (c *QuasarCoordinator) VerifyWrite() (lease.WriterLease, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.verifyWriteLocked()
+	wasWriter := c.isWriter
+	wl, err := c.verifyWriteLocked()
+	demote := wasWriter && !c.isWriter
+	c.mu.Unlock()
+	if demote {
+		c.s3Coord.DemoteOnQuorumLoss()
+	}
+	return wl, err
 }
 
 func (c *QuasarCoordinator) verifyWriteLocked() (lease.WriterLease, error) {
@@ -834,9 +1007,7 @@ func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
 	if c.store != nil {
 		lrec, lerr := c.store.Get(ctx, c.leaseKey)
 		if lerr != nil {
-			c.mu.Lock()
-			c.stepDownLocked("")
-			c.mu.Unlock()
+			c.DemoteOnQuorumLoss()
 			return QuasarMasterState{}, fmt.Errorf("%w: %w: %v", topology.ErrNotWriter, ErrQuasarQuorumLost, lerr)
 		}
 		if !lrec.Exists || lrec.Lease.Node != string(selfAddr) || lrec.Lease.Epoch > wl.Epoch {
@@ -850,6 +1021,7 @@ func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
 			}
 			c.stepDownLocked(nextWriter)
 			c.mu.Unlock()
+			c.s3Coord.DemoteOnQuorumLoss()
 			return QuasarMasterState{}, fmt.Errorf("%w: %w: superseded on lease key (held=%q epoch=%d, self=%q epoch=%d)",
 				topology.ErrNotWriter, ErrQuasarStaleEpoch, lrec.Lease.Node, lrec.Lease.Epoch, selfAddr, wl.Epoch)
 		}
@@ -874,9 +1046,7 @@ func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
 	for attempt := 0; attempt < maxCASAttempts; attempt++ {
 		rec, rerr := c.stateStore.Load(ctx, c.stateKey)
 		if rerr != nil {
-			c.mu.Lock()
-			c.stepDownLocked("")
-			c.mu.Unlock()
+			c.DemoteOnQuorumLoss()
 			return QuasarMasterState{}, fmt.Errorf("%w: %v", topology.ErrNotWriter, rerr)
 		}
 		if rec.Exists && (rec.State.Epoch > wl.Epoch || (rec.State.Epoch == wl.Epoch && rec.State.Writer != "" && rec.State.Writer != string(selfAddr))) {
@@ -886,6 +1056,7 @@ func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
 			}
 			c.stepDownLocked(pb.ServerAddress(rec.State.Writer))
 			c.mu.Unlock()
+			c.s3Coord.DemoteOnQuorumLoss()
 			return QuasarMasterState{}, fmt.Errorf("%w: %w: state epoch %d > writer epoch %d",
 				topology.ErrNotWriter, ErrQuasarStaleEpoch, rec.State.Epoch, wl.Epoch)
 		}
@@ -931,10 +1102,9 @@ func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
 				}
 				c.stepDownLocked(nw)
 				c.mu.Unlock()
+				c.s3Coord.DemoteOnQuorumLoss()
 			} else if errors.Is(cerr, ErrQuasarQuorumLost) {
-				c.mu.Lock()
-				c.stepDownLocked("")
-				c.mu.Unlock()
+				c.DemoteOnQuorumLoss()
 			}
 			return QuasarMasterState{}, fmt.Errorf("%w: %v", topology.ErrNotWriter, cerr)
 		}
@@ -975,7 +1145,9 @@ func (c *QuasarCoordinator) IsWriter() bool {
 	}
 	// Self-fence immediately on expired TTL even before the next Reconcile tick.
 	c.mu.Lock()
+	demote := false
 	if c.activeLease != nil && !c.now().UTC().Before(c.activeLease.ExpiresAt) {
+		demote = c.isWriter
 		c.isWriter = false
 		c.activeLease = nil
 		if c.writer == c.self {
@@ -983,6 +1155,9 @@ func (c *QuasarCoordinator) IsWriter() bool {
 		}
 	}
 	c.mu.Unlock()
+	if demote {
+		c.s3Coord.DemoteOnQuorumLoss()
+	}
 	return false
 }
 

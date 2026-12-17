@@ -478,18 +478,14 @@ func (fo *FilerOptions) startFiler() {
 	filerAddr := util.JoinHostPort(*fo.bindIp, grpcPort)
 	filerDispatch := filerwire.Dispatch(filersvc.NewServerBackend(fs))
 	filerStream := filerstream.Handler(filersvc.NewStreamServer(fs))
-	var filerZapSrv *transport.Server
-	var zapErr error
-	if tlsCfg := pb.ServerTLSConfig(util.GetViper(), "grpc.filer"); tlsCfg != nil {
-		filerZapSrv, zapErr = transport.ListenStreamTLS("tcp", filerAddr,
-			transport.PQTLSConfig(tlsCfg), filerDispatch, filerStream)
-		glog.V(0).Infof("Serving HanzoFiler over PQ-TLS (X25519MLKEM768) ZAP transport on port %d", grpcPort)
-	} else {
-		filerZapSrv, zapErr = transport.ListenStream("tcp", filerAddr, filerDispatch, filerStream)
-		glog.V(0).Infof("Serving HanzoFiler over native ZAP transport (plaintext; set grpc.filer.cert/.key for PQ-TLS) on port %d", grpcPort)
-	}
+	filerZapSrv, pqTLS, zapErr := pb.ListenStreamZap(filerAddr, "grpc.filer", filerDispatch, filerStream)
 	if zapErr != nil {
 		glog.Fatalf("failed to serve filer over ZAP on port %d: %v", grpcPort, zapErr)
+	}
+	if pqTLS {
+		glog.V(0).Infof("Serving HanzoFiler over PQ-TLS (X25519MLKEM768) ZAP transport on port %d", grpcPort)
+	} else {
+		glog.V(0).Infof("Serving HanzoFiler over native ZAP transport (plaintext; set grpc.filer.cert/.key for PQ-TLS) on port %d", grpcPort)
 	}
 	zapServers = append(zapServers, filerZapSrv)
 

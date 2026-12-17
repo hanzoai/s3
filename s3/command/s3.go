@@ -284,12 +284,25 @@ func (s3opt *S3Options) startS3Server() bool {
 	// service surface, backed by the same filer.
 	if *s3opt.zapPort > 0 {
 		store := object.NewFilerStore(filerAddresses, grpcDialOption)
-		// Non-fatal: the ZAP mesh surface must never take down the critical S3
-		// HTTP path. On failure we log and keep serving HTTPS S3.
-		if _, err := object.Serve("tcp", fmt.Sprintf(":%d", *s3opt.zapPort), store); err != nil {
-			glog.Errorf("native ZAP S3 service on port %d failed to start (S3 HTTP unaffected): %v", *s3opt.zapPort, err)
+		zapAddr := fmt.Sprintf(":%d", *s3opt.zapPort)
+		tlsCfg, tlsErr := pb.MustPQServerTLSConfig(util.GetViper(), "grpc.s3")
+		if tlsErr != nil {
+			glog.Fatalf("native ZAP S3 service on port %d refused (PQ-TLS required): %v", *s3opt.zapPort, tlsErr)
+		}
+		if tlsCfg != nil {
+			if _, err := object.ServeTLS("tcp", zapAddr, store, tlsCfg); err != nil {
+				glog.Errorf("native ZAP S3 PQ-TLS service on port %d failed to start (S3 HTTP unaffected): %v", *s3opt.zapPort, err)
+			} else {
+				glog.V(0).Infof("Native ZAP S3 service listening over PQ-TLS (X25519MLKEM768) on port %d", *s3opt.zapPort)
+			}
 		} else {
-			glog.V(0).Infof("Native ZAP S3 service listening on port %d (mesh: internal callers use ZAP)", *s3opt.zapPort)
+			// Non-fatal: the ZAP mesh surface must never take down the critical S3
+			// HTTP path. On failure we log and keep serving HTTPS S3.
+			if _, err := object.Serve("tcp", zapAddr, store); err != nil {
+				glog.Errorf("native ZAP S3 service on port %d failed to start (S3 HTTP unaffected): %v", *s3opt.zapPort, err)
+			} else {
+				glog.V(0).Infof("Native ZAP S3 service listening on port %d (plaintext; set grpc.s3.cert/.key for PQ-TLS)", *s3opt.zapPort)
+			}
 		}
 	}
 

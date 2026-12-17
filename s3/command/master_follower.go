@@ -19,7 +19,6 @@ import (
 	"hanzo.ai/s3/s3/util/version"
 	masterwire "hanzo.ai/s3/s3/wire/master"
 	masterstream "hanzo.ai/s3/s3/wire/master/masterstream"
-	"zap-proto.io/go/transport"
 )
 
 var (
@@ -154,18 +153,14 @@ func startMasterFollower(masterOptions MasterOptions) {
 	masterZapAddr := util.JoinHostPort(*masterOptions.ipBind, pb.ZapPort(grpcPort))
 	masterDispatch := masterwire.Dispatch(master.NewServerBackend(ms))
 	masterStream := masterstream.Handler(master.NewStreamServer(ms))
-	var masterZapSrv *transport.Server
-	var zapErr error
-	if tlsCfg := pb.ServerTLSConfig(util.GetViper(), "grpc.master"); tlsCfg != nil {
-		masterZapSrv, zapErr = transport.ListenStreamTLS("tcp", masterZapAddr,
-			transport.PQTLSConfig(tlsCfg), masterDispatch, masterStream)
-		glog.V(0).Infof("Serving Hanzo S3 Master %s (follower) over PQ-TLS (X25519MLKEM768) ZAP transport at %s", version.Version(), masterZapAddr)
-	} else {
-		masterZapSrv, zapErr = transport.ListenStream("tcp", masterZapAddr, masterDispatch, masterStream)
-		glog.V(0).Infof("Start Hanzo S3 Master %s (follower) ZAP transport (unary+streaming; plaintext, set grpc.master.cert/.key for PQ-TLS) at %s", version.Version(), masterZapAddr)
-	}
+	masterZapSrv, pqTLS, zapErr := pb.ListenStreamZap(masterZapAddr, "grpc.master", masterDispatch, masterStream)
 	if zapErr != nil {
 		glog.Fatalf("master follower failed to serve over ZAP on %s: %v", masterZapAddr, zapErr)
+	}
+	if pqTLS {
+		glog.V(0).Infof("Serving Hanzo S3 Master %s (follower) over PQ-TLS (X25519MLKEM768) ZAP transport at %s", version.Version(), masterZapAddr)
+	} else {
+		glog.V(0).Infof("Start Hanzo S3 Master %s (follower) ZAP transport (unary+streaming; plaintext, set grpc.master.cert/.key for PQ-TLS) at %s", version.Version(), masterZapAddr)
 	}
 	grace.OnInterrupt(func() { masterZapSrv.Close() })
 
