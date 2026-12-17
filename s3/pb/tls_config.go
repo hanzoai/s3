@@ -1,6 +1,7 @@
 package pb
 
 import (
+	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -43,12 +44,77 @@ func parseEnvBool(v string) bool {
 	}
 }
 
+// A declared suite must never allow a plaintext or hybrid fallback, including
+// when a typo makes it invalid. The config builders report the error.
+func fleetSuiteSelected() bool {
+	_, ok := os.LookupEnv("HANZO_PQ_CRYPTO_SUITE")
+	return ok
+}
+
+func validateFleetSuite() error {
+	suite, ok := os.LookupEnv("HANZO_PQ_CRYPTO_SUITE")
+	if !ok {
+		return nil
+	}
+	if !strings.EqualFold(strings.TrimSpace(suite), "mlkem1024-mldsa65") {
+		return fmt.Errorf("%w: unsupported HANZO_PQ_CRYPTO_SUITE", transport.ErrPurePQRequired)
+	}
+	for _, flag := range []string{"HANZO_ZAP_PURE_PQ", "HANZO_ZAP_REQUIRE_PQ"} {
+		if value, ok := os.LookupEnv(flag); ok && !parseEnvBool(value) {
+			return fmt.Errorf("%w: %s conflicts with the native suite", transport.ErrPurePQRequired, flag)
+		}
+	}
+	return nil
+}
+
+func fleetCertAllowed(cert *x509.Certificate, ca bool) bool {
+	if cert == nil || cert.IsCA != ca || (cert.SignatureAlgorithm != x509.MLDSA65 && cert.SignatureAlgorithm != x509.MLDSA87) {
+		return false
+	}
+	key, ok := cert.PublicKey.(*mldsa.PublicKey)
+	return ok && key != nil && (key.Parameters() == mldsa.MLDSA65() || (ca && key.Parameters() == mldsa.MLDSA87()))
+}
+
+func verifyFleetPeer(state tls.ConnectionState) error {
+	if state.DidResume || len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 {
+		return fmt.Errorf("%w: fresh verified peer identity required", transport.ErrPurePQRequired)
+	}
+	check := func(chain []*x509.Certificate) error {
+		if len(chain) == 0 {
+			return fmt.Errorf("%w: empty certificate chain", transport.ErrPurePQRequired)
+		}
+		for i, cert := range chain {
+			if !fleetCertAllowed(cert, i > 0) {
+				return fmt.Errorf("%w: expected ML-DSA-65 workload and ML-DSA-65/87 issuers", transport.ErrPurePQRequired)
+			}
+		}
+		return nil
+	}
+	for _, chain := range state.VerifiedChains {
+		if err := check(chain); err != nil {
+			return err
+		}
+	}
+	return check(state.PeerCertificates)
+}
+
+// The transport wraps the verification callback with its TLS and KEM checks.
+// Only call this with a freshly built static config.
+func pureServiceConfig(cfg *tls.Config) *tls.Config {
+	if fleetSuiteSelected() {
+		cfg.MaxVersion = tls.VersionTLS13
+		cfg.SessionTicketsDisabled = true
+		cfg.VerifyConnection = verifyFleetPeer
+	}
+	return transport.PurePQTLSConfig(cfg)
+}
+
 // PurePQ reports whether 100% Pure Post-Quantum ZAP (TLS 1.3 + MLKEM1024 +
 // FIPS 204 ML-DSA certificates, zero P-256/RSA/ECDSA/Ed25519/X25519) is
 // enabled via HANZO_ZAP_PURE_PQ ("1"/"true"/"yes") or the viper key
-// "zap.pure_pq".
+// "zap.pure_pq". Selecting the native fleet suite also requires pure mode.
 func PurePQ() bool {
-	if parseEnvBool(os.Getenv("HANZO_ZAP_PURE_PQ")) {
+	if fleetSuiteSelected() || parseEnvBool(os.Getenv("HANZO_ZAP_PURE_PQ")) {
 		return true
 	}
 	return util.GetViper().GetBool("zap.pure_pq")
@@ -97,6 +163,9 @@ func validatePurePQCert(cert tls.Certificate, component string) error {
 		parsed, err := x509.ParseCertificate(der)
 		if err != nil {
 			return fmt.Errorf("%w: %s parse certificate[%d]: %v", transport.ErrPurePQRequired, component, i, err)
+		}
+		if fleetSuiteSelected() && !fleetCertAllowed(parsed, i > 0) {
+			return fmt.Errorf("%w: %s requires ML-DSA-65 workload and ML-DSA-65/87 issuers", transport.ErrPurePQRequired, component)
 		}
 		if !transport.IsPQCert(parsed) {
 			return fmt.Errorf("%w: %s certificate[%d] uses %v/%v, want FIPS 204 ML-DSA",
@@ -159,6 +228,9 @@ func applyCommonNameVerification(cfg *tls.Config, config *util.ViperProxy, compo
 // transport.ErrPQRequired (and transport.ErrPurePQRequired in pure PQ mode).
 // When PQ is not required and <component>.cert/.key are unset, it returns (nil, nil).
 func MustPQServerTLSConfig(config *util.ViperProxy, component string) (*tls.Config, error) {
+	if err := validateFleetSuite(); err != nil {
+		return nil, err
+	}
 	pure := purePQForConfig(config)
 	strict := requirePQForConfig(config) || pure
 	pqErr := pqErrForMode(pure)
@@ -201,7 +273,7 @@ func MustPQServerTLSConfig(config *util.ViperProxy, component string) (*tls.Conf
 	cfg.ClientAuth = tls.RequireAndVerifyClientCert
 	applyCommonNameVerification(cfg, config, component)
 	if pure {
-		return transport.PurePQTLSConfig(cfg), nil
+		return pureServiceConfig(cfg), nil
 	}
 	return transport.PQTLSConfig(cfg), nil
 }
@@ -214,6 +286,9 @@ func MustPQServerTLSConfig(config *util.ViperProxy, component string) (*tls.Conf
 // transport.ErrPQRequired (and transport.ErrPurePQRequired in pure PQ mode).
 // When PQ is not required and <component>.cert/.key are unset, it returns (nil, nil).
 func MustPQClientTLSConfig(config *util.ViperProxy, component string) (*tls.Config, error) {
+	if err := validateFleetSuite(); err != nil {
+		return nil, err
+	}
 	pure := purePQForConfig(config)
 	strict := requirePQForConfig(config) || pure
 	pqErr := pqErrForMode(pure)
@@ -246,9 +321,11 @@ func MustPQClientTLSConfig(config *util.ViperProxy, component string) (*tls.Conf
 			return nil, fmt.Errorf("%w: ClientTLSConfig(%s): ca: %v", pqErr, component, err)
 		}
 		cfg.RootCAs = pool
+	} else if fleetSuiteSelected() {
+		return nil, fmt.Errorf("%w: %s fleet client requires grpc.ca", transport.ErrPurePQRequired, component)
 	}
 	if pure {
-		return transport.PurePQTLSConfig(cfg), nil
+		return pureServiceConfig(cfg), nil
 	}
 	return transport.PQTLSConfig(cfg), nil
 }
@@ -302,7 +379,7 @@ func DialZap(addr, component string) (transport.Conn, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := transport.VerifyPurePQTLSState(conn.TLS()); err != nil {
+			if err := VerifyZapConnPQ(conn); err != nil {
 				_ = conn.Close()
 				return nil, err
 			}
@@ -350,9 +427,13 @@ func ListenStreamZap(addr, component string, dispatch transport.Dispatch, stream
 //   - Otherwise, whenever conn carries TLS or RequirePQ() is true,
 //     transport.VerifyPQTLSState must succeed (TLS 1.3 + MLKEM1024 or
 //     X25519MLKEM768).
+//
 // Plaintext connections are permitted only when RequirePQ() and PurePQ() are
 // false and conn.TLS() == nil.
 func VerifyZapConnPQ(conn transport.Conn) error {
+	if err := validateFleetSuite(); err != nil {
+		return err
+	}
 	pure := PurePQ()
 	if conn == nil {
 		return fmt.Errorf("%w: nil ZAP connection", pqErrForMode(pure))
@@ -364,6 +445,12 @@ func VerifyZapConnPQ(conn transport.Conn) error {
 				return err
 			}
 			return fmt.Errorf("%w: %v", transport.ErrPurePQRequired, err)
+		}
+		if fleetSuiteSelected() {
+			if len(st.LocalCertificate) == 0 {
+				return fmt.Errorf("%w: no local certificate presented", transport.ErrPurePQRequired)
+			}
+			return verifyFleetPeer(*st)
 		}
 		return nil
 	}
