@@ -6,14 +6,10 @@ import (
 )
 
 // maxRetainedBufferCap caps the capacity of buffers we hand back to the
-// sync.Pool. Buffers grown past this (e.g. by a 64 MiB chunk upload through
-// volume.PostHandler -> needle.ParseUpload -> bytes.Buffer.ReadFrom) are
-// dropped instead of pooled, so the underlying byte array becomes garbage
-// and is collected. Without this cap the pool effectively hoards every
-// high-water buffer for the process's lifetime — see #6541, where Harbor's
-// concurrent UploadPartCopy filled the pool with 64 MiB buffers and RSS
-// never receded.
-const maxRetainedBufferCap = 4 * 1024 * 1024
+// sync.Pool. Sized at 9 MiB to retain Hanzo S3's standard 8 MiB upload chunks
+// (plus multipart framing) without per-request heap churn, while still dropping
+// oversized buffers (e.g. 64 MiB UploadPartCopy chunks, #6541) so RSS recedes.
+const maxRetainedBufferCap = 9 * 1024 * 1024
 
 var syncPool = sync.Pool{
 	New: func() interface{} {

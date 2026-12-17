@@ -475,10 +475,7 @@ func (uploader *Uploader) doUploadData(ctx context.Context, data []byte, option 
 		}
 	} else {
 		// upload data
-		uploadResult, err = uploader.upload_content(ctx, func(w io.Writer) (err error) {
-			_, err = w.Write(data)
-			return
-		}, len(data), &UploadOption{
+		uploadOpt := &UploadOption{
 			UploadUrl:         option.UploadUrl,
 			Filename:          option.Filename,
 			Cipher:            false,
@@ -489,7 +486,15 @@ func (uploader *Uploader) doUploadData(ctx context.Context, data []byte, option 
 			Md5:               option.Md5,
 			BytesBuffer:       option.BytesBuffer,
 			MaxAttempts:       option.MaxAttempts,
-		})
+		}
+		if option.BytesBuffer == nil {
+			uploadResult, err = uploader.upload_bytes(ctx, data, uploadOpt)
+		} else {
+			uploadResult, err = uploader.upload_content(ctx, func(w io.Writer) (err error) {
+				_, err = w.Write(data)
+				return
+			}, len(data), uploadOpt)
+		}
 		if uploadResult == nil {
 			return
 		}
@@ -500,6 +505,62 @@ func (uploader *Uploader) doUploadData(ctx context.Context, data []byte, option 
 	}
 
 	return uploadResult, err
+}
+
+// upload_bytes streams data inside a multipart/form-data HTTP POST without
+// copying the payload into an intermediate buffer (only the ~200B multipart
+// header and ~70B closing boundary are materialized).
+func (uploader *Uploader) upload_bytes(ctx context.Context, data []byte, option *UploadOption) (*UploadResult, error) {
+	var hdrBuf bytes.Buffer
+	bodyWriter := multipart.NewWriter(&hdrBuf)
+	h := make(textproto.MIMEHeader)
+	h.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": "file", "filename": option.Filename}))
+	h.Set("Idempotency-Key", option.UploadUrl)
+	if option.MimeType == "" {
+		option.MimeType = mime.TypeByExtension(strings.ToLower(filepath.Ext(option.Filename)))
+	}
+	if option.MimeType != "" {
+		h.Set("Content-Type", option.MimeType)
+	}
+	if option.IsInputCompressed {
+		h.Set("Content-Encoding", "gzip")
+	}
+	if option.Md5 != "" {
+		h.Set("Content-MD5", option.Md5)
+	}
+	if _, err := bodyWriter.CreatePart(h); err != nil {
+		glog.V(0).InfolnCtx(ctx, "error creating form file", err.Error())
+		return nil, err
+	}
+	headerBytes := hdrBuf.Bytes()
+	footerBytes := []byte("\r\n--" + bodyWriter.Boundary() + "--\r\n")
+	contentType := bodyWriter.FormDataContentType()
+
+	makeBody := func() io.ReadCloser {
+		return io.NopCloser(io.MultiReader(
+			bytes.NewReader(headerBytes),
+			bytes.NewReader(data),
+			bytes.NewReader(footerBytes),
+		))
+	}
+
+	req, postErr := http.NewRequestWithContext(ctx, http.MethodPost, option.UploadUrl, makeBody())
+	if postErr != nil {
+		glog.V(1).InfofCtx(ctx, "create upload request %s: %v", option.UploadUrl, postErr)
+		return nil, fmt.Errorf("create upload request %s: %v", option.UploadUrl, postErr)
+	}
+	req.ContentLength = int64(len(headerBytes) + len(data) + len(footerBytes))
+	req.GetBody = func() (io.ReadCloser, error) { return makeBody(), nil }
+	req.Header.Set("Content-Type", contentType)
+	for k, v := range option.PairMap {
+		req.Header.Set(k, v)
+	}
+	if option.Jwt != "" {
+		req.Header.Set("Authorization", "BEARER "+string(option.Jwt))
+	}
+	request_id.InjectToRequest(ctx, req)
+
+	return uploader.doUploadRequest(ctx, req, len(data), option)
 }
 
 func (uploader *Uploader) upload_content(ctx context.Context, fillBufferFunction func(w io.Writer) error, originalDataSize int, option *UploadOption) (*UploadResult, error) {
@@ -566,6 +627,10 @@ func (uploader *Uploader) upload_content(ctx context.Context, fillBufferFunction
 
 	request_id.InjectToRequest(ctx, req)
 
+	return uploader.doUploadRequest(ctx, req, originalDataSize, option)
+}
+
+func (uploader *Uploader) doUploadRequest(ctx context.Context, req *http.Request, originalDataSize int, option *UploadOption) (*UploadResult, error) {
 	// print("+")
 	resp, post_err := uploader.httpClient.Do(req)
 	defer util_http.CloseResponse(resp)

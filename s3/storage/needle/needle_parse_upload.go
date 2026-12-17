@@ -18,12 +18,11 @@ import (
 )
 
 // maxEagerPreGrow caps how many bytes ParseUpload is willing to pre-allocate
-// from a request's announced Content-Length. Large enough to skip a few
-// rounds of bytes.Buffer.ReadFrom geometric grow on typical small uploads;
-// small enough that a misreported Content-Length or a slow/idle client can
-// only ever waste this much memory per request. Bigger uploads fall back to
-// the standard ReadFrom-grow path for the remainder.
-const maxEagerPreGrow = 4 * 1024 * 1024
+// from a request's announced Content-Length. Sized at 8 MiB + 64 KiB so Hanzo
+// S3's standard 8 MiB chunks (plus multipart headers) allocate once without
+// doubling to 16 MiB and missing the 9 MiB sync.Pool retention cap, while
+// preventing a misreported Content-Length from forcing huge preallocations.
+const maxEagerPreGrow = 8*1024*1024 + 64*1024
 
 // eagerPreGrow ensures bytesBuffer has at least min(contentLength, sizeLimit,
 // maxEagerPreGrow) bytes of capacity, so the bytes.Buffer.ReadFrom pumps
