@@ -1,6 +1,6 @@
 module simple-consumer
 
-go 1.21
+go 1.27.1
 
 require github.com/segmentio/kafka-go v0.4.47
 

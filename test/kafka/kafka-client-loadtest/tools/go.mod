@@ -1,6 +1,6 @@
 module simple-test
 
-go 1.26.8
+go 1.27.1
 
 require github.com/segmentio/kafka-go v0.4.49
 

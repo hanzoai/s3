@@ -1,6 +1,6 @@
 module hanzo.ai/s3/test/kafka/kafka-client-loadtest
 
-go 1.26.8
+go 1.27.1
 
 require (
 	github.com/IBM/sarama v1.46.1

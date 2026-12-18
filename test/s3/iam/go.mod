@@ -1,6 +1,6 @@
 module hanzo.ai/s3/test/s3/iam
 
-go 1.26.8
+go 1.27.1
 
 require (
 	github.com/aws/aws-sdk-go v1.44.0
