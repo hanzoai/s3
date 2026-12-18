@@ -31,20 +31,16 @@ require (
 	github.com/gorilla/sessions v1.4.0
 	github.com/hanzoai/go-fuse/v2 v2.9.4
 	github.com/hanzoai/goexif v1.0.4
-	github.com/hanzoai/sqlite v0.4.0
 	github.com/hanzos3/crc64nvme v1.1.2
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/jinzhu/copier v0.4.0
 	github.com/json-iterator/go v1.1.12
 	github.com/k0kubun/pp v3.0.1+incompatible
 	github.com/karlseguin/ccache/v2 v2.0.8
-	github.com/klauspost/compress v1.18.6
+	github.com/klauspost/compress v1.19.1
 	github.com/klauspost/reedsolomon v1.14.0
 	github.com/linkedin/goavro/v2 v2.15.0
 	github.com/linxGnu/grocksdb v1.10.8
-	github.com/luxfi/database v1.21.5
-	github.com/luxfi/kms v1.12.10
-	github.com/luxfi/log v1.4.3
 	github.com/mitchellh/mapstructure v1.5.1-0.20220423185008-bf980b35cac4
 	github.com/olivere/elastic/v7 v7.0.32
 	github.com/orcaman/concurrent-map/v2 v2.0.1
@@ -74,14 +70,18 @@ require (
 	golang.org/x/crypto v0.54.0
 	golang.org/x/exp v0.0.0-20260529124908-c761662dc8c9
 	golang.org/x/image v0.41.0
-	golang.org/x/net v0.56.0
+	golang.org/x/net v0.57.0
 	golang.org/x/sync v0.22.0
 	golang.org/x/sys v0.47.0
 	golang.org/x/term v0.45.0
 	golang.org/x/time v0.15.0
 	golang.org/x/tools/godoc v0.1.0-deprecated
-	google.golang.org/protobuf v1.36.11
-	hanzo.ai/ha v1.1.3
+	google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af
+	hanzo.ai/ha v1.1.4
+	hanzo.ai/sqlite v0.5.12
+	lux.network/database v1.21.7
+	lux.network/kms v1.12.29
+	lux.network/log v1.6.5
 	zap-proto.io/go v1.9.7
 )
 
@@ -147,9 +147,6 @@ require (
 	github.com/grandcat/zeroconf v1.0.0 // indirect
 	github.com/gtank/merlin v0.1.1 // indirect
 	github.com/gtank/ristretto255 v0.2.0 // indirect
-	github.com/hanzoai/csqlite v0.1.0 // indirect
-	github.com/hanzoai/sqlcipher v0.1.1 // indirect
-	github.com/hanzoai/vfs v0.4.3 // indirect
 	github.com/hanzos3/go v1.0.2 // indirect
 	github.com/hanzos3/md5-simd v1.1.3 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
@@ -175,33 +172,6 @@ require (
 	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/lithammer/shortuuid/v3 v3.0.7 // indirect
 	github.com/lufia/plan9stats v0.0.0-20260216142805-b3301c5f2a88 // indirect
-	github.com/luxfi/accel v1.2.4 // indirect
-	github.com/luxfi/age v1.6.0 // indirect
-	github.com/luxfi/cache v1.3.1 // indirect
-	github.com/luxfi/compress v0.1.1 // indirect
-	github.com/luxfi/concurrent v0.1.1 // indirect
-	github.com/luxfi/consensus v1.36.95 // indirect
-	github.com/luxfi/constants v1.6.2 // indirect
-	github.com/luxfi/container v0.2.2 // indirect
-	github.com/luxfi/corona v0.10.4 // indirect
-	github.com/luxfi/crypto v1.20.2 // indirect
-	github.com/luxfi/dkg v0.3.5 // indirect
-	github.com/luxfi/geth v1.20.2 // indirect
-	github.com/luxfi/ids v1.3.2 // indirect
-	github.com/luxfi/lattice/v7 v7.1.4 // indirect
-	github.com/luxfi/lens v0.2.1 // indirect
-	github.com/luxfi/magnetar v1.2.3 // indirect
-	github.com/luxfi/math v1.5.1 // indirect
-	github.com/luxfi/math/big v0.1.0 // indirect
-	github.com/luxfi/mdns v0.1.1 // indirect
-	github.com/luxfi/metric v1.8.1 // indirect
-	github.com/luxfi/mlwe v0.3.0 // indirect
-	github.com/luxfi/mock v0.1.1 // indirect
-	github.com/luxfi/pulsar v1.9.2 // indirect
-	github.com/luxfi/sampler v1.1.0 // indirect
-	github.com/luxfi/threshold v1.12.3 // indirect
-	github.com/luxfi/zap v1.2.6 // indirect
-	github.com/luxfi/zapdb v1.10.6 // indirect
 	github.com/mailru/easyjson v0.9.1 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.22 // indirect
@@ -253,7 +223,10 @@ require (
 	go.etcd.io/etcd/client/pkg/v3 v3.5.17 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel v1.44.0 // indirect
+	go.opentelemetry.io/otel/log v0.20.0 // indirect
 	go.opentelemetry.io/otel/metric v1.44.0 // indirect
+	go.opentelemetry.io/otel/sdk v1.44.0 // indirect
+	go.opentelemetry.io/otel/sdk/log v0.20.0 // indirect
 	go.opentelemetry.io/otel/trace v1.44.0 // indirect
 	go.uber.org/mock v0.6.0 // indirect
 	go.uber.org/multierr v1.6.0 // indirect
@@ -270,6 +243,35 @@ require (
 	google.golang.org/grpc v1.59.0 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
+	hanzo.ai/csqlite v0.1.4 // indirect
+	hanzo.ai/sqlcipher v0.1.2 // indirect
+	hanzo.ai/vfs v0.7.3 // indirect
+	lux.network/accel v1.3.4 // indirect
+	lux.network/age v1.6.1 // indirect
+	lux.network/cache v1.3.7 // indirect
+	lux.network/compress v0.1.5 // indirect
+	lux.network/concurrent v0.1.3 // indirect
+	lux.network/consensus v1.36.100 // indirect
+	lux.network/constants v1.6.7 // indirect
+	lux.network/container v0.2.8 // indirect
+	lux.network/corona v0.10.8 // indirect
+	lux.network/crypto v1.20.18 // indirect
+	lux.network/dkg v0.5.2 // indirect
+	lux.network/geth v1.20.7 // indirect
+	lux.network/ids v1.3.6 // indirect
+	lux.network/lattice/v7 v7.1.9 // indirect
+	lux.network/lens v0.2.4 // indirect
+	lux.network/magnetar v1.4.2 // indirect
+	lux.network/math v1.5.6 // indirect
+	lux.network/mdns v0.2.2 // indirect
+	lux.network/metric v1.11.5 // indirect
+	lux.network/mlwe v0.3.1 // indirect
+	lux.network/mock v0.2.1 // indirect
+	lux.network/pulsar v1.9.8 // indirect
+	lux.network/sampler v1.2.1 // indirect
+	lux.network/threshold v1.12.19 // indirect
+	lux.network/zap v1.2.13 // indirect
+	lux.network/zapdb v1.10.8 // indirect
 	modernc.org/libc v1.72.3 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect

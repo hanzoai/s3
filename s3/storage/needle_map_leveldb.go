@@ -7,9 +7,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/factory"
-	log "github.com/luxfi/log"
+	"lux.network/database"
+	"lux.network/database/factory"
+	log "lux.network/log"
 
 	"hanzo.ai/s3/s3/storage/idx"
 	"hanzo.ai/s3/s3/storage/needle"

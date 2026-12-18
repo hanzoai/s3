@@ -1,10 +1,10 @@
-// Package bip39 re-exports the luxfi fork (github.com/luxfi/go-bip39) under the
+// Package bip39 re-exports the luxfi fork (lux.network/go-bip39) under the
 // original github.com/tyler-smith/go-bip39 module path. See go.mod for why this
 // shim exists. The full public surface of the upstream package is forwarded so
 // the shim is a faithful drop-in, not a partial one tied to today's callers.
 package bip39
 
-import bip39 "github.com/luxfi/go-bip39"
+import bip39 "lux.network/go-bip39"
 
 // Mirror the upstream sentinel errors so callers can compare against them.
 var (

@@ -25,7 +25,7 @@ import (
 
 	"hanzo.ai/s3/s3/kms"
 	"hanzo.ai/s3/s3/util"
-	"github.com/luxfi/kms/pkg/zapclient"
+	"lux.network/kms/pkg/zapclient"
 
 	"crypto/sha256"
 )
