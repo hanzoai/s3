@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/luxfi/database"
+	"lux.network/database"
 
 	"hanzo.ai/s3/s3/filer"
 )

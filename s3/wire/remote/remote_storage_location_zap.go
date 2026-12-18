@@ -13,7 +13,7 @@ import (
 //
 // This is the zap-proto/go (zero-cgo) schema. The hand-written
 // s3/wire/remote_storage_location_zap.go in the parent `wire` package is the
-// github.com/luxfi/zap (typed-View) variant for that package's call path; both
+// lux.network/zap (typed-View) variant for that package's call path; both
 // describe the same proto message, one per runtime.
 //
 // Wire layout: three string tail pointers (8B each) then the int32 TTL (4B).

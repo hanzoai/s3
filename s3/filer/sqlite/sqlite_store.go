@@ -14,13 +14,13 @@ import (
 	"hanzo.ai/s3/s3/filer/abstract_sql"
 	"hanzo.ai/s3/s3/util"
 
-	// github.com/hanzoai/sqlite is the ONE Hanzo SQLite driver, and it is the
+	// hanzo.ai/sqlite is the ONE Hanzo SQLite driver, and it is the
 	// facade — never an engine directly. It registers the "sqlite" driver name
 	// this store opens, and with it the hanzoai/sqlcipher codec VFS, so an
 	// encrypted store opens on the same path as a plain one. Importing
 	// modernc.org/sqlite here instead skipped the codec entirely and pinned a
 	// second engine into go.mod alongside the one the rest of the fleet links.
-	_ "github.com/hanzoai/sqlite"
+	_ "hanzo.ai/sqlite"
 )
 
 func init() {
