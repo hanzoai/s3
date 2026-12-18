@@ -1,11 +1,10 @@
-// Copyright (C) 2026, Lux Industries Inc. All rights reserved.
+// Copyright (C) 2026, Hanzo AI Inc. All rights reserved.
 // See the file LICENSE for licensing terms.
 //
-// HanzoS3Object service — object-level Get/Put over the canonical ZAP RPC
-// envelope (zap-proto.io/go/rpc). Same Channel/Client/Handler/Dispatch
-// shape the iam/filer/master service wire emits. Request/response payloads are
-// the opaque objectwire message buffers above; the transport ships them as ZAP
-// bytes correlated by PromiseID.
+// HanzoS3Object service — full bucket, object, range, conditional CAS, listing,
+// and multipart object storage over the canonical ZAP RPC envelope
+// (zap-proto.io/go/rpc). Request/response payloads are zero-copy objectwire
+// message buffers; per-RPC S3/IAM credentials travel in rpc.Call.Cap.
 
 package objectwire
 
@@ -21,27 +20,69 @@ const (
 	HanzoS3ObjectGetObjectOrdinal uint32 = 1
 	// PutObject: PutObjectRequest -> PutObjectResponse.
 	HanzoS3ObjectPutObjectOrdinal uint32 = 2
+	// BucketExists: BucketExistsRequest -> BucketExistsResponse.
+	HanzoS3ObjectBucketExistsOrdinal uint32 = 3
+	// MakeBucket: MakeBucketRequest -> MakeBucketResponse.
+	HanzoS3ObjectMakeBucketOrdinal uint32 = 4
+	// ListBuckets: ListBucketsRequest -> ListBucketsResponse.
+	HanzoS3ObjectListBucketsOrdinal uint32 = 5
+	// RemoveBucket: RemoveBucketRequest -> RemoveBucketResponse.
+	HanzoS3ObjectRemoveBucketOrdinal uint32 = 6
+	// StatObject: StatObjectRequest -> StatObjectResponse.
+	HanzoS3ObjectStatObjectOrdinal uint32 = 7
+	// DeleteObject: DeleteObjectRequest -> DeleteObjectResponse.
+	HanzoS3ObjectDeleteObjectOrdinal uint32 = 8
+	// ListObjects: ListObjectsRequest -> ListObjectsResponse.
+	HanzoS3ObjectListObjectsOrdinal uint32 = 9
+	// CreateMultipartUpload: CreateMultipartUploadRequest -> CreateMultipartUploadResponse.
+	HanzoS3ObjectCreateMultipartUploadOrdinal uint32 = 10
+	// UploadPart: UploadPartRequest -> UploadPartResponse.
+	HanzoS3ObjectUploadPartOrdinal uint32 = 11
+	// CompleteMultipartUpload: CompleteMultipartUploadRequest -> CompleteMultipartUploadResponse.
+	HanzoS3ObjectCompleteMultipartUploadOrdinal uint32 = 12
+	// AbortMultipartUpload: AbortMultipartUploadRequest -> AbortMultipartUploadResponse.
+	HanzoS3ObjectAbortMultipartUploadOrdinal uint32 = 13
+	// ListParts: ListPartsRequest -> ListPartsResponse.
+	HanzoS3ObjectListPartsOrdinal uint32 = 14
 )
+
+// StatusError may be implemented by handler errors to specify the ZAP RPC
+// status code returned in the response envelope (default: rpc.StatusInternal).
+type StatusError interface {
+	error
+	RPCStatus() uint32
+}
+
+// RPCError is returned by HanzoS3ObjectClient when the server responds with a
+// non-OK ZAP RPC status.
+type RPCError struct {
+	Method string
+	Status uint32
+	Body   string
+}
+
+func (e *RPCError) Error() string {
+	if e.Body != "" {
+		return fmt.Sprintf("HanzoS3Object.%s: %s", e.Method, e.Body)
+	}
+	return fmt.Sprintf("HanzoS3Object.%s: status %d", e.Method, e.Status)
+}
 
 // HanzoS3ObjectChannel ships one Call envelope and awaits its correlated
 // Response. transport.Conn satisfies this.
 type HanzoS3ObjectChannel interface {
 	Call(envelope []byte) (rpc.Response, error)
 	// NextPromiseID allocates a call's PromiseID from the CONNECTION rather than
-	// from a per-client counter. PromiseID is the connection's demultiplexing
-	// key: the transport keys its in-flight table by it, and OpenStream already
-	// allocates stream IDs the same way. A client that numbered its own calls
-	// would restart at 1 on every construction, so two clients sharing a pooled
-	// conn collide — the transport overwrites the first waiter's slot and its
-	// response is dropped, blocking that caller for as long as its context runs.
+	// from a per-client counter so concurrent clients sharing a pooled conn
+	// never collide.
 	NextPromiseID() uint32
 }
 
 // HanzoS3ObjectClient is a typed RPC client for the HanzoS3Object service over a
-// ZAP call channel. Each call takes a fresh PromiseID from sess.
+// ZAP call channel.
 type HanzoS3ObjectClient struct {
-	ch   HanzoS3ObjectChannel
-	cap  []byte
+	ch  HanzoS3ObjectChannel
+	cap []byte
 }
 
 // NewHanzoS3ObjectClient returns a client that issues calls over ch, attaching
@@ -50,19 +91,15 @@ func NewHanzoS3ObjectClient(ch HanzoS3ObjectChannel, capability []byte) *HanzoS3
 	return &HanzoS3ObjectClient{ch: ch, cap: capability}
 }
 
-func (c *HanzoS3ObjectClient) GetObject(req []byte) (rpc.Promise, []byte, error) {
-	return c.invokeGetObject(rpc.NoTarget, req)
+// SetCapability updates the capability buffer attached to subsequent calls.
+func (c *HanzoS3ObjectClient) SetCapability(capability []byte) {
+	c.cap = capability
 }
 
-// GetObjectOn issues GetObject as a dependent call pipelined on the answer of on.
-func (c *HanzoS3ObjectClient) GetObjectOn(on rpc.Promise) (rpc.Promise, []byte, error) {
-	return c.invokeGetObject(on.ID, nil)
-}
-
-func (c *HanzoS3ObjectClient) invokeGetObject(target uint32, payload []byte) (rpc.Promise, []byte, error) {
+func (c *HanzoS3ObjectClient) invoke(method uint32, name string, target uint32, payload []byte) (rpc.Promise, []byte, error) {
 	p := rpc.Promise{ID: c.ch.NextPromiseID()}
 	resp, err := c.ch.Call(rpc.BuildRequest(rpc.Call{
-		Method:    HanzoS3ObjectGetObjectOrdinal,
+		Method:    method,
 		PromiseID: p.ID,
 		Target:    target,
 		Cap:       c.cap,
@@ -72,80 +109,146 @@ func (c *HanzoS3ObjectClient) invokeGetObject(target uint32, payload []byte) (rp
 		return p, nil, err
 	}
 	if resp.Status != rpc.StatusOK {
-		if len(resp.Body) > 0 {
-			// The server carries the handler error message in the body; surface it
-			// so callers can detect sentinels.
-			return p, nil, fmt.Errorf("HanzoS3Object.GetObject: %s", resp.Body)
-		}
-		return p, nil, fmt.Errorf("HanzoS3Object.GetObject: status %d", resp.Status)
+		return p, nil, &RPCError{Method: name, Status: resp.Status, Body: string(resp.Body)}
 	}
 	return p, resp.Body, nil
+}
+
+func (c *HanzoS3ObjectClient) GetObject(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectGetObjectOrdinal, "GetObject", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) GetObjectOn(on rpc.Promise) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectGetObjectOrdinal, "GetObject", on.ID, nil)
 }
 
 func (c *HanzoS3ObjectClient) PutObject(req []byte) (rpc.Promise, []byte, error) {
-	return c.invokePutObject(rpc.NoTarget, req)
+	return c.invoke(HanzoS3ObjectPutObjectOrdinal, "PutObject", rpc.NoTarget, req)
 }
 
-// PutObjectOn issues PutObject as a dependent call pipelined on the answer of on.
 func (c *HanzoS3ObjectClient) PutObjectOn(on rpc.Promise) (rpc.Promise, []byte, error) {
-	return c.invokePutObject(on.ID, nil)
+	return c.invoke(HanzoS3ObjectPutObjectOrdinal, "PutObject", on.ID, nil)
 }
 
-func (c *HanzoS3ObjectClient) invokePutObject(target uint32, payload []byte) (rpc.Promise, []byte, error) {
-	p := rpc.Promise{ID: c.ch.NextPromiseID()}
-	resp, err := c.ch.Call(rpc.BuildRequest(rpc.Call{
-		Method:    HanzoS3ObjectPutObjectOrdinal,
-		PromiseID: p.ID,
-		Target:    target,
-		Cap:       c.cap,
-		Payload:   payload,
-	}))
-	if err != nil {
-		return p, nil, err
-	}
-	if resp.Status != rpc.StatusOK {
-		if len(resp.Body) > 0 {
-			// The server carries the handler error message in the body; surface it
-			// so callers can detect sentinels.
-			return p, nil, fmt.Errorf("HanzoS3Object.PutObject: %s", resp.Body)
-		}
-		return p, nil, fmt.Errorf("HanzoS3Object.PutObject: status %d", resp.Status)
-	}
-	return p, resp.Body, nil
+func (c *HanzoS3ObjectClient) BucketExists(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectBucketExistsOrdinal, "BucketExists", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) MakeBucket(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectMakeBucketOrdinal, "MakeBucket", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) ListBuckets(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectListBucketsOrdinal, "ListBuckets", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) RemoveBucket(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectRemoveBucketOrdinal, "RemoveBucket", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) StatObject(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectStatObjectOrdinal, "StatObject", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) DeleteObject(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectDeleteObjectOrdinal, "DeleteObject", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) ListObjects(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectListObjectsOrdinal, "ListObjects", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) CreateMultipartUpload(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectCreateMultipartUploadOrdinal, "CreateMultipartUpload", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) UploadPart(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectUploadPartOrdinal, "UploadPart", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) CompleteMultipartUpload(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectCompleteMultipartUploadOrdinal, "CompleteMultipartUpload", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) AbortMultipartUpload(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectAbortMultipartUploadOrdinal, "AbortMultipartUpload", rpc.NoTarget, req)
+}
+
+func (c *HanzoS3ObjectClient) ListParts(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectListPartsOrdinal, "ListParts", rpc.NoTarget, req)
 }
 
 // HanzoS3ObjectHandler is the server contract for the HanzoS3Object service.
-// Each req/return value is an opaque objectwire buffer; decode with Wrap* and
-// build the reply with New*.
+// Each call receives the raw ZAP capability bytes (call.Cap, may be empty) and
+// the zero-copy objectwire request payload, and returns an objectwire response
+// payload.
 type HanzoS3ObjectHandler interface {
-	GetObject(req []byte) ([]byte, error)
-	PutObject(req []byte) ([]byte, error)
+	GetObject(cap, req []byte) ([]byte, error)
+	PutObject(cap, req []byte) ([]byte, error)
+	BucketExists(cap, req []byte) ([]byte, error)
+	MakeBucket(cap, req []byte) ([]byte, error)
+	ListBuckets(cap, req []byte) ([]byte, error)
+	RemoveBucket(cap, req []byte) ([]byte, error)
+	StatObject(cap, req []byte) ([]byte, error)
+	DeleteObject(cap, req []byte) ([]byte, error)
+	ListObjects(cap, req []byte) ([]byte, error)
+	CreateMultipartUpload(cap, req []byte) ([]byte, error)
+	UploadPart(cap, req []byte) ([]byte, error)
+	CompleteMultipartUpload(cap, req []byte) ([]byte, error)
+	AbortMultipartUpload(cap, req []byte) ([]byte, error)
+	ListParts(cap, req []byte) ([]byte, error)
+}
+
+func respond(promiseID uint32, body []byte, err error) []byte {
+	if err != nil {
+		status := uint32(rpc.StatusInternal)
+		if se, ok := err.(StatusError); ok {
+			status = se.RPCStatus()
+		}
+		return rpc.BuildResponse(status, promiseID, []byte(err.Error()))
+	}
+	return rpc.BuildResponse(rpc.StatusOK, promiseID, body)
 }
 
 // DispatchHanzoS3Object decodes a Call envelope, routes it by method ordinal to
-// h, and returns the response envelope. An unknown ordinal yields StatusNotFound;
-// a handler error yields StatusInternal.
+// h, and returns the response envelope. An unknown ordinal yields StatusNotFound.
 func DispatchHanzoS3Object(h HanzoS3ObjectHandler, envelope []byte) ([]byte, error) {
 	call, err := rpc.ParseRequest(envelope)
 	if err != nil {
 		return nil, err
 	}
+	var body []byte
 	switch call.Method {
 	case HanzoS3ObjectGetObjectOrdinal:
-		body, err := h.GetObject(call.Payload)
-		if err != nil {
-			// Carry the handler error message so the caller can reconstruct sentinels.
-			return rpc.BuildResponse(rpc.StatusInternal, call.PromiseID, []byte(err.Error())), nil
-		}
-		return rpc.BuildResponse(rpc.StatusOK, call.PromiseID, body), nil
+		body, err = h.GetObject(call.Cap, call.Payload)
 	case HanzoS3ObjectPutObjectOrdinal:
-		body, err := h.PutObject(call.Payload)
-		if err != nil {
-			// Carry the handler error message so the caller can reconstruct sentinels.
-			return rpc.BuildResponse(rpc.StatusInternal, call.PromiseID, []byte(err.Error())), nil
-		}
-		return rpc.BuildResponse(rpc.StatusOK, call.PromiseID, body), nil
+		body, err = h.PutObject(call.Cap, call.Payload)
+	case HanzoS3ObjectBucketExistsOrdinal:
+		body, err = h.BucketExists(call.Cap, call.Payload)
+	case HanzoS3ObjectMakeBucketOrdinal:
+		body, err = h.MakeBucket(call.Cap, call.Payload)
+	case HanzoS3ObjectListBucketsOrdinal:
+		body, err = h.ListBuckets(call.Cap, call.Payload)
+	case HanzoS3ObjectRemoveBucketOrdinal:
+		body, err = h.RemoveBucket(call.Cap, call.Payload)
+	case HanzoS3ObjectStatObjectOrdinal:
+		body, err = h.StatObject(call.Cap, call.Payload)
+	case HanzoS3ObjectDeleteObjectOrdinal:
+		body, err = h.DeleteObject(call.Cap, call.Payload)
+	case HanzoS3ObjectListObjectsOrdinal:
+		body, err = h.ListObjects(call.Cap, call.Payload)
+	case HanzoS3ObjectCreateMultipartUploadOrdinal:
+		body, err = h.CreateMultipartUpload(call.Cap, call.Payload)
+	case HanzoS3ObjectUploadPartOrdinal:
+		body, err = h.UploadPart(call.Cap, call.Payload)
+	case HanzoS3ObjectCompleteMultipartUploadOrdinal:
+		body, err = h.CompleteMultipartUpload(call.Cap, call.Payload)
+	case HanzoS3ObjectAbortMultipartUploadOrdinal:
+		body, err = h.AbortMultipartUpload(call.Cap, call.Payload)
+	case HanzoS3ObjectListPartsOrdinal:
+		body, err = h.ListParts(call.Cap, call.Payload)
 	default:
 		return rpc.BuildResponse(rpc.StatusNotFound, call.PromiseID, nil), nil
 	}
+	return respond(call.PromiseID, body, err), nil
 }
