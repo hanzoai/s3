@@ -278,34 +278,6 @@ func (s3opt *S3Options) startS3Server() bool {
 
 	grpcDialOption := security.LoadClientTLS(util.GetViper(), "grpc.client")
 
-	// Native ZAP S3 service for the Hanzo mesh (platform law: internal
-	// service↔service = ZAP only). Off by default; -zap.port>0 enables it.
-	// External S3 clients keep the HTTPS S3 API below — this is the in-cloud
-	// service surface, backed by the same filer.
-	if *s3opt.zapPort > 0 {
-		store := object.NewFilerStore(filerAddresses, grpcDialOption)
-		zapAddr := fmt.Sprintf(":%d", *s3opt.zapPort)
-		tlsCfg, tlsErr := pb.MustPQServerTLSConfig(util.GetViper(), "grpc.s3")
-		if tlsErr != nil {
-			glog.Fatalf("native ZAP S3 service on port %d refused (PQ-TLS required): %v", *s3opt.zapPort, tlsErr)
-		}
-		if tlsCfg != nil {
-			if _, err := object.ServeTLS("tcp", zapAddr, store, tlsCfg); err != nil {
-				glog.Errorf("native ZAP S3 PQ-TLS service on port %d failed to start (S3 HTTP unaffected): %v", *s3opt.zapPort, err)
-			} else {
-				glog.V(0).Infof("Native ZAP S3 service listening over PQ-TLS (X25519MLKEM768) on port %d", *s3opt.zapPort)
-			}
-		} else {
-			// Non-fatal: the ZAP mesh surface must never take down the critical S3
-			// HTTP path. On failure we log and keep serving HTTPS S3.
-			if _, err := object.Serve("tcp", zapAddr, store); err != nil {
-				glog.Errorf("native ZAP S3 service on port %d failed to start (S3 HTTP unaffected): %v", *s3opt.zapPort, err)
-			} else {
-				glog.V(0).Infof("Native ZAP S3 service listening on port %d (plaintext; set grpc.s3.cert/.key for PQ-TLS)", *s3opt.zapPort)
-			}
-		}
-	}
-
 	// metrics read from the filer
 	var metricsAddress string
 	var metricsIntervalSec int
@@ -402,6 +374,58 @@ func (s3opt *S3Options) startS3Server() bool {
 		glog.Fatalf("S3 API Server startup error: %v", s3ApiServer_err)
 	}
 	defer s3ApiServer.Shutdown()
+
+	// Native ZAP S3 object service (:18901) for the Hanzo mesh. Backed by the
+	// same chunked volume storage, filerClient/readerCache, and S3/IAM
+	// authorizer as the HTTP S3 gateway (:9000) for 100% parity.
+	var zapObjSrv *transport.Server
+	if *s3opt.zapPort > 0 {
+		zapStore := object.NewFilerStoreWithOptions(object.FilerStoreOptions{
+			Filers:                    filerAddresses,
+			DialOption:                grpcDialOption,
+			BucketsPath:               filerBucketsPath,
+			DataCenter:                *s3opt.dataCenter,
+			FilerGroup:                filerGroup,
+			Cipher:                    *s3opt.cipher,
+			DefaultFileMode:           defaultFileMode,
+			AllowDeleteBucketNotEmpty: *s3opt.allowDeleteBucketNotEmpty,
+			FilerClient:               s3ApiServer.FilerClient(),
+			ReaderCache:               s3ApiServer.ReaderCache(),
+		})
+		zapAuth := s3ZAPAuthorizer{s3a: s3ApiServer}
+		zapAddr := util.JoinHostPort(*s3opt.bindIp, *s3opt.zapPort)
+		tlsCfg, tlsErr := pb.MustPQServerTLSConfig(util.GetViper(), "grpc.s3")
+		if tlsErr != nil {
+			glog.Fatalf("native ZAP S3 service on port %d refused (PQ-TLS required): %v", *s3opt.zapPort, tlsErr)
+		}
+		if tlsCfg != nil {
+			var err error
+			if pb.PurePQ() {
+				zapObjSrv, err = object.ServePurePQ("tcp", zapAddr, zapStore, tlsCfg, object.WithAuthorizer(zapAuth))
+				if err != nil {
+					glog.Fatalf("native ZAP S3 Pure-PQ mTLS service on %s failed to start: %v", zapAddr, err)
+				}
+				glog.V(0).Infof("Native ZAP S3 service listening over Pure-PQ mTLS (MLKEM1024+ML-DSA) on %s", zapAddr)
+			} else {
+				zapObjSrv, err = object.ServeTLS("tcp", zapAddr, zapStore, tlsCfg, object.WithAuthorizer(zapAuth))
+				if err != nil {
+					glog.Errorf("native ZAP S3 PQ-TLS service on %s failed to start (S3 HTTP unaffected): %v", zapAddr, err)
+				} else {
+					glog.V(0).Infof("Native ZAP S3 service listening over PQ-TLS (MLKEM1024/X25519MLKEM768) on %s", zapAddr)
+				}
+			}
+		} else {
+			var err error
+			if zapObjSrv, err = object.Serve("tcp", zapAddr, zapStore, object.WithAuthorizer(zapAuth)); err != nil {
+				glog.Errorf("native ZAP S3 service on %s failed to start (S3 HTTP unaffected): %v", zapAddr, err)
+			} else {
+				glog.V(0).Infof("Native ZAP S3 service listening on %s (plaintext; set grpc.s3.cert/.key for PQ-TLS)", zapAddr)
+			}
+		}
+		if zapObjSrv != nil {
+			defer zapObjSrv.Close()
+		}
+	}
 
 	if runtime.GOOS != "windows" {
 		localSocket := *s3opt.localSocket
@@ -518,6 +542,9 @@ func (s3opt *S3Options) startS3Server() bool {
 					<-s3opt.shutdownCtx.Done()
 					httpS.Shutdown(context.Background())
 					lifecycleSrv.Close()
+					if zapObjSrv != nil {
+						zapObjSrv.Close()
+					}
 				}()
 			}
 			if err = httpS.ServeTLS(s3ApiListener, "", ""); err != nil && err != http.ErrServerClosed {
@@ -559,6 +586,9 @@ func (s3opt *S3Options) startS3Server() bool {
 				<-s3opt.shutdownCtx.Done()
 				httpS.Shutdown(context.Background())
 				lifecycleSrv.Close()
+				if zapObjSrv != nil {
+					zapObjSrv.Close()
+				}
 			}()
 		}
 		if err = httpS.Serve(s3ApiListener); err != nil && err != http.ErrServerClosed {
@@ -608,4 +638,18 @@ func (s3opt *S3Options) deriveS3AdvertisedEndpoint() string {
 		}
 	}
 	return fmt.Sprintf("%s://%s", scheme, util.JoinHostPort(host, port))
+}
+
+// s3ZAPAuthorizer bridges S3ApiServer's IAM + bucket policy engine onto the
+// native ZAP object service's Authorizer and BucketFilter contracts.
+type s3ZAPAuthorizer struct {
+	s3a *s3api.S3ApiServer
+}
+
+func (a s3ZAPAuthorizer) Authorize(ctx context.Context, creds object.Credentials, action, bucket, key string) error {
+	return a.s3a.AuthorizeCredentials(ctx, creds.AccessKey, creds.SecretKey, creds.SessionToken, action, bucket, key)
+}
+
+func (a s3ZAPAuthorizer) CanListBucket(ctx context.Context, creds object.Credentials, bucket string) bool {
+	return a.s3a.CanListBucketCredentials(ctx, creds.AccessKey, creds.SecretKey, creds.SessionToken, bucket)
 }

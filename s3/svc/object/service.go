@@ -1,96 +1,789 @@
-// Package object is S3's native ZAP service — the interface internal Hanzo
-// services use to talk to S3 over the mesh (zero-copy ZAP, never HTTP). The
-// external HTTPS S3 API stays only for outside S3 clients (aws-sdk/rclone);
-// in-cloud callers (team-go, cloud, commerce, …) use this.
+// Copyright (C) 2026, Hanzo AI Inc. All rights reserved.
+// See the file LICENSE for licensing terms.
 //
-// It is the reference implementation of the platform law (internal = ZAP only):
-// requests/responses are zero-copy ZAP schemas (s3/wire/object), carried over
-// the canonical zap-proto.io/go transport and dispatched by the
-// generated HanzoS3Object service — the SAME wire hanzo and lux share. No
-// struct, no marshal, no protobuf, no per-service one-off transport.
+// Package object is S3's native ZAP service — the interface internal Hanzo
+// services (hanzo-cloud, team-go, commerce, ...) use to talk to S3 over the
+// mesh (zero-copy ZAP over Pure-PQ mTLS, never HTTP). External HTTPS S3 (:9000)
+// stays for outside S3 clients; in-cloud callers use :18901 with full parity.
 package object
 
 import (
+	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
 
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 	objectwire "hanzo.ai/s3/s3/wire/object"
 	"zap-proto.io/go/transport"
 )
 
-// ObjectStore is the backend the ZAP service delegates to. The real S3 engine
-// (filer + volumes) implements this (FilerStore); tests use an in-memory map.
-type ObjectStore interface {
-	Get(bucket, key string) (data []byte, contentType, etag string, err error)
-	Put(bucket, key string, data []byte, contentType string) (etag string, err error)
+// Action names matching s3/s3api/s3_constants for per-bucket IAM authorization.
+const (
+	ActionRead         = s3_constants.ACTION_READ
+	ActionWrite        = s3_constants.ACTION_WRITE
+	ActionList         = s3_constants.ACTION_LIST
+	ActionAdmin        = s3_constants.ACTION_ADMIN
+	ActionDeleteBucket = s3_constants.ACTION_DELETE_BUCKET
+)
+
+// Credentials holds S3 AccessKey / SecretKey / optional SessionToken carried in
+// rpc.Call.Cap on every ZAP RPC.
+type Credentials struct {
+	AccessKey    string
+	SecretKey    string
+	SessionToken string
 }
 
-// handler adapts an ObjectStore to the generated HanzoS3ObjectHandler: it Wraps
-// each request buffer into its zero-copy view, calls the store, and builds the
-// response buffer directly.
-type handler struct{ store ObjectStore }
+// Authorizer enforces S3/IAM authorization on every ZAP RPC before the store is
+// invoked. A nil Authorizer allows all authenticated mTLS peers (loopback/test
+// or open cluster mode).
+type Authorizer interface {
+	Authorize(ctx context.Context, creds Credentials, action, bucket, key string) error
+}
 
-func (h handler) GetObject(req []byte) ([]byte, error) {
+// BucketFilter may optionally be implemented by an Authorizer to filter the
+// results of ListBuckets to only the buckets visible to creds (matching s3api).
+type BucketFilter interface {
+	CanListBucket(ctx context.Context, creds Credentials, bucket string) bool
+}
+
+// AuthorizerFunc adapts a plain function into an Authorizer.
+type AuthorizerFunc func(ctx context.Context, creds Credentials, action, bucket, key string) error
+
+func (f AuthorizerFunc) Authorize(ctx context.Context, creds Credentials, action, bucket, key string) error {
+	return f(ctx, creds, action, bucket, key)
+}
+
+// BucketInfo describes one S3 bucket.
+type BucketInfo struct {
+	Name         string
+	CreationDate time.Time
+}
+
+// ObjectInfo describes one S3 object's metadata.
+type ObjectInfo struct {
+	Key          string
+	Size         int64
+	ETag         string
+	ContentType  string
+	CacheControl string
+	Metadata     map[string]string
+	LastModified time.Time
+}
+
+// GetOptions configures a GetObject call.
+type GetOptions struct {
+	// HasRange requests a byte range. RangeStart is 0-based inclusive.
+	// RangeEnd is inclusive when >= RangeStart, or < 0 for read-to-end.
+	// When RangeStart < 0 and RangeEnd > 0, it requests the last RangeEnd bytes.
+	HasRange    bool
+	RangeStart  int64
+	RangeEnd    int64
+	IfMatch     string
+	IfNoneMatch string
+}
+
+// GetResult is the response of GetObject.
+type GetResult struct {
+	ObjectInfo
+	Data              []byte
+	IsPartial         bool
+	ContentRangeStart int64
+	ContentRangeEnd   int64
+}
+
+// PutOptions configures PutObject and CreateMultipartUpload.
+type PutOptions struct {
+	ContentType  string
+	CacheControl string
+	Metadata     map[string]string
+	// IfMatch requires the current object's ETag to equal this value.
+	IfMatch string
+	// IfNoneMatch ("*" or an ETag) rejects the write when the condition holds.
+	IfNoneMatch string
+}
+
+// PutResult is returned by PutObject and CompleteMultipartUpload.
+type PutResult struct {
+	ETag         string
+	Size         int64
+	LastModified time.Time
+}
+
+// ListOptions configures ListObjects.
+type ListOptions struct {
+	Prefix    string
+	Delimiter string
+	Marker    string
+	MaxKeys   uint32
+}
+
+// ListResult is returned by ListObjects.
+type ListResult struct {
+	Objects        []ObjectInfo
+	CommonPrefixes []string
+	NextMarker     string
+	IsTruncated    bool
+}
+
+// CompletedPart identifies one uploaded part during CompleteMultipartUpload.
+type CompletedPart struct {
+	PartNumber uint32
+	ETag       string
+}
+
+// PartInfo describes an uploaded multipart part.
+type PartInfo struct {
+	PartNumber   uint32
+	ETag         string
+	Size         int64
+	LastModified time.Time
+}
+
+// ListPartsResult is returned by ListParts.
+type ListPartsResult struct {
+	Parts                []PartInfo
+	IsTruncated          bool
+	NextPartNumberMarker uint32
+}
+
+// ObjectStore is the backend the ZAP service delegates to. FilerStore backs it
+// with the real Hanzo S3 filer + chunked volume servers; tests may also supply
+// an in-memory store.
+type ObjectStore interface {
+	BucketExists(ctx context.Context, bucket string) (bool, error)
+	MakeBucket(ctx context.Context, bucket, region string) error
+	ListBuckets(ctx context.Context) ([]BucketInfo, error)
+	RemoveBucket(ctx context.Context, bucket string, force bool) error
+	Stat(ctx context.Context, bucket, key string) (ObjectInfo, error)
+	Get(ctx context.Context, bucket, key string, opts GetOptions) (GetResult, error)
+	Put(ctx context.Context, bucket, key string, data []byte, opts PutOptions) (PutResult, error)
+	Delete(ctx context.Context, bucket, key string) (bool, error)
+	List(ctx context.Context, bucket string, opts ListOptions) (ListResult, error)
+	CreateMultipartUpload(ctx context.Context, bucket, key string, opts PutOptions) (string, error)
+	UploadPart(ctx context.Context, bucket, key, uploadID string, partNumber uint32, data []byte) (PartInfo, error)
+	CompleteMultipartUpload(ctx context.Context, bucket, key, uploadID string, parts []CompletedPart) (PutResult, error)
+	AbortMultipartUpload(ctx context.Context, bucket, key, uploadID string) error
+	ListParts(ctx context.Context, bucket, key, uploadID string, marker, maxParts uint32) (ListPartsResult, error)
+}
+
+// ServerOption configures the ZAP object service dispatcher.
+type ServerOption func(*serverConfig)
+
+type serverConfig struct {
+	authorizer Authorizer
+}
+
+// WithAuthorizer attaches an S3/IAM Authorizer evaluated on every RPC.
+func WithAuthorizer(a Authorizer) ServerOption {
+	return func(c *serverConfig) { c.authorizer = a }
+}
+
+// handler adapts an ObjectStore + optional Authorizer to the generated
+// HanzoS3ObjectHandler contract.
+type handler struct {
+	store ObjectStore
+	auth  Authorizer
+}
+
+func decodeCredentials(capBytes []byte) (Credentials, error) {
+	if len(capBytes) == 0 {
+		return Credentials{}, nil
+	}
+	v, err := objectwire.WrapAuthCapability(capBytes)
+	if err != nil {
+		return Credentials{}, Errorf(ErrAccessDenied, "malformed auth capability: %v", err)
+	}
+	return Credentials{
+		AccessKey:    v.AccessKey(),
+		SecretKey:    v.SecretKey(),
+		SessionToken: v.SessionToken(),
+	}, nil
+}
+
+func (h handler) authorize(ctx context.Context, capBytes []byte, action, bucket, key string) (Credentials, error) {
+	creds, err := decodeCredentials(capBytes)
+	if err != nil {
+		return Credentials{}, err
+	}
+	if h.auth == nil {
+		return creds, nil
+	}
+	if err := h.auth.Authorize(ctx, creds, action, bucket, key); err != nil {
+		if ErrorCode(err) != "" {
+			return creds, err
+		}
+		return creds, Errorf(ErrAccessDenied, "%v", err)
+	}
+	return creds, nil
+}
+
+func metaToWire(m map[string]string) []objectwire.MetadataEntryInput {
+	if len(m) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]objectwire.MetadataEntryInput, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, objectwire.MetadataEntryInput{Key: k, Value: m[k]})
+	}
+	return out
+}
+
+func readMetaList(n int, at func(int) objectwire.MetadataEntry) map[string]string {
+	if n == 0 {
+		return nil
+	}
+	out := make(map[string]string, n)
+	for i := 0; i < n; i++ {
+		e := at(i)
+		k := strings.ToLower(strings.TrimSpace(e.Key()))
+		if k != "" {
+			out[k] = e.Value()
+		}
+	}
+	return out
+}
+
+func objectInfoToWire(in ObjectInfo) objectwire.ObjectInfoInput {
+	var mod int64
+	if !in.LastModified.IsZero() {
+		mod = in.LastModified.Unix()
+	}
+	return objectwire.ObjectInfoInput{
+		Key:              in.Key,
+		Etag:             in.ETag,
+		ContentType:      in.ContentType,
+		CacheControl:     in.CacheControl,
+		Size:             in.Size,
+		LastModifiedUnix: mod,
+		Metadata:         metaToWire(in.Metadata),
+	}
+}
+
+func (h handler) GetObject(capBytes, req []byte) ([]byte, error) {
 	v, err := objectwire.WrapGetObjectRequest(req)
 	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode GetObjectRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionRead, v.Bucket(), v.Key()); err != nil {
 		return nil, err
 	}
-	data, ct, etag, err := h.store.Get(v.Bucket(), v.Key())
+	res, err := h.store.Get(ctx, v.Bucket(), v.Key(), GetOptions{
+		HasRange:    v.HasRange(),
+		RangeStart:  v.RangeStart(),
+		RangeEnd:    v.RangeEnd(),
+		IfMatch:     v.IfMatch(),
+		IfNoneMatch: v.IfNoneMatch(),
+	})
 	if err != nil {
 		return nil, err
 	}
+	var mod int64
+	if !res.LastModified.IsZero() {
+		mod = res.LastModified.Unix()
+	}
 	return objectwire.NewGetObjectResponse(objectwire.GetObjectResponseInput{
-		Data: data, ContentType: ct, Etag: etag,
+		Data:              res.Data,
+		ContentType:       res.ContentType,
+		Etag:              res.ETag,
+		CacheControl:      res.CacheControl,
+		Size:              res.Size,
+		LastModifiedUnix:  mod,
+		Metadata:          metaToWire(res.Metadata),
+		ContentRangeStart: res.ContentRangeStart,
+		ContentRangeEnd:   res.ContentRangeEnd,
+		IsPartial:         res.IsPartial,
 	}), nil
 }
 
-func (h handler) PutObject(req []byte) ([]byte, error) {
+func (h handler) PutObject(capBytes, req []byte) ([]byte, error) {
 	v, err := objectwire.WrapPutObjectRequest(req)
 	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode PutObjectRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionWrite, v.Bucket(), v.Key()); err != nil {
 		return nil, err
 	}
-	etag, err := h.store.Put(v.Bucket(), v.Key(), v.Data(), v.ContentType())
+	ml := v.Metadata()
+	meta := readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
+		return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
+	})
+	res, err := h.store.Put(ctx, v.Bucket(), v.Key(), v.Data(), PutOptions{
+		ContentType:  v.ContentType(),
+		CacheControl: v.CacheControl(),
+		Metadata:     meta,
+		IfMatch:      v.IfMatch(),
+		IfNoneMatch:  v.IfNoneMatch(),
+	})
 	if err != nil {
 		return nil, err
 	}
-	return objectwire.NewPutObjectResponse(objectwire.PutObjectResponseInput{Etag: etag}), nil
+	var mod int64
+	if !res.LastModified.IsZero() {
+		mod = res.LastModified.Unix()
+	}
+	return objectwire.NewPutObjectResponse(objectwire.PutObjectResponseInput{
+		Etag:             res.ETag,
+		Size:             res.Size,
+		LastModifiedUnix: mod,
+	}), nil
 }
 
-// Dispatch is the HanzoS3Object server dispatch bound to store — pass it to
-// transport.Listen. Exposed so callers can compose it (e.g. behind TLS).
-func Dispatch(store ObjectStore) transport.Dispatch {
-	h := handler{store: store}
+func (h handler) BucketExists(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapBucketExistsRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode BucketExistsRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionRead, v.Bucket(), ""); err != nil {
+		return nil, err
+	}
+	exists, err := h.store.BucketExists(ctx, v.Bucket())
+	if err != nil {
+		return nil, err
+	}
+	return objectwire.NewBucketExistsResponse(objectwire.BucketExistsResponseInput{Exists: exists}), nil
+}
+
+func (h handler) MakeBucket(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapMakeBucketRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode MakeBucketRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionAdmin, v.Bucket(), ""); err != nil {
+		return nil, err
+	}
+	if err := h.store.MakeBucket(ctx, v.Bucket(), v.Region()); err != nil {
+		return nil, err
+	}
+	return objectwire.NewMakeBucketResponse(objectwire.MakeBucketResponseInput{Created: true}), nil
+}
+
+func (h handler) ListBuckets(capBytes, req []byte) ([]byte, error) {
+	if _, err := objectwire.WrapListBucketsRequest(req); err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode ListBucketsRequest: %v", err)
+	}
+	ctx := context.Background()
+	creds, err := h.authorize(ctx, capBytes, ActionList, "", "")
+	if err != nil {
+		return nil, err
+	}
+	buckets, err := h.store.ListBuckets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filter, hasFilter := h.auth.(BucketFilter)
+	out := make([]objectwire.BucketInfoInput, 0, len(buckets))
+	for _, b := range buckets {
+		if hasFilter && !filter.CanListBucket(ctx, creds, b.Name) {
+			continue
+		}
+		var ts int64
+		if !b.CreationDate.IsZero() {
+			ts = b.CreationDate.Unix()
+		}
+		out = append(out, objectwire.BucketInfoInput{Name: b.Name, CreationDateUnix: ts})
+	}
+	return objectwire.NewListBucketsResponse(objectwire.ListBucketsResponseInput{Buckets: out}), nil
+}
+
+func (h handler) RemoveBucket(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapRemoveBucketRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode RemoveBucketRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionDeleteBucket, v.Bucket(), ""); err != nil {
+		return nil, err
+	}
+	if err := h.store.RemoveBucket(ctx, v.Bucket(), v.Force()); err != nil {
+		return nil, err
+	}
+	return objectwire.NewRemoveBucketResponse(), nil
+}
+
+func (h handler) StatObject(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapStatObjectRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode StatObjectRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionRead, v.Bucket(), v.Key()); err != nil {
+		return nil, err
+	}
+	info, err := h.store.Stat(ctx, v.Bucket(), v.Key())
+	if err != nil {
+		return nil, err
+	}
+	return objectwire.NewStatObjectResponse(objectInfoToWire(info)), nil
+}
+
+func (h handler) DeleteObject(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapDeleteObjectRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode DeleteObjectRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionWrite, v.Bucket(), v.Key()); err != nil {
+		return nil, err
+	}
+	deleted, err := h.store.Delete(ctx, v.Bucket(), v.Key())
+	if err != nil {
+		return nil, err
+	}
+	return objectwire.NewDeleteObjectResponse(objectwire.DeleteObjectResponseInput{Deleted: deleted}), nil
+}
+
+func (h handler) ListObjects(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapListObjectsRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode ListObjectsRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionList, v.Bucket(), v.Prefix()); err != nil {
+		return nil, err
+	}
+	res, err := h.store.List(ctx, v.Bucket(), ListOptions{
+		Prefix:    v.Prefix(),
+		Delimiter: v.Delimiter(),
+		Marker:    v.Marker(),
+		MaxKeys:   v.MaxKeys(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	objs := make([]objectwire.ObjectInfoInput, 0, len(res.Objects))
+	for _, o := range res.Objects {
+		objs = append(objs, objectInfoToWire(o))
+	}
+	return objectwire.NewListObjectsResponse(objectwire.ListObjectsResponseInput{
+		Objects:        objs,
+		CommonPrefixes: res.CommonPrefixes,
+		NextMarker:     res.NextMarker,
+		IsTruncated:    res.IsTruncated,
+	}), nil
+}
+
+func (h handler) CreateMultipartUpload(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapCreateMultipartUploadRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode CreateMultipartUploadRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionWrite, v.Bucket(), v.Key()); err != nil {
+		return nil, err
+	}
+	ml := v.Metadata()
+	meta := readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
+		return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
+	})
+	id, err := h.store.CreateMultipartUpload(ctx, v.Bucket(), v.Key(), PutOptions{
+		ContentType:  v.ContentType(),
+		CacheControl: v.CacheControl(),
+		Metadata:     meta,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return objectwire.NewCreateMultipartUploadResponse(objectwire.CreateMultipartUploadResponseInput{UploadId: id}), nil
+}
+
+func (h handler) UploadPart(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapUploadPartRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode UploadPartRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionWrite, v.Bucket(), v.Key()); err != nil {
+		return nil, err
+	}
+	info, err := h.store.UploadPart(ctx, v.Bucket(), v.Key(), v.UploadId(), v.PartNumber(), v.Data())
+	if err != nil {
+		return nil, err
+	}
+	return objectwire.NewUploadPartResponse(objectwire.UploadPartResponseInput{
+		Etag: info.ETag,
+		Size: info.Size,
+	}), nil
+}
+
+func (h handler) CompleteMultipartUpload(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapCompleteMultipartUploadRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode CompleteMultipartUploadRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionWrite, v.Bucket(), v.Key()); err != nil {
+		return nil, err
+	}
+	pl := v.Parts()
+	parts := make([]CompletedPart, 0, pl.Length())
+	for i := 0; i < pl.Length(); i++ {
+		p := objectwire.CompletedPartFromObject(pl.ObjectAt(i))
+		parts = append(parts, CompletedPart{PartNumber: p.PartNumber(), ETag: p.Etag()})
+	}
+	res, err := h.store.CompleteMultipartUpload(ctx, v.Bucket(), v.Key(), v.UploadId(), parts)
+	if err != nil {
+		return nil, err
+	}
+	var mod int64
+	if !res.LastModified.IsZero() {
+		mod = res.LastModified.Unix()
+	}
+	return objectwire.NewCompleteMultipartUploadResponse(objectwire.CompleteMultipartUploadResponseInput{
+		Etag:             res.ETag,
+		Size:             res.Size,
+		LastModifiedUnix: mod,
+	}), nil
+}
+
+func (h handler) AbortMultipartUpload(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapAbortMultipartUploadRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode AbortMultipartUploadRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionWrite, v.Bucket(), v.Key()); err != nil {
+		return nil, err
+	}
+	if err := h.store.AbortMultipartUpload(ctx, v.Bucket(), v.Key(), v.UploadId()); err != nil {
+		return nil, err
+	}
+	return objectwire.NewAbortMultipartUploadResponse(), nil
+}
+
+func (h handler) ListParts(capBytes, req []byte) ([]byte, error) {
+	v, err := objectwire.WrapListPartsRequest(req)
+	if err != nil {
+		return nil, Errorf(ErrInvalidArgument, "decode ListPartsRequest: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := h.authorize(ctx, capBytes, ActionRead, v.Bucket(), v.Key()); err != nil {
+		return nil, err
+	}
+	res, err := h.store.ListParts(ctx, v.Bucket(), v.Key(), v.UploadId(), v.PartNumberMarker(), v.MaxParts())
+	if err != nil {
+		return nil, err
+	}
+	parts := make([]objectwire.PartInfoInput, 0, len(res.Parts))
+	for _, p := range res.Parts {
+		var mod int64
+		if !p.LastModified.IsZero() {
+			mod = p.LastModified.Unix()
+		}
+		parts = append(parts, objectwire.PartInfoInput{
+			PartNumber:       p.PartNumber,
+			Etag:             p.ETag,
+			Size:             p.Size,
+			LastModifiedUnix: mod,
+		})
+	}
+	return objectwire.NewListPartsResponse(objectwire.ListPartsResponseInput{
+		Parts:                parts,
+		IsTruncated:          res.IsTruncated,
+		NextPartNumberMarker: res.NextPartNumberMarker,
+	}), nil
+}
+
+// Dispatch returns the HanzoS3Object server dispatch bound to store.
+func Dispatch(store ObjectStore, opts ...ServerOption) transport.Dispatch {
+	var cfg serverConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	h := handler{store: store, auth: cfg.authorizer}
 	return func(envelope []byte) ([]byte, error) {
 		return objectwire.DispatchHanzoS3Object(h, envelope)
 	}
 }
 
-// ServeTLS starts the native ZAP S3 service over PQ-secured TLS — the default
-// for the production mesh. conf must carry the service certificate (from KMS);
-// it is wrapped with transport.PQTLSConfig so the X25519MLKEM768 hybrid (PQ
-// X-Wing) is REQUIRED — a classical-only peer fails the handshake, no downgrade.
-func ServeTLS(network, addr string, store ObjectStore, conf *tls.Config) (*transport.Server, error) {
-	return transport.ListenTLS(network, addr, conf, Dispatch(store))
+// validatePurePQServerConfig fails closed unless conf carries FIPS 204 ML-DSA
+// server credentials and a client CA pool for mutual authentication.
+func validatePurePQServerConfig(conf *tls.Config) (*tls.Config, error) {
+	if conf == nil {
+		return nil, fmt.Errorf("%w: nil server TLS config", transport.ErrPurePQRequired)
+	}
+	if len(conf.Certificates) == 0 && conf.GetCertificate == nil {
+		return nil, fmt.Errorf("%w: server certificate required", transport.ErrPurePQRequired)
+	}
+	for i, cert := range conf.Certificates {
+		if err := validateMLDSACert(cert, fmt.Sprintf("server cert[%d]", i)); err != nil {
+			return nil, err
+		}
+	}
+	if conf.ClientCAs == nil {
+		return nil, fmt.Errorf("%w: ClientCAs required for mutual Pure-PQ mTLS (fail-closed)", transport.ErrPurePQRequired)
+	}
+	cloned := conf.Clone()
+	cloned.ClientAuth = tls.RequireAndVerifyClientCert
+	return cloned, nil
 }
 
-// Serve starts the native ZAP S3 service over plaintext on network/addr (e.g.
-// "tcp", ":18901"), backed by store. This is the loopback/test path — the
-// production mesh uses ServeTLS (PQ X-Wing). Returns the running server.
-func Serve(network, addr string, store ObjectStore) (*transport.Server, error) {
-	return transport.Listen(network, addr, Dispatch(store))
+func validatePurePQClientConfig(conf *tls.Config) error {
+	if conf == nil {
+		return fmt.Errorf("%w: nil client TLS config", transport.ErrPurePQRequired)
+	}
+	for i, cert := range conf.Certificates {
+		if err := validateMLDSACert(cert, fmt.Sprintf("client cert[%d]", i)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// Client is the typed S3 ZAP service client internal services hold. It owns the
-// transport connection to one S3 endpoint.
+func validateMLDSACert(cert tls.Certificate, label string) error {
+	if len(cert.Certificate) == 0 {
+		if cert.Leaf != nil {
+			if !transport.IsPQCert(cert.Leaf) {
+				return fmt.Errorf("%w: %s uses %v/%v, want FIPS 204 ML-DSA", transport.ErrPurePQRequired, label, cert.Leaf.PublicKeyAlgorithm, cert.Leaf.SignatureAlgorithm)
+			}
+			return nil
+		}
+		return fmt.Errorf("%w: %s is empty", transport.ErrPurePQRequired, label)
+	}
+	for i, der := range cert.Certificate {
+		parsed, err := x509.ParseCertificate(der)
+		if err != nil {
+			return fmt.Errorf("%w: parse %s[%d]: %v", transport.ErrPurePQRequired, label, i, err)
+		}
+		if !transport.IsPQCert(parsed) {
+			return fmt.Errorf("%w: %s[%d] uses %v/%v, want FIPS 204 ML-DSA", transport.ErrPurePQRequired, label, i, parsed.PublicKeyAlgorithm, parsed.SignatureAlgorithm)
+		}
+	}
+	return nil
+}
+
+// ServePurePQ starts the native ZAP S3 service over fail-closed 100% Pure-PQ
+// mTLS (TLS 1.3 + MLKEM1024 + FIPS 204 ML-DSA certificates, mutual client-cert
+// verification required; classical P-256/RSA/ECDSA peers and curves are rejected).
+func ServePurePQ(network, addr string, store ObjectStore, conf *tls.Config, opts ...ServerOption) (*transport.Server, error) {
+	checked, err := validatePurePQServerConfig(conf)
+	if err != nil {
+		return nil, err
+	}
+	return transport.ListenPurePQ(network, addr, checked, Dispatch(store, opts...))
+}
+
+// ServeTLS starts the native ZAP S3 service over PQ-secured TLS (TLS 1.3
+// preferring MLKEM1024 with X25519MLKEM768 fallback; zero classical curves).
+func ServeTLS(network, addr string, store ObjectStore, conf *tls.Config, opts ...ServerOption) (*transport.Server, error) {
+	if conf == nil {
+		return nil, fmt.Errorf("%w: nil server TLS config", transport.ErrPQRequired)
+	}
+	return transport.ListenTLS(network, addr, conf, Dispatch(store, opts...))
+}
+
+// Serve starts the native ZAP S3 service over plaintext on network/addr.
+// Loopback/test path only; production mesh uses ServePurePQ / ServeTLS.
+func Serve(network, addr string, store ObjectStore, opts ...ServerOption) (*transport.Server, error) {
+	return transport.Listen(network, addr, Dispatch(store, opts...))
+}
+
+// ClientInterface is the typed S3 ZAP client surface that in-cloud drivers
+// (including hanzo-cloud internal/driver/s3) consume.
+type ClientInterface interface {
+	Close() error
+	Ready(ctx context.Context) error
+	TLSState() *tls.ConnectionState
+	VerifyPQ() error
+	VerifyPurePQ() error
+
+	BucketExists(bucket string) (bool, error)
+	MakeBucket(bucket, region string) error
+	ListBuckets() ([]BucketInfo, error)
+	RemoveBucket(bucket string, force bool) error
+
+	StatObject(bucket, key string) (ObjectInfo, error)
+	GetObject(bucket, key string) (data []byte, contentType, etag string, err error)
+	GetObjectWithOptions(bucket, key string, opts GetOptions) (GetResult, error)
+	PutObject(bucket, key string, data []byte, contentType string) (etag string, err error)
+	PutObjectWithOptions(bucket, key string, data []byte, opts PutOptions) (PutResult, error)
+	DeleteObject(bucket, key string) (bool, error)
+	ListObjects(bucket string, opts ListOptions) (ListResult, error)
+
+	CreateMultipartUpload(bucket, key string, opts PutOptions) (string, error)
+	UploadPart(bucket, key, uploadID string, partNumber uint32, data []byte) (PartInfo, error)
+	CompleteMultipartUpload(bucket, key, uploadID string, parts []CompletedPart) (PutResult, error)
+	AbortMultipartUpload(bucket, key, uploadID string) error
+	ListParts(bucket, key, uploadID string, marker, maxParts uint32) (ListPartsResult, error)
+}
+
+var _ ClientInterface = (*Client)(nil)
+
+// ClientOption configures a ZAP S3 Client.
+type ClientOption func(*clientConfig)
+
+type clientConfig struct {
+	cap []byte
+}
+
+// WithCredentials attaches S3 AccessKey/SecretKey credentials to every RPC via
+// rpc.Call.Cap.
+func WithCredentials(accessKey, secretKey string) ClientOption {
+	return WithSessionCredentials(accessKey, secretKey, "")
+}
+
+// WithSessionCredentials attaches S3 AccessKey/SecretKey/SessionToken
+// credentials to every RPC via rpc.Call.Cap.
+func WithSessionCredentials(accessKey, secretKey, sessionToken string) ClientOption {
+	capBytes := objectwire.NewAuthCapability(objectwire.AuthCapabilityInput{
+		AccessKey:    accessKey,
+		SecretKey:    secretKey,
+		SessionToken: sessionToken,
+	})
+	return func(c *clientConfig) { c.cap = capBytes }
+}
+
+// Client is the typed S3 ZAP service client internal services hold.
 type Client struct {
 	conn transport.Conn
 	rpc  *objectwire.HanzoS3ObjectClient
 }
 
-// DialTLS connects to the S3 ZAP service at addr (e.g. "s3.hanzo.svc:18901")
-// over PQ-secured TLS — the default for the production mesh. conf carries the
-// client trust (RootCAs from KMS); it is wrapped with transport.PQTLSConfig so
-// the session key rides X25519MLKEM768 (PQ X-Wing) or the handshake fails.
-func DialTLS(network, addr string, conf *tls.Config) (*Client, error) {
+func newClientWithOptions(conn transport.Conn, opts ...ClientOption) *Client {
+	var cfg clientConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	return &Client{conn: conn, rpc: objectwire.NewHanzoS3ObjectClient(conn, cfg.cap)}
+}
+
+// DialPurePQ connects to addr over fail-closed Pure-PQ mTLS (TLS 1.3 +
+// MLKEM1024 + FIPS 204 ML-DSA certificates) and verifies the negotiated state.
+func DialPurePQ(network, addr string, conf *tls.Config, opts ...ClientOption) (*Client, error) {
+	if err := validatePurePQClientConfig(conf); err != nil {
+		return nil, err
+	}
+	conn, err := transport.DialPurePQ(network, addr, conf)
+	if err != nil {
+		return nil, err
+	}
+	if err := transport.VerifyPurePQTLSState(conn.TLS()); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return newClientWithOptions(conn, opts...), nil
+}
+
+// DialTLS connects to addr over PQ-secured TLS (MLKEM1024 / X25519MLKEM768)
+// and verifies the negotiated PQ curve.
+func DialTLS(network, addr string, conf *tls.Config, opts ...ClientOption) (*Client, error) {
 	conn, err := transport.DialTLS(network, addr, conf)
 	if err != nil {
 		return nil, err
@@ -99,53 +792,415 @@ func DialTLS(network, addr string, conf *tls.Config) (*Client, error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	return &Client{conn: conn, rpc: objectwire.NewHanzoS3ObjectClient(conn, nil)}, nil
+	return newClientWithOptions(conn, opts...), nil
 }
 
-// Dial connects to the S3 ZAP service over plaintext TCP — the loopback/test
-// path. The production mesh uses DialTLS (PQ X-Wing).
-func Dial(network, addr string) (*Client, error) {
+// Dial connects to addr over plaintext TCP (loopback/test path only).
+func Dial(network, addr string, opts ...ClientOption) (*Client, error) {
 	conn, err := transport.Dial(network, addr)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{conn: conn, rpc: objectwire.NewHanzoS3ObjectClient(conn, nil)}, nil
+	return newClientWithOptions(conn, opts...), nil
 }
 
-// NewClient wraps an already-established transport.Conn (TCP, Unix, or PQ-TLS).
-func NewClient(conn transport.Conn) *Client {
-	return &Client{conn: conn, rpc: objectwire.NewHanzoS3ObjectClient(conn, nil)}
+// NewClient wraps an already-established transport.Conn.
+func NewClient(conn transport.Conn, opts ...ClientOption) *Client {
+	return newClientWithOptions(conn, opts...)
 }
 
 // Close releases the underlying connection.
 func (c *Client) Close() error { return c.conn.Close() }
 
-// GetObject fetches an object over ZAP.
+// TLSState returns the underlying TLS connection state, or nil on plaintext.
+func (c *Client) TLSState() *tls.ConnectionState { return c.conn.TLS() }
+
+// VerifyPQ checks that the connection negotiated TLS 1.3 with a PQ KEM
+// (MLKEM1024 or X25519MLKEM768).
+func (c *Client) VerifyPQ() error { return transport.VerifyPQTLSState(c.conn.TLS()) }
+
+// VerifyPurePQ checks that the connection negotiated 100% Pure-PQ TLS 1.3
+// (MLKEM1024 + FIPS 204 ML-DSA certificates).
+func (c *Client) VerifyPurePQ() error { return transport.VerifyPurePQTLSState(c.conn.TLS()) }
+
+// Ready checks live end-to-end readiness of the S3 ZAP server (used by
+// hanzo-cloud internal/driver/s3 startup & health probes).
+func (c *Client) Ready(ctx context.Context) error {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	type result struct{ err error }
+	done := make(chan result, 1)
+	go func() {
+		_, err := c.ListBuckets()
+		done <- result{err: err}
+	}()
+	if ctx == nil {
+		return (<-done).err
+	}
+	select {
+	case r := <-done:
+		return r.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (c *Client) BucketExists(bucket string) (bool, error) {
+	req := objectwire.NewBucketExistsRequest(objectwire.BucketExistsRequestInput{Bucket: bucket})
+	_, body, err := c.rpc.BucketExists(req)
+	if err != nil {
+		return false, decodeRPCError(err)
+	}
+	resp, err := objectwire.WrapBucketExistsResponse(body)
+	if err != nil {
+		return false, err
+	}
+	return resp.Exists(), nil
+}
+
+func (c *Client) MakeBucket(bucket, region string) error {
+	req := objectwire.NewMakeBucketRequest(objectwire.MakeBucketRequestInput{Bucket: bucket, Region: region})
+	_, _, err := c.rpc.MakeBucket(req)
+	return decodeRPCError(err)
+}
+
+func (c *Client) ListBuckets() ([]BucketInfo, error) {
+	_, body, err := c.rpc.ListBuckets(objectwire.NewListBucketsRequest())
+	if err != nil {
+		return nil, decodeRPCError(err)
+	}
+	resp, err := objectwire.WrapListBucketsResponse(body)
+	if err != nil {
+		return nil, err
+	}
+	bl := resp.Buckets()
+	out := make([]BucketInfo, 0, bl.Length())
+	for i := 0; i < bl.Length(); i++ {
+		b := objectwire.BucketInfoFromObject(bl.ObjectAt(i))
+		var created time.Time
+		if ts := b.CreationDateUnix(); ts > 0 {
+			created = time.Unix(ts, 0).UTC()
+		}
+		out = append(out, BucketInfo{Name: b.Name(), CreationDate: created})
+	}
+	return out, nil
+}
+
+func (c *Client) RemoveBucket(bucket string, force bool) error {
+	req := objectwire.NewRemoveBucketRequest(objectwire.RemoveBucketRequestInput{Bucket: bucket, Force: force})
+	_, _, err := c.rpc.RemoveBucket(req)
+	return decodeRPCError(err)
+}
+
+func (c *Client) StatObject(bucket, key string) (ObjectInfo, error) {
+	req := objectwire.NewStatObjectRequest(objectwire.StatObjectRequestInput{Bucket: bucket, Key: key})
+	_, body, err := c.rpc.StatObject(req)
+	if err != nil {
+		return ObjectInfo{}, decodeRPCError(err)
+	}
+	resp, err := objectwire.WrapStatObjectResponse(body)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	ml := resp.Metadata()
+	var mod time.Time
+	if ts := resp.LastModifiedUnix(); ts > 0 {
+		mod = time.Unix(ts, 0).UTC()
+	}
+	return ObjectInfo{
+		Key:          resp.Key(),
+		Size:         resp.Size(),
+		ETag:         resp.Etag(),
+		ContentType:  resp.ContentType(),
+		CacheControl: resp.CacheControl(),
+		Metadata: readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
+			return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
+		}),
+		LastModified: mod,
+	}, nil
+}
+
+// GetObject fetches an entire object over ZAP (convenience wrapper over
+// GetObjectWithOptions).
 func (c *Client) GetObject(bucket, key string) (data []byte, contentType, etag string, err error) {
-	req := objectwire.NewGetObjectRequest(objectwire.GetObjectRequestInput{Bucket: bucket, Key: key})
-	_, body, err := c.rpc.GetObject(req)
+	res, err := c.GetObjectWithOptions(bucket, key, GetOptions{})
 	if err != nil {
 		return nil, "", "", err
+	}
+	return res.Data, res.ContentType, res.ETag, nil
+}
+
+// GetObjectWithOptions fetches an object (optionally a byte range or with
+// conditional ETags) over ZAP.
+func (c *Client) GetObjectWithOptions(bucket, key string, opts GetOptions) (GetResult, error) {
+	req := objectwire.NewGetObjectRequest(objectwire.GetObjectRequestInput{
+		Bucket:      bucket,
+		Key:         key,
+		HasRange:    opts.HasRange,
+		RangeStart:  opts.RangeStart,
+		RangeEnd:    opts.RangeEnd,
+		IfMatch:     opts.IfMatch,
+		IfNoneMatch: opts.IfNoneMatch,
+	})
+	_, body, err := c.rpc.GetObject(req)
+	if err != nil {
+		return GetResult{}, decodeRPCError(err)
 	}
 	resp, err := objectwire.WrapGetObjectResponse(body)
 	if err != nil {
-		return nil, "", "", err
+		return GetResult{}, err
 	}
-	return resp.Data(), resp.ContentType(), resp.Etag(), nil
+	ml := resp.Metadata()
+	var mod time.Time
+	if ts := resp.LastModifiedUnix(); ts > 0 {
+		mod = time.Unix(ts, 0).UTC()
+	}
+	return GetResult{
+		ObjectInfo: ObjectInfo{
+			Key:          key,
+			Size:         resp.Size(),
+			ETag:         resp.Etag(),
+			ContentType:  resp.ContentType(),
+			CacheControl: resp.CacheControl(),
+			Metadata: readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
+				return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
+			}),
+			LastModified: mod,
+		},
+		Data:              resp.Data(),
+		IsPartial:         resp.IsPartial(),
+		ContentRangeStart: resp.ContentRangeStart(),
+		ContentRangeEnd:   resp.ContentRangeEnd(),
+	}, nil
 }
 
-// PutObject stores an object over ZAP, returning its etag.
+// PutObject stores an object over ZAP, returning its ETag (convenience wrapper
+// over PutObjectWithOptions).
 func (c *Client) PutObject(bucket, key string, data []byte, contentType string) (etag string, err error) {
+	res, err := c.PutObjectWithOptions(bucket, key, data, PutOptions{ContentType: contentType})
+	if err != nil {
+		return "", err
+	}
+	return res.ETag, nil
+}
+
+// PutObjectWithOptions stores an object with metadata and optional CAS
+// preconditions (IfMatch / IfNoneMatch).
+func (c *Client) PutObjectWithOptions(bucket, key string, data []byte, opts PutOptions) (PutResult, error) {
 	req := objectwire.NewPutObjectRequest(objectwire.PutObjectRequestInput{
-		Bucket: bucket, Key: key, Data: data, ContentType: contentType,
+		Bucket:       bucket,
+		Key:          key,
+		Data:         data,
+		ContentType:  opts.ContentType,
+		CacheControl: opts.CacheControl,
+		Metadata:     metaToWire(opts.Metadata),
+		IfMatch:      opts.IfMatch,
+		IfNoneMatch:  opts.IfNoneMatch,
 	})
 	_, body, err := c.rpc.PutObject(req)
 	if err != nil {
-		return "", err
+		return PutResult{}, decodeRPCError(err)
 	}
 	resp, err := objectwire.WrapPutObjectResponse(body)
 	if err != nil {
+		return PutResult{}, err
+	}
+	var mod time.Time
+	if ts := resp.LastModifiedUnix(); ts > 0 {
+		mod = time.Unix(ts, 0).UTC()
+	}
+	return PutResult{
+		ETag:         resp.Etag(),
+		Size:         resp.Size(),
+		LastModified: mod,
+	}, nil
+}
+
+func (c *Client) DeleteObject(bucket, key string) (bool, error) {
+	req := objectwire.NewDeleteObjectRequest(objectwire.DeleteObjectRequestInput{Bucket: bucket, Key: key})
+	_, body, err := c.rpc.DeleteObject(req)
+	if err != nil {
+		return false, decodeRPCError(err)
+	}
+	resp, err := objectwire.WrapDeleteObjectResponse(body)
+	if err != nil {
+		return false, err
+	}
+	return resp.Deleted(), nil
+}
+
+func (c *Client) ListObjects(bucket string, opts ListOptions) (ListResult, error) {
+	req := objectwire.NewListObjectsRequest(objectwire.ListObjectsRequestInput{
+		Bucket:    bucket,
+		Prefix:    opts.Prefix,
+		Delimiter: opts.Delimiter,
+		Marker:    opts.Marker,
+		MaxKeys:   opts.MaxKeys,
+	})
+	_, body, err := c.rpc.ListObjects(req)
+	if err != nil {
+		return ListResult{}, decodeRPCError(err)
+	}
+	resp, err := objectwire.WrapListObjectsResponse(body)
+	if err != nil {
+		return ListResult{}, err
+	}
+	ol := resp.Objects()
+	objs := make([]ObjectInfo, 0, ol.Length())
+	for i := 0; i < ol.Length(); i++ {
+		o := objectwire.ObjectInfoFromObject(ol.ObjectAt(i))
+		ml := o.Metadata()
+		var mod time.Time
+		if ts := o.LastModifiedUnix(); ts > 0 {
+			mod = time.Unix(ts, 0).UTC()
+		}
+		objs = append(objs, ObjectInfo{
+			Key:          o.Key(),
+			Size:         o.Size(),
+			ETag:         o.Etag(),
+			ContentType:  o.ContentType(),
+			CacheControl: o.CacheControl(),
+			Metadata: readMetaList(ml.Length(), func(j int) objectwire.MetadataEntry {
+				return objectwire.MetadataEntryFromObject(ml.ObjectAt(j))
+			}),
+			LastModified: mod,
+		})
+	}
+	cpl := resp.CommonPrefixes()
+	prefixes := make([]string, 0, cpl.Length())
+	for i := 0; i < cpl.Length(); i++ {
+		prefixes = append(prefixes, string(cpl.BytesAt(i)))
+	}
+	return ListResult{
+		Objects:        objs,
+		CommonPrefixes: prefixes,
+		NextMarker:     resp.NextMarker(),
+		IsTruncated:    resp.IsTruncated(),
+	}, nil
+}
+
+func (c *Client) CreateMultipartUpload(bucket, key string, opts PutOptions) (string, error) {
+	req := objectwire.NewCreateMultipartUploadRequest(objectwire.CreateMultipartUploadRequestInput{
+		Bucket:       bucket,
+		Key:          key,
+		ContentType:  opts.ContentType,
+		CacheControl: opts.CacheControl,
+		Metadata:     metaToWire(opts.Metadata),
+	})
+	_, body, err := c.rpc.CreateMultipartUpload(req)
+	if err != nil {
+		return "", decodeRPCError(err)
+	}
+	resp, err := objectwire.WrapCreateMultipartUploadResponse(body)
+	if err != nil {
 		return "", err
 	}
-	return resp.Etag(), nil
+	return resp.UploadId(), nil
+}
+
+func (c *Client) UploadPart(bucket, key, uploadID string, partNumber uint32, data []byte) (PartInfo, error) {
+	req := objectwire.NewUploadPartRequest(objectwire.UploadPartRequestInput{
+		Bucket:     bucket,
+		Key:        key,
+		UploadId:   uploadID,
+		PartNumber: partNumber,
+		Data:       data,
+	})
+	_, body, err := c.rpc.UploadPart(req)
+	if err != nil {
+		return PartInfo{}, decodeRPCError(err)
+	}
+	resp, err := objectwire.WrapUploadPartResponse(body)
+	if err != nil {
+		return PartInfo{}, err
+	}
+	return PartInfo{
+		PartNumber: partNumber,
+		ETag:       resp.Etag(),
+		Size:       resp.Size(),
+	}, nil
+}
+
+func (c *Client) CompleteMultipartUpload(bucket, key, uploadID string, parts []CompletedPart) (PutResult, error) {
+	wireParts := make([]objectwire.CompletedPartInput, 0, len(parts))
+	for _, p := range parts {
+		wireParts = append(wireParts, objectwire.CompletedPartInput{
+			PartNumber: p.PartNumber,
+			Etag:       p.ETag,
+		})
+	}
+	req := objectwire.NewCompleteMultipartUploadRequest(objectwire.CompleteMultipartUploadRequestInput{
+		Bucket:   bucket,
+		Key:      key,
+		UploadId: uploadID,
+		Parts:    wireParts,
+	})
+	_, body, err := c.rpc.CompleteMultipartUpload(req)
+	if err != nil {
+		return PutResult{}, decodeRPCError(err)
+	}
+	resp, err := objectwire.WrapCompleteMultipartUploadResponse(body)
+	if err != nil {
+		return PutResult{}, err
+	}
+	var mod time.Time
+	if ts := resp.LastModifiedUnix(); ts > 0 {
+		mod = time.Unix(ts, 0).UTC()
+	}
+	return PutResult{
+		ETag:         resp.Etag(),
+		Size:         resp.Size(),
+		LastModified: mod,
+	}, nil
+}
+
+func (c *Client) AbortMultipartUpload(bucket, key, uploadID string) error {
+	req := objectwire.NewAbortMultipartUploadRequest(objectwire.AbortMultipartUploadRequestInput{
+		Bucket:   bucket,
+		Key:      key,
+		UploadId: uploadID,
+	})
+	_, _, err := c.rpc.AbortMultipartUpload(req)
+	return decodeRPCError(err)
+}
+
+func (c *Client) ListParts(bucket, key, uploadID string, marker, maxParts uint32) (ListPartsResult, error) {
+	req := objectwire.NewListPartsRequest(objectwire.ListPartsRequestInput{
+		Bucket:           bucket,
+		Key:              key,
+		UploadId:         uploadID,
+		PartNumberMarker: marker,
+		MaxParts:         maxParts,
+	})
+	_, body, err := c.rpc.ListParts(req)
+	if err != nil {
+		return ListPartsResult{}, decodeRPCError(err)
+	}
+	resp, err := objectwire.WrapListPartsResponse(body)
+	if err != nil {
+		return ListPartsResult{}, err
+	}
+	pl := resp.Parts()
+	out := make([]PartInfo, 0, pl.Length())
+	for i := 0; i < pl.Length(); i++ {
+		p := objectwire.PartInfoFromObject(pl.ObjectAt(i))
+		var mod time.Time
+		if ts := p.LastModifiedUnix(); ts > 0 {
+			mod = time.Unix(ts, 0).UTC()
+		}
+		out = append(out, PartInfo{
+			PartNumber:   p.PartNumber(),
+			ETag:         p.Etag(),
+			Size:         p.Size(),
+			LastModified: mod,
+		})
+	}
+	return ListPartsResult{
+		Parts:                out,
+		IsTruncated:          resp.IsTruncated(),
+		NextPartNumberMarker: resp.NextPartNumberMarker(),
+	}, nil
 }
