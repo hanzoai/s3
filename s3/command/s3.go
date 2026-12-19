@@ -400,20 +400,11 @@ func (s3opt *S3Options) startS3Server() bool {
 		}
 		if tlsCfg != nil {
 			var err error
-			if pb.PurePQForComponent(util.GetViper(), "grpc.s3") {
-				zapObjSrv, err = object.ServePurePQ("tcp", zapAddr, zapStore, tlsCfg, object.WithAuthorizer(zapAuth))
-				if err != nil {
-					glog.Fatalf("native ZAP S3 Pure-PQ mTLS service on %s failed to start: %v", zapAddr, err)
-				}
-				glog.V(0).Infof("Native ZAP S3 service listening over Pure-PQ mTLS (MLKEM1024+ML-DSA) on %s", zapAddr)
-			} else {
-				zapObjSrv, err = object.ServeTLS("tcp", zapAddr, zapStore, tlsCfg, object.WithAuthorizer(zapAuth))
-				if err != nil {
-					glog.Errorf("native ZAP S3 PQ-TLS service on %s failed to start (S3 HTTP unaffected): %v", zapAddr, err)
-				} else {
-					glog.V(0).Infof("Native ZAP S3 service listening over PQ-TLS (MLKEM1024/X25519MLKEM768) on %s", zapAddr)
-				}
+			zapObjSrv, err = object.ServePurePQ("tcp", zapAddr, zapStore, tlsCfg, object.WithAuthorizer(zapAuth))
+			if err != nil {
+				glog.Fatalf("native ZAP S3 Pure-PQ mTLS service on %s failed to start: %v", zapAddr, err)
 			}
+			glog.V(0).Infof("Native ZAP S3 service listening over Pure-PQ mTLS (MLKEM1024+ML-DSA) on %s", zapAddr)
 		} else {
 			var err error
 			if zapObjSrv, err = object.Serve("tcp", zapAddr, zapStore, object.WithAuthorizer(zapAuth)); err != nil {

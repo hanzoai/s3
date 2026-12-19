@@ -712,10 +712,13 @@ func TestFleetSuiteTLS(t *testing.T) {
 	}
 }
 
-func TestPurePQForComponent_S3ZapListenerIsolatedFromClient(t *testing.T) {
+func TestS3ZapListenerUnconditionalPurePQDefault(t *testing.T) {
 	t.Setenv("HANZO_ZAP_PURE_PQ", "")
 	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
-	t.Setenv("S3_ZAP_PURE_PQ", "true")
+	if orig, ok := os.LookupEnv("HANZO_PQ_CRYPTO_SUITE"); ok {
+		t.Cleanup(func() { _ = os.Setenv("HANZO_PQ_CRYPTO_SUITE", orig) })
+	}
+	_ = os.Unsetenv("HANZO_PQ_CRYPTO_SUITE")
 
 	pki := generateTestMLDSA65PKI(t, "s3.hanzo.svc.cluster.local")
 	vp := &util.ViperProxy{Viper: viper.New()}
@@ -723,19 +726,14 @@ func TestPurePQForComponent_S3ZapListenerIsolatedFromClient(t *testing.T) {
 	vp.Set("grpc.s3.key", pki.keyPath)
 	vp.Set("grpc.ca", pki.caPath)
 
-	if !PurePQForComponent(vp, "grpc.s3") {
-		t.Fatal("expected PurePQForComponent(grpc.s3)=true when S3_ZAP_PURE_PQ=true")
-	}
-	if PurePQForComponent(vp, "grpc.client") {
-		t.Fatal("expected PurePQForComponent(grpc.client)=false when only S3_ZAP_PURE_PQ=true")
-	}
-
+	// Zero opt-in env flags required: mounting TLS certs on grpc.s3 unconditionally
+	// produces Pure-PQ mTLS 1.3 (MLKEM1024 + ML-DSA).
 	srvCfg, err := MustPQServerTLSConfig(vp, "grpc.s3")
 	if err != nil {
 		t.Fatalf("MustPQServerTLSConfig(grpc.s3): %v", err)
 	}
 	if srvCfg == nil || len(srvCfg.CurvePreferences) != 1 || srvCfg.CurvePreferences[0] != tls.MLKEM1024 {
-		t.Fatalf("expected strict MLKEM1024-only CurvePreferences for grpc.s3, got %v", srvCfg.CurvePreferences)
+		t.Fatalf("expected strict MLKEM1024-only CurvePreferences for grpc.s3 by default, got %v", srvCfg.CurvePreferences)
 	}
 	if srvCfg.ClientAuth != tls.RequireAndVerifyClientCert {
 		t.Fatalf("expected RequireAndVerifyClientCert, got %v", srvCfg.ClientAuth)
@@ -745,19 +743,19 @@ func TestPurePQForComponent_S3ZapListenerIsolatedFromClient(t *testing.T) {
 	// so rolling updates of :18901/:18911 never break internal filer RPC.
 	cliCfg, err := MustPQClientTLSConfig(vp, "grpc.client")
 	if err != nil {
-		t.Fatalf("MustPQClientTLSConfig(grpc.client) should not fail when only S3_ZAP_PURE_PQ=true: %v", err)
+		t.Fatalf("MustPQClientTLSConfig(grpc.client) should not fail when unconfigured: %v", err)
 	}
 	if cliCfg != nil {
 		t.Fatalf("expected nil grpc.client TLS config when unconfigured, got %+v", cliCfg)
 	}
 
-	// Classical P-256 cert must still fail closed on grpc.s3 under S3_ZAP_PURE_PQ=true.
+	// Classical P-256 cert MUST fail closed unconditionally on grpc.s3 with zero env flags.
 	classical := generateTestPKI(t, "s3.hanzo.svc.cluster.local")
 	vpBad := &util.ViperProxy{Viper: viper.New()}
 	vpBad.Set("grpc.s3.cert", classical.certPath)
 	vpBad.Set("grpc.s3.key", classical.keyPath)
 	vpBad.Set("grpc.ca", classical.caPath)
 	if _, err := MustPQServerTLSConfig(vpBad, "grpc.s3"); !errors.Is(err, transport.ErrPurePQRequired) {
-		t.Fatalf("expected ErrPurePQRequired for classical cert under S3_ZAP_PURE_PQ=true, got %v", err)
+		t.Fatalf("expected ErrPurePQRequired for classical cert on grpc.s3 by default, got %v", err)
 	}
 }
