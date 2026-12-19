@@ -127,6 +127,22 @@ func purePQForConfig(config *util.ViperProxy) bool {
 	return config != nil && config.GetBool("zap.pure_pq")
 }
 
+// PurePQForComponent reports whether 100% Pure Post-Quantum mTLS (TLS 1.3 +
+// MLKEM1024 + FIPS 204 ML-DSA certificates) is enabled globally OR specifically
+// for component (e.g. "grpc.s3" via S3_ZAP_PURE_PQ=true or viper key
+// "<component>.pure_pq"). Scoping Pure-PQ to the S3 ZAP listener allows
+// zero-downtime rolling flips of :18901/:18911 without forcing internal
+// plaintext filer/master gRPC clients to fail mid-rollout.
+func PurePQForComponent(config *util.ViperProxy, component string) bool {
+	if purePQForConfig(config) {
+		return true
+	}
+	if component == "grpc.s3" && parseEnvBool(os.Getenv("S3_ZAP_PURE_PQ")) {
+		return true
+	}
+	return config != nil && component != "" && config.GetBool(component+".pure_pq")
+}
+
 // RequirePQ reports whether strict Post-Quantum ZAP (TLS 1.3 + MLKEM1024 /
 // X25519MLKEM768, fail-closed with no plaintext fallback) is enabled via
 // HANZO_ZAP_REQUIRE_PQ / HANZO_ZAP_PURE_PQ ("1"/"true"/"yes") or the viper
@@ -231,7 +247,7 @@ func MustPQServerTLSConfig(config *util.ViperProxy, component string) (*tls.Conf
 	if err := validateFleetSuite(); err != nil {
 		return nil, err
 	}
-	pure := purePQForConfig(config)
+	pure := PurePQForComponent(config, component)
 	strict := requirePQForConfig(config) || pure
 	pqErr := pqErrForMode(pure)
 	if config == nil {
