@@ -400,7 +400,7 @@ func (s3opt *S3Options) startS3Server() bool {
 		}
 		if tlsCfg != nil {
 			var err error
-			if pb.PurePQ() {
+			if pb.PurePQForComponent(util.GetViper(), "grpc.s3") {
 				zapObjSrv, err = object.ServePurePQ("tcp", zapAddr, zapStore, tlsCfg, object.WithAuthorizer(zapAuth))
 				if err != nil {
 					glog.Fatalf("native ZAP S3 Pure-PQ mTLS service on %s failed to start: %v", zapAddr, err)
