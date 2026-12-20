@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pquerna/cachecontrol/cacheobject"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/operation"
@@ -28,7 +29,6 @@ import (
 	stats_collect "hanzo.ai/s3/s3/stats"
 	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/util/constants"
-	"github.com/pquerna/cachecontrol/cacheobject"
 )
 
 // Object lock validation errors

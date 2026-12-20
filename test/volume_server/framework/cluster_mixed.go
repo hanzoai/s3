@@ -21,7 +21,7 @@ type MixedVolumeCluster struct {
 	testingTB testing.TB
 	profile   matrix.Profile
 
-	s3Binary       string // Go s3 binary (master + Go volume servers)
+	s3Binary         string // Go s3 binary (master + Go volume servers)
 	rustVolumeBinary string // Rust volume binary
 
 	baseDir   string
@@ -113,7 +113,7 @@ func StartMixedVolumeCluster(t testing.TB, profile matrix.Profile, goCount, rust
 	c := &MixedVolumeCluster{
 		testingTB:        t,
 		profile:          profile,
-		s3Binary:       s3Binary,
+		s3Binary:         s3Binary,
 		rustVolumeBinary: rustBinary,
 		baseDir:          baseDir,
 		configDir:        configDir,

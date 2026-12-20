@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // decideMode is the per-action mode classifier the scheduler uses when

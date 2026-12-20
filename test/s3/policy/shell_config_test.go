@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // TestShellConfigShow verifies s3.config.show outputs a summary of IAM config.

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/util"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/util"
 )
 
 func TestFilerStoreWrapperMimeNormalization(t *testing.T) {

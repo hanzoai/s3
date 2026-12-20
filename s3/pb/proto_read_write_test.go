@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	jsonpb "google.golang.org/protobuf/encoding/protojson"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 func TestJsonpMarshalUnmarshal(t *testing.T) {

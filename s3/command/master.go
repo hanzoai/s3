@@ -23,11 +23,11 @@ import (
 	"hanzo.ai/s3/s3/util/grace"
 
 	"hanzo.ai/s3/s3/glog"
-	"hanzo.ai/s3/s3/svc/master"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/security"
 	s3server "hanzo.ai/s3/s3/server"
 	"hanzo.ai/s3/s3/storage/backend"
+	"hanzo.ai/s3/s3/svc/master"
 	"hanzo.ai/s3/s3/util"
 	masterwire "hanzo.ai/s3/s3/wire/master"
 	masterstream "hanzo.ai/s3/s3/wire/master/masterstream"

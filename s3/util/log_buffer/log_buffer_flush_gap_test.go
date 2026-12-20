@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/mq_pb"
-	"google.golang.org/protobuf/proto"
 )
 
 // TestFlushOffsetGap_ReproduceDataLoss reproduces the critical bug where messages

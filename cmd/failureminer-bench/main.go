@@ -52,17 +52,17 @@ type benchmarkReport struct {
 
 func main() {
 	var (
-		seed          = flag.Int64("seed", 1349, "deterministic PRNG seed for synthetic NVMe/SMART fleet generation")
-		numDrives     = flag.Int("drives", 1200, "number of NVMe drives in synthetic fleet")
-		horizonDays   = flag.Int("horizon-days", 90, "observation window in days")
-		stepHours     = flag.Int("step-hours", 6, "telemetry polling interval in hours")
-		failureRate   = flag.Float64("failure-rate", 0.04, "fraction of drives that fail within horizon")
-		hardNegRate   = flag.Float64("hard-negative-rate", 0.20, "fraction of healthy drives modeled as hot-tier hard negatives")
-		suddenShare   = flag.Float64("sudden-death-share", 0.15, "fraction of failing drives with zero pre-failure precursors")
-		externalCSV   = flag.String("external-smart-csv", "", "optional path to external Backblaze/Alibaba-compatible SMART CSV")
-		externalJSON  = flag.String("external-smart-json", "", "optional path to external JSON FleetDataset")
-		outDir        = flag.String("out-dir", "", "optional directory to write raw_results.json and score_table.md")
-		skipBoundary  = flag.Bool("skip-boundary", false, "skip boundary-regime stress tests")
+		seed         = flag.Int64("seed", 1349, "deterministic PRNG seed for synthetic NVMe/SMART fleet generation")
+		numDrives    = flag.Int("drives", 1200, "number of NVMe drives in synthetic fleet")
+		horizonDays  = flag.Int("horizon-days", 90, "observation window in days")
+		stepHours    = flag.Int("step-hours", 6, "telemetry polling interval in hours")
+		failureRate  = flag.Float64("failure-rate", 0.04, "fraction of drives that fail within horizon")
+		hardNegRate  = flag.Float64("hard-negative-rate", 0.20, "fraction of healthy drives modeled as hot-tier hard negatives")
+		suddenShare  = flag.Float64("sudden-death-share", 0.15, "fraction of failing drives with zero pre-failure precursors")
+		externalCSV  = flag.String("external-smart-csv", "", "optional path to external Backblaze/Alibaba-compatible SMART CSV")
+		externalJSON = flag.String("external-smart-json", "", "optional path to external JSON FleetDataset")
+		outDir       = flag.String("out-dir", "", "optional directory to write raw_results.json and score_table.md")
+		skipBoundary = flag.Bool("skip-boundary", false, "skip boundary-regime stress tests")
 	)
 	flag.Parse()
 

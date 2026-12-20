@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
@@ -19,8 +21,6 @@ import (
 	filersvc "hanzo.ai/s3/s3/svc/filer"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"zap-proto.io/go/transport"
 )
 

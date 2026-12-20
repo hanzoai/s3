@@ -6,9 +6,9 @@ import (
 	"io"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/pb/rpc"
 	"hanzo.ai/s3/s3/util"
-	"google.golang.org/protobuf/proto"
 )
 
 type snapshotListStream struct {

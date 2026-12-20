@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // TestShellServiceAccountLifecycle exercises s3.serviceaccount.* commands end-to-end.

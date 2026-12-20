@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // Direct tests for Snapshot.OriginalDelayGroups / PredicateActions /

@@ -18,8 +18,8 @@ import (
 	"hanzo.ai/s3/s3/util/grace"
 
 	"github.com/peterh/liner"
-	flag "hanzo.ai/s3/s3/util/fla9"
 	"golang.org/x/term"
+	flag "hanzo.ai/s3/s3/util/fla9"
 )
 
 var historyPath = path.Join(os.TempDir(), "s3-shell")

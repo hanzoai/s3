@@ -321,7 +321,7 @@ func NewHandler() *Handler {
 // This is useful for unit tests that need a handler but don't want to connect to real HanzoMQ
 func NewTestHandlerWithMock(mockHandler HanzoMQHandlerInterface) *Handler {
 	return &Handler{
-		hanzoMQHandler:      mockHandler,
+		hanzoMQHandler:        mockHandler,
 		consumerOffsetStorage: nil, // Unit tests don't need offset storage
 		groupCoordinator:      consumer.NewGroupCoordinator(),
 		registeredSchemas:     make(map[string]bool),
@@ -367,7 +367,7 @@ func NewHanzoMQBrokerHandlerWithDefaults(masters string, filerGroup string, clie
 	coordinatorCache.StartCleanupLoop(60 * time.Second)
 
 	handler := &Handler{
-		hanzoMQHandler:      smqHandler,
+		hanzoMQHandler:        smqHandler,
 		consumerOffsetStorage: consumerOffsetStorage,
 		groupCoordinator:      consumer.NewGroupCoordinator(),
 		smqBrokerAddresses:    nil, // Will be set by SetSMQBrokerAddresses() when server starts

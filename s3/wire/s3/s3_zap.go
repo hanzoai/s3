@@ -53,8 +53,8 @@ type HanzoS3IamCacheChannel interface {
 // pipelined "On" form of a method sets Target to a prior call's Promise so the
 // server chains them.
 type HanzoS3IamCacheClient struct {
-	ch   HanzoS3IamCacheChannel
-	cap  []byte
+	ch  HanzoS3IamCacheChannel
+	cap []byte
 }
 
 // NewHanzoS3IamCacheClient returns a client that issues calls over ch,

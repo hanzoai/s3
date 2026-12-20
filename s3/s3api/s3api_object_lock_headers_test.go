@@ -9,10 +9,10 @@ import (
 
 	"errors"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/s3api/s3err"
-	"github.com/stretchr/testify/assert"
 )
 
 // TestExtractObjectLockMetadataFromRequest tests the function that extracts

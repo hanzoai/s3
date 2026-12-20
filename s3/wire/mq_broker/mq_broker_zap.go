@@ -53,8 +53,8 @@ type HanzoMessagingChannel interface {
 // "On" form of a method sets Target to a prior call's Promise so the server
 // chains them.
 type HanzoMessagingClient struct {
-	ch   HanzoMessagingChannel
-	cap  []byte
+	ch  HanzoMessagingChannel
+	cap []byte
 }
 
 // NewHanzoMessagingClient returns a client that issues calls over ch, attaching

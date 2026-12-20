@@ -6,12 +6,12 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/iam/ldap"
 	"hanzo.ai/s3/s3/iam/oidc"
 	"hanzo.ai/s3/s3/iam/policy"
 	"hanzo.ai/s3/s3/iam/sts"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestFullOIDCWorkflow tests the complete OIDC → STS → Policy workflow

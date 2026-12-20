@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/mq/pub_balancer"
 	"hanzo.ai/s3/s3/mq/schema"
 	"hanzo.ai/s3/s3/mq/topic"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/mq_pb"
-	"google.golang.org/protobuf/proto"
 )
 
 // ConfigureTopic Runs on any broker, but proxied to the balancer if not the balancer

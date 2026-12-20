@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"hanzo.ai/s3/s3/s3api/s3err"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 // TestJWTStreamingUnsignedAuth covers the auth half of the JWT + unsigned-streaming

@@ -12,6 +12,7 @@ import (
 
 	"github.com/parquet-go/parquet-go"
 	"github.com/parquet-go/parquet-go/compress/zstd"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/mq"
 	"hanzo.ai/s3/s3/mq/schema"
@@ -22,7 +23,6 @@ import (
 	"hanzo.ai/s3/s3/util"
 	util_http "hanzo.ai/s3/s3/util/http"
 	"hanzo.ai/s3/s3/util/log_buffer"
-	"google.golang.org/protobuf/proto"
 )
 
 const (

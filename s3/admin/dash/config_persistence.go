@@ -10,14 +10,14 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/admin/maintenance"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/worker_pb"
 	"hanzo.ai/s3/s3/worker/tasks/balance"
 	"hanzo.ai/s3/s3/worker/tasks/erasure_coding"
 	"hanzo.ai/s3/s3/worker/tasks/vacuum"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
 
 const (

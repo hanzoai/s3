@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/pb"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/pb"
 )
 
 func TestLockRing_SetSnapshot(t *testing.T) {

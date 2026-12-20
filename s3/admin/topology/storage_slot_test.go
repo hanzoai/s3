@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/storage/erasure_coding"
-	"github.com/stretchr/testify/assert"
 )
 
 // NOTE: These tests are designed to work with any value of erasure_coding.DataShardsCount.

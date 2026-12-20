@@ -11,9 +11,9 @@ import (
 	"github.com/aws/aws-sdk-go/aws/credentials"
 	"github.com/aws/aws-sdk-go/aws/session"
 	awss3 "github.com/aws/aws-sdk-go/service/s3"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
-	"github.com/stretchr/testify/require"
 )
 
 func TestBuildTaggingString_ShouldStripTagPrefix(t *testing.T) {
@@ -120,9 +120,9 @@ func TestS3SinkCreateEntryOmitsContentTypeWhenMimeMissing(t *testing.T) {
 
 func TestBuildTaggingString_EmptyWhenNoTags(t *testing.T) {
 	extended := map[string][]byte{
-		"Content-Encoding":             []byte("gzip"),
-		s3_constants.AmzUserMetaMtime:  []byte("12345"),
-		s3_constants.HanzoSSES3Key: []byte(`{"algorithm":"AES256","encryptedDEK":"abc"}`),
+		"Content-Encoding":            []byte("gzip"),
+		s3_constants.AmzUserMetaMtime: []byte("12345"),
+		s3_constants.HanzoSSES3Key:    []byte(`{"algorithm":"AES256","encryptedDEK":"abc"}`),
 	}
 
 	tagging := buildTaggingString(extended)

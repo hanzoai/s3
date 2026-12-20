@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/test/volume_server/framework"
-	"hanzo.ai/s3/test/volume_server/matrix"
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/storage/erasure_coding"
+	"hanzo.ai/s3/test/volume_server/framework"
+	"hanzo.ai/s3/test/volume_server/matrix"
 )
 
 // --- Normal volume scrub tests ---

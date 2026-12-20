@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // ListObjects requests carry their key scope in the ?prefix= query parameter,

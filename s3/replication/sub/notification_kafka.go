@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"github.com/Shopify/sarama"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	kafkanotif "hanzo.ai/s3/s3/notification/kafka"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util"
-	"google.golang.org/protobuf/proto"
 )
 
 func init() {

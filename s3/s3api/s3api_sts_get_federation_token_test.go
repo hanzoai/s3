@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/iam/integration"
 	"hanzo.ai/s3/s3/iam/policy"
 	"hanzo.ai/s3/s3/iam/sts"
 	"hanzo.ai/s3/s3/pb/iam_pb"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // mockUserStore implements integration.UserStore for testing GetPoliciesForUser

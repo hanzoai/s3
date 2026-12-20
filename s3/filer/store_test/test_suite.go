@@ -6,9 +6,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/util"
-	"github.com/stretchr/testify/assert"
 )
 
 func TestFilerStore(t *testing.T, store filer.FilerStore) {

@@ -15,14 +15,14 @@ import (
 	"github.com/aws/aws-sdk-go/service/iam"
 	"github.com/gorilla/mux"
 	"github.com/jinzhu/copier"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/credential"
 	"hanzo.ai/s3/s3/credential/memory"
 	"hanzo.ai/s3/s3/pb/iam_pb"
 	"hanzo.ai/s3/s3/s3api"
 	"hanzo.ai/s3/s3/s3api/policy_engine"
 	"hanzo.ai/s3/s3/util/request_id"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 var GetS3ApiConfiguration func(s3cfg *iam_pb.S3ApiConfiguration) (err error)

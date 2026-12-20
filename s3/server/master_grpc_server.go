@@ -16,7 +16,6 @@ import (
 	"hanzo.ai/s3/s3/storage/backend"
 	"hanzo.ai/s3/s3/util"
 
-
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/storage/needle"

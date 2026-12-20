@@ -18,7 +18,7 @@ type Config struct {
 	DiskType           string   `json:"disk_type"`
 	PreferredTags      []string `json:"preferred_tags"`
 	ReplicaPlacement   string   `json:"replica_placement"` // e.g. "020"; empty falls back to the master default replication (even spread only when that default is empty or zero)
-	DataCenterFilter   string   `json:"-"`                  // per-detection-run, not persisted
+	DataCenterFilter   string   `json:"-"`                 // per-detection-run, not persisted
 }
 
 // NewDefaultConfig creates a new default EC balance configuration

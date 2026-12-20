@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/time/rate"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/bootstrap"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
 	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"golang.org/x/time/rate"
 )
 
 // walkerStubClient captures the last LifecycleDeleteRequestInput so tests

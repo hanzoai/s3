@@ -42,31 +42,31 @@ type WorkloadMetrics struct {
 }
 
 type StrategyResult struct {
-	Strategy                 string            `json:"strategy"`
-	Description              string            `json:"description"`
-	Rounds                   int               `json:"rounds"`
-	ObjectsPerRound          int               `json:"objects_per_round"`
-	TotalOriginalBytes       int64             `json:"total_original_bytes"`
-	TotalStoredBytes         int64             `json:"total_stored_bytes"`
-	OverallCompressionRatio  float64           `json:"overall_compression_ratio"`
-	OverallSpaceSavingsPct   float64           `json:"overall_space_savings_pct"`
-	CompressWallMs           float64           `json:"compress_wall_ms"`
-	DecompressWallMs         float64           `json:"decompress_wall_ms"`
-	TotalWallMs              float64           `json:"total_wall_ms"`
-	CompressCPUMs            float64           `json:"compress_cpu_ms"`
-	DecompressCPUMs          float64           `json:"decompress_cpu_ms"`
-	CompressThroughputMB     float64           `json:"compress_throughput_mb_s"`
-	DecompressThroughputMB   float64           `json:"decompress_throughput_mb_s"`
-	AllocBytesPerRound       uint64            `json:"alloc_bytes_per_round"`
-	MallocsPerRound          uint64            `json:"mallocs_per_round"`
-	P50CompressUs            float64           `json:"p50_compress_us"`
-	P95CompressUs            float64           `json:"p95_compress_us"`
-	P99CompressUs            float64           `json:"p99_compress_us"`
-	SHA256VerifiedAll        bool              `json:"sha256_verified_all"`
-	ZKCiphertextBypassedPct  float64           `json:"zk_ciphertext_bypassed_pct"`
-	CodecCounts              map[string]int    `json:"codec_counts"`
-	BypassReasons            map[string]int    `json:"bypass_reasons"`
-	Workloads                []WorkloadMetrics `json:"workloads"`
+	Strategy                string            `json:"strategy"`
+	Description             string            `json:"description"`
+	Rounds                  int               `json:"rounds"`
+	ObjectsPerRound         int               `json:"objects_per_round"`
+	TotalOriginalBytes      int64             `json:"total_original_bytes"`
+	TotalStoredBytes        int64             `json:"total_stored_bytes"`
+	OverallCompressionRatio float64           `json:"overall_compression_ratio"`
+	OverallSpaceSavingsPct  float64           `json:"overall_space_savings_pct"`
+	CompressWallMs          float64           `json:"compress_wall_ms"`
+	DecompressWallMs        float64           `json:"decompress_wall_ms"`
+	TotalWallMs             float64           `json:"total_wall_ms"`
+	CompressCPUMs           float64           `json:"compress_cpu_ms"`
+	DecompressCPUMs         float64           `json:"decompress_cpu_ms"`
+	CompressThroughputMB    float64           `json:"compress_throughput_mb_s"`
+	DecompressThroughputMB  float64           `json:"decompress_throughput_mb_s"`
+	AllocBytesPerRound      uint64            `json:"alloc_bytes_per_round"`
+	MallocsPerRound         uint64            `json:"mallocs_per_round"`
+	P50CompressUs           float64           `json:"p50_compress_us"`
+	P95CompressUs           float64           `json:"p95_compress_us"`
+	P99CompressUs           float64           `json:"p99_compress_us"`
+	SHA256VerifiedAll       bool              `json:"sha256_verified_all"`
+	ZKCiphertextBypassedPct float64           `json:"zk_ciphertext_bypassed_pct"`
+	CodecCounts             map[string]int    `json:"codec_counts"`
+	BypassReasons           map[string]int    `json:"bypass_reasons"`
+	Workloads               []WorkloadMetrics `json:"workloads"`
 }
 
 type CrimeBreachExperiment struct {
@@ -86,14 +86,14 @@ type CrimeBreachExperiment struct {
 }
 
 type DefenseInDepthEntropyExperiment struct {
-	Objects                 int     `json:"objects"`
-	ObjectSizeBytes         int     `json:"object_size_bytes"`
-	BypassedHighEntropy     int     `json:"bypassed_high_entropy"`
-	AvgShannonEntropyBits   float64 `json:"avg_shannon_entropy_bits"`
-	AvgProbeLatencyUs       float64 `json:"avg_probe_latency_us"`
-	TrialProbesExecuted     int     `json:"trial_probes_executed"`
-	EffectiveThroughputMB   float64 `json:"effective_throughput_mb_s"`
-	CompressionRatio        float64 `json:"compression_ratio"`
+	Objects               int     `json:"objects"`
+	ObjectSizeBytes       int     `json:"object_size_bytes"`
+	BypassedHighEntropy   int     `json:"bypassed_high_entropy"`
+	AvgShannonEntropyBits float64 `json:"avg_shannon_entropy_bits"`
+	AvgProbeLatencyUs     float64 `json:"avg_probe_latency_us"`
+	TrialProbesExecuted   int     `json:"trial_probes_executed"`
+	EffectiveThroughputMB float64 `json:"effective_throughput_mb_s"`
+	CompressionRatio      float64 `json:"compression_ratio"`
 }
 
 type EnvironmentInfo struct {
@@ -692,14 +692,14 @@ func renderMarkdownScoreTable(rep BenchmarkReport) string {
 func runDefenseInDepthEntropyExperiment(corpus []polarstore.BenchmarkObject) DefenseInDepthEntropyExperiment {
 	ac := polarstore.NewAdaptiveCompressor(polarstore.DefaultPolicy())
 	var (
-		count         int
-		bypassed      int
-		entropySum    float64
-		trialCount    int
-		totalOrig     int64
-		totalStored   int64
-		objSize       int
-		wallStart     = time.Now()
+		count       int
+		bypassed    int
+		entropySum  float64
+		trialCount  int
+		totalOrig   int64
+		totalStored int64
+		objSize     int
+		wallStart   = time.Now()
 	)
 	for _, obj := range corpus {
 		if obj.Workload != "aes_gcm_ciphertext_zk" {

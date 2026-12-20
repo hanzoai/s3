@@ -34,7 +34,7 @@ func TestCoordinatorRegistry_BasicOperations(t *testing.T) {
 		gatewayAddress:   "test-gateway:9092",
 		stopChan:         make(chan struct{}),
 		leadershipChange: make(chan string, 10),
-		isPrimary:         true, // Simulate being leader for tests
+		isPrimary:        true, // Simulate being leader for tests
 	}
 
 	// Test gateway registration
@@ -72,7 +72,7 @@ func TestCoordinatorRegistry_AssignCoordinator(t *testing.T) {
 		gatewayAddress:   "test-gateway:9092",
 		stopChan:         make(chan struct{}),
 		leadershipChange: make(chan string, 10),
-		isPrimary:         true,
+		isPrimary:        true,
 	}
 
 	// Register a gateway
@@ -112,7 +112,7 @@ func TestCoordinatorRegistry_HealthyGateways(t *testing.T) {
 		gatewayAddress:   "test-gateway:9092",
 		stopChan:         make(chan struct{}),
 		leadershipChange: make(chan string, 10),
-		isPrimary:         true,
+		isPrimary:        true,
 	}
 
 	// Register multiple gateways
@@ -150,7 +150,7 @@ func TestCoordinatorRegistry_ConsistentHashing(t *testing.T) {
 		gatewayAddress:   "test-gateway:9092",
 		stopChan:         make(chan struct{}),
 		leadershipChange: make(chan string, 10),
-		isPrimary:         true,
+		isPrimary:        true,
 	}
 
 	// Register multiple gateways
@@ -198,7 +198,7 @@ func TestCoordinatorRegistry_CleanupStaleEntries(t *testing.T) {
 		gatewayAddress:   "test-gateway:9092",
 		stopChan:         make(chan struct{}),
 		leadershipChange: make(chan string, 10),
-		isPrimary:         true,
+		isPrimary:        true,
 	}
 
 	// Register gateways and create assignments
@@ -242,7 +242,7 @@ func TestCoordinatorRegistry_GetStats(t *testing.T) {
 		gatewayAddress:   "test-gateway:9092",
 		stopChan:         make(chan struct{}),
 		leadershipChange: make(chan string, 10),
-		isPrimary:         true,
+		isPrimary:        true,
 	}
 
 	// Add some data
@@ -271,7 +271,7 @@ func TestCoordinatorRegistry_HeartbeatGateway(t *testing.T) {
 		gatewayAddress:   "test-gateway:9092",
 		stopChan:         make(chan struct{}),
 		leadershipChange: make(chan string, 10),
-		isPrimary:         true,
+		isPrimary:        true,
 	}
 
 	gatewayAddr := "test-gateway:9092"

@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/filer_pb"
-	"hanzo.ai/s3/s3/util"
 	"github.com/stretchr/testify/assert"
 	"github.com/viant/ptrie"
+	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/util"
 )
 
 func TestPtrie(t *testing.T) {

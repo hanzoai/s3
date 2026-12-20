@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/pb/filer_pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // TestVersionsHealQueue_DedupOnEnqueue ensures multiple enqueues of the

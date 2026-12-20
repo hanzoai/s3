@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/test/volume_server/framework"
-	"hanzo.ai/s3/test/volume_server/matrix"
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/storage"
 	"hanzo.ai/s3/s3/storage/backend"
@@ -22,6 +20,8 @@ import (
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/storage/types"
 	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/s3/test/volume_server/framework"
+	"hanzo.ai/s3/test/volume_server/matrix"
 )
 
 func TestVolumeCopyReturnsPreciseLastAppendTimestamp(t *testing.T) {

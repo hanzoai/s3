@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // TestShellPolicyAttachDetach exercises s3.policy.attach and s3.policy.detach.

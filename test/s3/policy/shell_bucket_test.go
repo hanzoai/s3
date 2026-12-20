@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb"
 )
 
 // TestShellBucketLifecycle exercises s3.bucket.* commands end-to-end:

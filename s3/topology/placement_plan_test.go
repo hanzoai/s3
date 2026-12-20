@@ -97,8 +97,8 @@ func TestBuildDeterministicPlacementPlan_JoinDrainFailRejoinAndBackoff(t *testin
 	domainsB := []FailureDomain{domainsA[3], domainsA[2], domainsA[1], domainsA[0]}
 
 	volsA := []VolumePlacement{
-		{VolumeID: 20, Policy: rp010, SizeBytes: 10 * GiB, ObservedDomains: []string{"node-a", "node-b"}},                 // draining replacement
-		{VolumeID: 10, Policy: rp010, SizeBytes: 10 * GiB, ObservedDomains: []string{"node-a", "node-c"}},                 // under-replicated (node-c failed)
+		{VolumeID: 20, Policy: rp010, SizeBytes: 10 * GiB, ObservedDomains: []string{"node-a", "node-b"}},                            // draining replacement
+		{VolumeID: 10, Policy: rp010, SizeBytes: 10 * GiB, ObservedDomains: []string{"node-a", "node-c"}},                            // under-replicated (node-c failed)
 		{VolumeID: 30, Policy: rp010, SizeBytes: 10 * GiB, ObservedDomains: []string{"node-a", "node-b"}, AmbiguousDivergence: true}, // quarantine
 	}
 	volsB := []VolumePlacement{volsA[2], volsA[1], volsA[0]}
@@ -179,9 +179,9 @@ func TestReconcileReplicaPair_VersionChecksumTombstoneAndAmbiguous(t *testing.T)
 
 	t.Run("strict superset with newer tombstone wins cleanly", func(t *testing.T) {
 		left := []NeedleDigest{
-			{Key: 1, Size: 100, Version: 20, Checksum: 0xbbb},             // newer version
-			{Key: 2, Size: 200, Version: 10, Checksum: 0xccc},             // extra live key
-			{Key: 3, Deleted: true, TombstoneTsNs: 30},                    // newer tombstone beats right's v10
+			{Key: 1, Size: 100, Version: 20, Checksum: 0xbbb}, // newer version
+			{Key: 2, Size: 200, Version: 10, Checksum: 0xccc}, // extra live key
+			{Key: 3, Deleted: true, TombstoneTsNs: 30},        // newer tombstone beats right's v10
 		}
 		right := []NeedleDigest{
 			{Key: 1, Size: 100, Version: 10, Checksum: 0xaaa},
@@ -254,7 +254,10 @@ func TestExecuteFencedMove_CopyVerifyBeforeCommitBeforeRetire(t *testing.T) {
 		qMove.Action = MoveActionQuarantineForReview
 		_, _, err := ExecuteFencedMove(context.Background(), qMove,
 			func(context.Context, PlacementMove) error { t.Fatal("should not copy quarantined volume"); return nil },
-			func(context.Context, uint64) (uint64, uint64, error) { t.Fatal("should not commit quarantined volume"); return 0, 0, nil },
+			func(context.Context, uint64) (uint64, uint64, error) {
+				t.Fatal("should not commit quarantined volume")
+				return 0, 0, nil
+			},
 			nil,
 		)
 		if err == nil {
@@ -266,7 +269,10 @@ func TestExecuteFencedMove_CopyVerifyBeforeCommitBeforeRetire(t *testing.T) {
 		var seq []string
 		gen, epoch, err := ExecuteFencedMove(context.Background(), move,
 			func(context.Context, PlacementMove) error { seq = append(seq, "copy+verify"); return nil },
-			func(context.Context, uint64) (uint64, uint64, error) { seq = append(seq, "quasar-commit"); return 6, 3, nil },
+			func(context.Context, uint64) (uint64, uint64, error) {
+				seq = append(seq, "quasar-commit")
+				return 6, 3, nil
+			},
 			func(context.Context, PlacementMove) error { seq = append(seq, "retire"); return nil },
 		)
 		if err != nil {

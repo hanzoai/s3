@@ -9,10 +9,10 @@ import (
 
 	"hanzo.ai/s3/s3/cluster/lock_manager"
 	"hanzo.ai/s3/s3/filer"
-	filersvc "hanzo.ai/s3/s3/svc/filer"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
+	filersvc "hanzo.ai/s3/s3/svc/filer"
 	"hanzo.ai/s3/s3/util"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"

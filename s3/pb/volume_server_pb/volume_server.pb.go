@@ -7,9 +7,9 @@
 package volume_server_pb
 
 import (
-	remote_pb "hanzo.ai/s3/s3/pb/remote_pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	remote_pb "hanzo.ai/s3/s3/pb/remote_pb"
 	reflect "reflect"
 	sync "sync"
 )

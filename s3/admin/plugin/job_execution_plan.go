@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/pb/worker_pb"
 	"hanzo.ai/s3/s3/storage/erasure_coding"
-	"google.golang.org/protobuf/proto"
 )
 
 func enrichTrackedJobParameters(jobType string, parameters map[string]interface{}) map[string]interface{} {

@@ -30,9 +30,9 @@ import (
 	"context"
 	"io"
 
-	"hanzo.ai/s3/s3/svc/filer"
 	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/rpc"
+	"hanzo.ai/s3/s3/svc/filer"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	filerstream "hanzo.ai/s3/s3/wire/filer/filerstream"
 

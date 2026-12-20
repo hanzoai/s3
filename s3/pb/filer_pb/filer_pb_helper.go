@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/viant/ptrie"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/util"
-	"github.com/viant/ptrie"
-	"google.golang.org/protobuf/proto"
 )
 
 const cutoffTimeNewEmptyDir = 3

@@ -14,13 +14,13 @@ func TestStoragePolicy_AdaptiveTiers4TBAnd128GB(t *testing.T) {
 	const giB128 uint64 = 128 << 30
 
 	cases := []struct {
-		name           string
-		total          uint64
-		usedPct        float64
-		wantTier       PressureTier
-		wantRestrict   bool
-		wantThrottle   bool
-		wantReadOnly   bool
+		name         string
+		total        uint64
+		usedPct      float64
+		wantTier     PressureTier
+		wantRestrict bool
+		wantThrottle bool
+		wantReadOnly bool
 	}{
 		{"4TB_85pct", tiB4, 85.0, TierMonitor, false, false, false},
 		{"4TB_90pct", tiB4, 90.0, TierElevate, false, false, false},

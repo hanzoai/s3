@@ -105,12 +105,12 @@ func (c *HanzoFilerStreamClient) StreamMutateEntry() (transport.Stream, error) {
 // half-closes (Recv returns io.EOF) and the handler returns. Each buffer is an
 // opaque filer wire message of this package (build with New*, read with Wrap*).
 type HanzoFilerStreamHandler interface {
-	ListEntries(req []byte, s transport.Stream) error              // STREAMING (server)
-	StreamRenameEntry(req []byte, s transport.Stream) error        // STREAMING (server)
-	TraverseBfsMetadata(req []byte, s transport.Stream) error      // STREAMING (server)
-	SubscribeMetadata(req []byte, s transport.Stream) error        // STREAMING (server)
-	SubscribeLocalMetadata(req []byte, s transport.Stream) error   // STREAMING (server)
-	StreamMutateEntry(s transport.Stream) error                    // STREAMING (bidirectional)
+	ListEntries(req []byte, s transport.Stream) error            // STREAMING (server)
+	StreamRenameEntry(req []byte, s transport.Stream) error      // STREAMING (server)
+	TraverseBfsMetadata(req []byte, s transport.Stream) error    // STREAMING (server)
+	SubscribeMetadata(req []byte, s transport.Stream) error      // STREAMING (server)
+	SubscribeLocalMetadata(req []byte, s transport.Stream) error // STREAMING (server)
+	StreamMutateEntry(s transport.Stream) error                  // STREAMING (bidirectional)
 }
 
 // DispatchHanzoFilerStream returns a transport.StreamHandler that routes one

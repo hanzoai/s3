@@ -138,9 +138,9 @@ func TestDiskInfoSplitByPhysicalDisk_countsActiveAndRemoteExactly(t *testing.T) 
 	}
 
 	cases := []struct {
-		id           uint32
-		wantActive   int64
-		wantRemote   int64
+		id         uint32
+		wantActive int64
+		wantRemote int64
 	}{
 		{0, 1, 0},
 		{1, 1, 1},

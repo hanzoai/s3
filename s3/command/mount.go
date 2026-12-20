@@ -53,11 +53,11 @@ type MountOptions struct {
 	rdmaTimeoutMs     *int
 
 	// Peer chunk sharing options (design-s3-mount-peer-chunk-sharing.md).
-	peerEnabled      *bool
-	peerListen       *string
-	peerAdvertise    *string
-	peerDataCenter   *string
-	peerRack         *string
+	peerEnabled    *bool
+	peerListen     *string
+	peerAdvertise  *string
+	peerDataCenter *string
+	peerRack       *string
 
 	dirIdleEvictSec *int
 

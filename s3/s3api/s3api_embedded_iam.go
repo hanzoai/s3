@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go/service/iam"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/credential"
 	"hanzo.ai/s3/s3/glog"
 	iamlib "hanzo.ai/s3/s3/iam"
@@ -29,7 +30,6 @@ import (
 	. "hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/s3api/s3err"
 	"hanzo.ai/s3/s3/util/request_id"
-	"google.golang.org/protobuf/proto"
 )
 
 // EmbeddedIamApi provides IAM API functionality embedded in the S3 server.

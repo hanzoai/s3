@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/parquet-go/parquet-go"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/mq"
 	"hanzo.ai/s3/s3/mq/schema"
@@ -18,7 +19,6 @@ import (
 	"hanzo.ai/s3/s3/pb/schema_pb"
 	"hanzo.ai/s3/s3/util/chunk_cache"
 	"hanzo.ai/s3/s3/util/log_buffer"
-	"google.golang.org/protobuf/proto"
 )
 
 var (

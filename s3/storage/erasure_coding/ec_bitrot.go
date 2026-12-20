@@ -29,10 +29,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/storage/needle"
-	"google.golang.org/protobuf/proto"
 )
 
 const (

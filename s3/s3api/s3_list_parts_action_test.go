@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"testing"
 
-	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // TestListPartsActionMapping tests the fix for the missing s3:ListParts action mapping

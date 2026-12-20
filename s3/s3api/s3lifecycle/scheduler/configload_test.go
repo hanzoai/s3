@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // Tests for LoadCompileInputs / IsBucketVersioned / AllActivePriorStates.

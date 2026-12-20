@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
+	jsonpb "google.golang.org/protobuf/encoding/protojson"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/mq_pb"
 	"hanzo.ai/s3/s3/pb/schema_pb"
 	"hanzo.ai/s3/s3/util"
-	jsonpb "google.golang.org/protobuf/encoding/protojson"
 )
 
 type Topic struct {

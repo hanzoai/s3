@@ -4,10 +4,10 @@ import (
 	"fmt"
 
 	"github.com/Shopify/sarama"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/notification"
 	"hanzo.ai/s3/s3/util"
-	"google.golang.org/protobuf/proto"
 )
 
 func init() {

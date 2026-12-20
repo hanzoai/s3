@@ -3,9 +3,9 @@ package s3api
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
-	"github.com/stretchr/testify/assert"
 )
 
 // TestVeeamObjectLockBugFix tests the fix for the bug where GetObjectLockConfigurationHandler

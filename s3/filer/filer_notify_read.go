@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util/log_buffer"
 	"hanzo.ai/s3/s3/wdclient"
-	"google.golang.org/protobuf/proto"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/util"

@@ -5,8 +5,8 @@ import (
 	"os"
 	"time"
 
-	"hanzo.ai/s3/s3/mq/kafka/schema"
 	"github.com/segmentio/kafka-go"
+	"hanzo.ai/s3/s3/mq/kafka/schema"
 )
 
 // MessageGenerator provides utilities for generating test messages

@@ -45,17 +45,17 @@ func (t PressureTier) String() string {
 // absolute free-space reserves, EWMA growth-rate time-to-exhaustion (TTE)
 // overrides, and hysteresis margins so boundary oscillation cannot flap.
 type StoragePolicy struct {
-	MonitorUsedPct       float64
-	ElevateUsedPct       float64
-	WarnUsedPct          float64
-	CriticalUsedPct      float64
-	EmergencyUsedPct     float64
-	HysteresisPct        float64
-	WarnReserveBytes     uint64 // absolute headroom below which TierWarning triggers regardless of %
+	MonitorUsedPct        float64
+	ElevateUsedPct        float64
+	WarnUsedPct           float64
+	CriticalUsedPct       float64
+	EmergencyUsedPct      float64
+	HysteresisPct         float64
+	WarnReserveBytes      uint64 // absolute headroom below which TierWarning triggers regardless of %
 	EmergencyReserveBytes uint64 // absolute headroom below which TierEmergency triggers regardless of %
-	WarnTTE              time.Duration
-	CriticalTTE          time.Duration
-	EmergencyTTE         time.Duration
+	WarnTTE               time.Duration
+	CriticalTTE           time.Duration
+	EmergencyTTE          time.Duration
 }
 
 // DefaultStoragePolicy returns the adaptive production policy:
@@ -90,8 +90,8 @@ func (p StoragePolicy) effectiveReserves(totalBytes uint64, minFree MinFreeSpace
 		// On disks <= 256 GiB, cap default reserves to 5% (warn) and 1% (emergency)
 		// unless an explicit AsBytes MinFreeSpace demands more.
 		if totalBytes <= (256 << 30) {
-			capWarn := totalBytes / 20    // 5% of disk
-			capEmerg := totalBytes / 100  // 1% of disk
+			capWarn := totalBytes / 20   // 5% of disk
+			capEmerg := totalBytes / 100 // 1% of disk
 			if warnBytes > capWarn {
 				warnBytes = capWarn
 			}
@@ -173,19 +173,19 @@ func (g *GrowthTracker) Rate() float64 {
 
 // PressureAssessment is the result of evaluating storage capacity and growth.
 type PressureAssessment struct {
-	Tier               PressureTier
-	UsedPercent        float64
-	FreePercent        float64
-	FreeBytes          uint64
-	TotalBytes         uint64
-	WarnReserveBytes   uint64
-	EmergReserveBytes  uint64
-	GrowthBytesPerSec  float64
-	TTESeconds         float64 // math.Inf(1) when not growing
-	RestrictNewAlloc   bool    // tier >= TierWarning (default 95%+)
-	ThrottleNonEssent  bool    // tier >= TierCritical (default 97%+)
-	ForceReadOnly      bool    // tier >= TierEmergency (default 99%+ or reserve/TTE emergency)
-	Description        string
+	Tier              PressureTier
+	UsedPercent       float64
+	FreePercent       float64
+	FreeBytes         uint64
+	TotalBytes        uint64
+	WarnReserveBytes  uint64
+	EmergReserveBytes uint64
+	GrowthBytesPerSec float64
+	TTESeconds        float64 // math.Inf(1) when not growing
+	RestrictNewAlloc  bool    // tier >= TierWarning (default 95%+)
+	ThrottleNonEssent bool    // tier >= TierCritical (default 97%+)
+	ForceReadOnly     bool    // tier >= TierEmergency (default 99%+ or reserve/TTE emergency)
+	Description       string
 }
 
 // Evaluate computes the current PressureTier using percentage utilization,

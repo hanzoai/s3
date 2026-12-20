@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"hanzo.ai/s3/s3/pb/schema_pb"
 	"github.com/xeipuuv/gojsonschema"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // JSONSchemaDecoder handles JSON Schema validation and conversion to HanzoMQ format

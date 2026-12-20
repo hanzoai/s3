@@ -3,8 +3,8 @@ package agent
 import (
 	"context"
 
-	"zap-proto.io/go/transport"
 	"google.golang.org/protobuf/proto"
+	"zap-proto.io/go/transport"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/mq/agent/agentconv"

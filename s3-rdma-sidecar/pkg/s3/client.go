@@ -13,9 +13,9 @@ import (
 
 	"s3-rdma-sidecar/pkg/rdma"
 
+	"github.com/sirupsen/logrus"
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/storage/types"
-	"github.com/sirupsen/logrus"
 )
 
 // HanzoRDMAClient provides Hanzo-specific RDMA operations

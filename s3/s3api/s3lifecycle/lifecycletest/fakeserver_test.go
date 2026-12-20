@@ -5,9 +5,9 @@ import (
 	"sync"
 	"testing"
 
-	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
 )
 
 // call drives the fake's LifecycleDeleter through a real wire request view,

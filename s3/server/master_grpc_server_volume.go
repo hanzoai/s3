@@ -12,7 +12,6 @@ import (
 
 	"hanzo.ai/s3/s3/topology"
 
-
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/security"

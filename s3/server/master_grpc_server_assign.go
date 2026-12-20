@@ -9,7 +9,6 @@ import (
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/stats"
 
-
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/security"
 	"hanzo.ai/s3/s3/storage/needle"

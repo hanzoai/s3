@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/sftpd/user"
 	"golang.org/x/crypto/ssh"
+	"hanzo.ai/s3/s3/sftpd/user"
 )
 
 // stubStore is a minimal user.Store for auth tests.

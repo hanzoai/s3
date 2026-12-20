@@ -4,10 +4,10 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/pb/plugin_pb"
-	"hanzo.ai/s3/s3/pb/worker_pb"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	"hanzo.ai/s3/s3/pb/worker_pb"
 )
 
 func TestPluginLoadsPersistedMonitorStateOnStart(t *testing.T) {

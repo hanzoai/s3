@@ -278,7 +278,9 @@ func (ms *MasterServer) requireWriterAuthority(ctx context.Context) error {
 	if !ms.Topo.IsWriter() {
 		return topology.ErrNotWriter
 	}
-	if auth, ok := ms.Topo.Coordinator.(interface{ AuthorizeProtectedMutation(context.Context) (uint64, error) }); ok {
+	if auth, ok := ms.Topo.Coordinator.(interface {
+		AuthorizeProtectedMutation(context.Context) (uint64, error)
+	}); ok {
 		if _, err := auth.AuthorizeProtectedMutation(ctx); err != nil {
 			return err
 		}

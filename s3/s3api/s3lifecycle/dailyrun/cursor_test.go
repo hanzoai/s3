@@ -5,9 +5,9 @@ import (
 	"sync"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/filer_pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // fakeStore is a minimal in-memory dispatcher.FilerStore for cursor tests.

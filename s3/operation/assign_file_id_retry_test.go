@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/svc/master"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/master_pb"
+	"hanzo.ai/s3/s3/svc/master"
 	masterwire "hanzo.ai/s3/s3/wire/master"
 
 	"zap-proto.io/go/transport"

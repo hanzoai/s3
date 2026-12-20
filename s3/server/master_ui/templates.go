@@ -11,7 +11,6 @@ import (
 //go:embed master.html
 var masterHtml string
 
-
 var templateFunctions = template.FuncMap{
 	"url": func(input string) string {
 
@@ -24,4 +23,3 @@ var templateFunctions = template.FuncMap{
 }
 
 var StatusTpl = template.Must(template.New("status").Funcs(templateFunctions).Parse(masterHtml))
-

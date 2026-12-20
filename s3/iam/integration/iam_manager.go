@@ -27,17 +27,17 @@ const maxPoliciesForEvaluation = 1024
 
 // IAMManager orchestrates all IAM components
 type IAMManager struct {
-	stsService             *sts.STSService
-	policyEngine           *policy.PolicyEngine
-	roleStore              RoleStore
-	userStore              UserStore
-	oidcProviderStore      OIDCProviderStore
-	oidcAuditSink          OIDCProviderAuditSink
-	revocationStore        SessionRevocationStore
-	filerAddressProvider   func() string // Function to get current filer address
-	initialized            bool
-	runtimePolicyMu        sync.Mutex
-	runtimePolicyNames     map[string]struct{}
+	stsService           *sts.STSService
+	policyEngine         *policy.PolicyEngine
+	roleStore            RoleStore
+	userStore            UserStore
+	oidcProviderStore    OIDCProviderStore
+	oidcAuditSink        OIDCProviderAuditSink
+	revocationStore      SessionRevocationStore
+	filerAddressProvider func() string // Function to get current filer address
+	initialized          bool
+	runtimePolicyMu      sync.Mutex
+	runtimePolicyNames   map[string]struct{}
 }
 
 // SetOIDCProviderAuditSink configures the lifecycle event sink. When nil

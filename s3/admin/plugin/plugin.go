@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"hanzo.ai/s3/s3/glog"
-	"hanzo.ai/s3/s3/pb/plugin_pb"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 const (

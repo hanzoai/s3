@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"hanzo.ai/s3/s3/util/wildcard"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/util/wildcard"
 )
 
 func TestAWSIAMMatch(t *testing.T) {

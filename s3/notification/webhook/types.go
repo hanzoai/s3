@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strconv"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util"
-	"google.golang.org/protobuf/proto"
 )
 
 const (

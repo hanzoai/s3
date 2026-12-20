@@ -11,8 +11,8 @@ package pb
 import (
 	"zap-proto.io/go/transport"
 
-	"hanzo.ai/s3/s3/svc/filer"
 	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/svc/filer"
 )
 
 // NewZapFilerClient wraps an established transport.Conn as a

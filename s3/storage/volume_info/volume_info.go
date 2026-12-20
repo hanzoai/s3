@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"os"
 
+	jsonpb "google.golang.org/protobuf/encoding/protojson"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/util"
-	jsonpb "google.golang.org/protobuf/encoding/protojson"
 )
 
 // MaybeLoadVolumeInfo load the file data as *volume_server_pb.VolumeInfo, the returned volumeInfo will not be nil

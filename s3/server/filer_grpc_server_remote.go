@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/operation"
@@ -17,7 +18,6 @@ import (
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/util"
-	"google.golang.org/protobuf/proto"
 )
 
 func (fs *FilerServer) CacheRemoteObjectToLocalCluster(ctx context.Context, req *filer_pb.CacheRemoteObjectToLocalClusterRequest) (*filer_pb.CacheRemoteObjectToLocalClusterResponse, error) {

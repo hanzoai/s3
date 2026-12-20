@@ -5,9 +5,9 @@ import (
 	"sync"
 	"testing"
 
-	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // InMemoryPersister is the in-memory test double other lifecycle tests

@@ -3,8 +3,8 @@ package broker
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/schema_pb"
 	"google.golang.org/protobuf/proto"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 func TestValidateRecordValue(t *testing.T) {

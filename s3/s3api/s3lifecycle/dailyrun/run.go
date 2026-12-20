@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/time/rate"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle"
@@ -17,7 +18,6 @@ import (
 	"hanzo.ai/s3/s3/stats"
 	"hanzo.ai/s3/s3/util"
 	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
-	"golang.org/x/time/rate"
 )
 
 // LifecycleClient mirrors dispatcher's contract; duplicated to avoid an

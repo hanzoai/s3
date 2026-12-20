@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/term"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
@@ -32,7 +33,6 @@ import (
 	"hanzo.ai/s3/s3/worker"
 	"hanzo.ai/s3/s3/worker/tasks/vacuum"
 	"hanzo.ai/s3/s3/worker/types"
-	"golang.org/x/term"
 
 	// Import task packages to trigger their auto-registration
 	_ "hanzo.ai/s3/s3/worker/tasks/balance"

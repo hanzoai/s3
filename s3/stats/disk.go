@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
-	"google.golang.org/protobuf/proto"
 )
 
 type DiskIOProbeConfig struct {

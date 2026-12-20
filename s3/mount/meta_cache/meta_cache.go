@@ -12,12 +12,12 @@ import (
 
 	"fmt"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/filer/luxdb"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util"
-	"google.golang.org/protobuf/proto"
 )
 
 // need to have logic similar to FilerStoreWrapper

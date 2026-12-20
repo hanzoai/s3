@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/test/testutil"
-	"github.com/stretchr/testify/require"
 )
 
 // p2pTestCluster manages a minimal Hanzo cluster exercising the peer

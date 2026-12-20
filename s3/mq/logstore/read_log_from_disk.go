@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/mq/topic"
@@ -15,7 +16,6 @@ import (
 	"hanzo.ai/s3/s3/util"
 	util_http "hanzo.ai/s3/s3/util/http"
 	"hanzo.ai/s3/s3/util/log_buffer"
-	"google.golang.org/protobuf/proto"
 )
 
 func GenLogOnDiskReadFunc(filerClient filer_pb.FilerClient, t topic.Topic, p topic.Partition) log_buffer.LogReadFromDiskFuncType {

@@ -9,10 +9,10 @@ import (
 
 	"github.com/aws/aws-sdk-go/aws/credentials"
 	awss3 "github.com/aws/aws-sdk-go/service/s3"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/remote_pb"
 	"hanzo.ai/s3/s3/remote_storage"
-	"github.com/stretchr/testify/require"
 )
 
 func TestS3MakeUsesAnonymousCredentialsWhenKeysAreEmpty(t *testing.T) {

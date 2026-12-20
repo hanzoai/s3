@@ -4,8 +4,8 @@ package auth
 import (
 	"fmt"
 
-	"hanzo.ai/s3/s3/sftpd/user"
 	"golang.org/x/crypto/ssh"
+	"hanzo.ai/s3/s3/sftpd/user"
 )
 
 // Provider defines the interface for authentication providers

@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/bootstrap"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // recordingDispatcher captures every (action, entry) pair the walker

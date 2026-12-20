@@ -205,7 +205,7 @@ func (b *writeBatcher) shutdown() {
 
 type FoundationDBStore struct {
 	database        fdb.Database
-	hanzoDir    directory.DirectorySubspace
+	hanzoDir        directory.DirectorySubspace
 	kvDir           directory.DirectorySubspace
 	directoryPrefix string
 	timeout         time.Duration

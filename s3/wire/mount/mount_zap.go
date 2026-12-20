@@ -32,8 +32,8 @@ type HanzoMountChannel interface {
 // form of a method sets Target to a prior call's Promise so the server chains
 // them.
 type HanzoMountClient struct {
-	ch   HanzoMountChannel
-	cap  []byte
+	ch  HanzoMountChannel
+	cap []byte
 }
 
 // NewHanzoMountClient returns a client that issues calls over ch, attaching cap

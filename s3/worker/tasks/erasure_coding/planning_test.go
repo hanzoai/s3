@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/admin/topology"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/storage/erasure_coding"
 	"hanzo.ai/s3/s3/storage/super_block"
 	"hanzo.ai/s3/s3/worker/types"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestIsStubReplica(t *testing.T) {

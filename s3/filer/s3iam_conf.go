@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"io"
 
-	"hanzo.ai/s3/s3/pb/iam_pb"
 	jsonpb "google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 func ParseS3ConfigurationFromBytes[T proto.Message](content []byte, config T) error {

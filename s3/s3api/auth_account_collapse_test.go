@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go/service/s3"
-	"hanzo.ai/s3/s3/s3api/s3_constants"
-	"hanzo.ai/s3/s3/s3api/s3err"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 func TestAccountForUnscopedIdentity(t *testing.T) {

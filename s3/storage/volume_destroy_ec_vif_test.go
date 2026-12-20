@@ -4,12 +4,12 @@ import (
 	"os"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/storage/erasure_coding"
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/storage/super_block"
 	"hanzo.ai/s3/s3/storage/types"
 	"hanzo.ai/s3/s3/util"
-	"github.com/stretchr/testify/require"
 )
 
 // A regular volume and an EC volume for the same id share <base>.vif. Deleting

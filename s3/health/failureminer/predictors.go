@@ -265,14 +265,14 @@ func DefaultEWMAHazardConfig() EWMAHazardConfig {
 // EWMAHazardPredictor computes an exponentially weighted additive hazard score
 // over SMART counter derivatives and global-normalized thermal/latency signals.
 type EWMAHazardPredictor struct {
-	cfg        EWMAHazardConfig
-	meanTemp   float64
-	stdTemp    float64
-	meanRead   float64
-	stdRead    float64
-	meanWrite  float64
-	stdWrite   float64
-	threshold  float64
+	cfg       EWMAHazardConfig
+	meanTemp  float64
+	stdTemp   float64
+	meanRead  float64
+	stdRead   float64
+	meanWrite float64
+	stdWrite  float64
+	threshold float64
 }
 
 // NewEWMAHazardPredictor constructs the EWMA hazard baseline.
@@ -497,10 +497,10 @@ type vendorStats struct {
 //     cascade, recurrent CRC/timeout storm, critical hardware flag).
 //  4. Cross-window persistence gating & FPR-budgeted threshold calibration.
 type FailureMinerPredictor struct {
-	cfg           FailureMinerConfig
+	cfg             FailureMinerConfig
 	vendorBaselines map[string]vendorStats
 	globalBaseline  vendorStats
-	threshold     float64
+	threshold       float64
 }
 
 // NewFailureMinerPredictor constructs a FailureMiner temporal-pattern predictor.

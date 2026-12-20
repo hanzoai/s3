@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/viant/ptrie"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util"
-	"github.com/viant/ptrie"
 )
 
 func (fs *FilerServer) TraverseBfsMetadata(req *filer_pb.TraverseBfsMetadataRequest, stream filer_pb.HanzoFiler_TraverseBfsMetadataServer) error {

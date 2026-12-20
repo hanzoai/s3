@@ -24,11 +24,11 @@ import (
 	stats_collect "hanzo.ai/s3/s3/stats"
 	"hanzo.ai/s3/s3/storage"
 	"hanzo.ai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/svc/volume"
 	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/util/grace"
 	"hanzo.ai/s3/s3/util/httpdown"
 	"hanzo.ai/s3/s3/util/version"
-	"hanzo.ai/s3/s3/svc/volume"
 	volume_serverwire "hanzo.ai/s3/s3/wire/volume_server"
 )
 

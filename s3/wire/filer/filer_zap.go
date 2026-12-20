@@ -71,8 +71,8 @@ type HanzoFilerChannel interface {
 // them. Request/response payloads cross the transport as opaque ZAP buffers;
 // build and read them with the message constructors in this package.
 type HanzoFilerClient struct {
-	ch   HanzoFilerChannel
-	cap  []byte
+	ch  HanzoFilerChannel
+	cap []byte
 }
 
 // NewHanzoFilerClient returns a client that issues calls over ch, attaching cap

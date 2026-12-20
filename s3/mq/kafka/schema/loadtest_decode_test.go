@@ -56,7 +56,6 @@ const (
 		},
 		"required": ["id", "timestamp", "producer_id", "counter", "user_id", "event_type"]
 	}`
-
 )
 
 // createTestMessage creates a sample load test message

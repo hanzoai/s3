@@ -51,20 +51,20 @@ type SealedObject struct {
 
 // StatsSnapshot is a point-in-time copy of lock-free compressor counters.
 type StatsSnapshot struct {
-	ObjectsTotal              int64
-	ObjectsCompressedS2       int64
-	ObjectsCompressedZstd     int64
-	ObjectsBypassed           int64
-	BypassedBoundaryGuard     int64
-	BypassedBelowMinSize      int64
-	BypassedPrecompressed     int64
-	BypassedHighEntropy       int64
-	BypassedProbeLowGain      int64
-	BypassedExpandedOutput    int64
-	OriginalBytesTotal        int64
-	StoredBytesTotal          int64
-	ProbeDurationNsTotal      int64
-	CompressDurationNsTotal   int64
+	ObjectsTotal            int64
+	ObjectsCompressedS2     int64
+	ObjectsCompressedZstd   int64
+	ObjectsBypassed         int64
+	BypassedBoundaryGuard   int64
+	BypassedBelowMinSize    int64
+	BypassedPrecompressed   int64
+	BypassedHighEntropy     int64
+	BypassedProbeLowGain    int64
+	BypassedExpandedOutput  int64
+	OriginalBytesTotal      int64
+	StoredBytesTotal        int64
+	ProbeDurationNsTotal    int64
+	CompressDurationNsTotal int64
 }
 
 // AdaptiveCompressor coordinates fail-closed encryption-boundary enforcement,

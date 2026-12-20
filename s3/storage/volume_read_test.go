@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/storage/super_block"
 	"hanzo.ai/s3/s3/storage/types"
-	"github.com/stretchr/testify/assert"
 )
 
 func TestReadNeedleNilNeedleMap(t *testing.T) {

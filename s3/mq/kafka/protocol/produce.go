@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/mq/kafka/compression"
 	"hanzo.ai/s3/s3/mq/kafka/schema"
 	"hanzo.ai/s3/s3/pb/schema_pb"
-	"google.golang.org/protobuf/proto"
 )
 
 func (h *Handler) handleProduce(ctx context.Context, correlationID uint32, apiVersion uint16, requestBody []byte) ([]byte, error) {

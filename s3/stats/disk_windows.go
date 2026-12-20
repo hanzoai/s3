@@ -5,8 +5,8 @@ import (
 	"syscall"
 	"unsafe"
 
-	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"golang.org/x/sys/windows"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 var (

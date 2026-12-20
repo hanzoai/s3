@@ -36,8 +36,8 @@ type HanzoMessagingAgentChannel interface {
 // the pipelined "On" form of a method sets Target to a prior call's Promise so
 // the server chains them.
 type HanzoMessagingAgentClient struct {
-	ch   HanzoMessagingAgentChannel
-	cap  []byte
+	ch  HanzoMessagingAgentChannel
+	cap []byte
 }
 
 // NewHanzoMessagingAgentClient returns a client that issues calls over ch,

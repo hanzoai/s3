@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/pb"
-	"hanzo.ai/s3/s3/pb/master_pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 func TestLockRingManager_BatchesRapidChanges(t *testing.T) {

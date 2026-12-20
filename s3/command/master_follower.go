@@ -9,11 +9,11 @@ import (
 	"github.com/gorilla/mux"
 
 	"hanzo.ai/s3/s3/glog"
-	"hanzo.ai/s3/s3/svc/master"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/security"
 	s3server "hanzo.ai/s3/s3/server"
+	"hanzo.ai/s3/s3/svc/master"
 	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/util/grace"
 	"hanzo.ai/s3/s3/util/version"

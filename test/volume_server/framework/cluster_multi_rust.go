@@ -21,7 +21,7 @@ type RustMultiVolumeCluster struct {
 	testingTB testing.TB
 	profile   matrix.Profile
 
-	s3Binary       string // Go s3 binary (for the master)
+	s3Binary         string // Go s3 binary (for the master)
 	rustVolumeBinary string // Rust volume binary
 
 	baseDir           string
@@ -103,7 +103,7 @@ func StartRustMultiVolumeCluster(t testing.TB, profile matrix.Profile, serverCou
 	c := &RustMultiVolumeCluster{
 		testingTB:         t,
 		profile:           profile,
-		s3Binary:        s3Binary,
+		s3Binary:          s3Binary,
 		rustVolumeBinary:  rustBinary,
 		baseDir:           baseDir,
 		configDir:         configDir,

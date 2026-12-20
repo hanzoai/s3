@@ -13,11 +13,11 @@ import (
 
 	"github.com/IBM/sarama"
 	"github.com/linkedin/goavro/v2"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/config"
 	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/metrics"
 	pb "hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/schema/pb"
 	"hanzo.ai/s3/test/kafka/kafka-client-loadtest/internal/tracker"
-	"google.golang.org/protobuf/proto"
 )
 
 // Consumer represents a Kafka consumer for load testing

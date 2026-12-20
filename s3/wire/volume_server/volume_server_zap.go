@@ -83,8 +83,8 @@ type VolumeServerChannel interface {
 // "On" form of a method sets Target to a prior call's Promise so the server
 // chains them.
 type VolumeServerClient struct {
-	ch   VolumeServerChannel
-	cap  []byte
+	ch  VolumeServerChannel
+	cap []byte
 }
 
 // NewVolumeServerClient returns a client that issues calls over ch, attaching

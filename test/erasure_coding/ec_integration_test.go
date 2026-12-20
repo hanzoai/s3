@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/operation"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
@@ -22,8 +24,6 @@ import (
 	"hanzo.ai/s3/s3/storage/types"
 	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/wdclient"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestECEncodingVolumeLocationTimingBug tests the actual bug we fixed

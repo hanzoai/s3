@@ -356,16 +356,22 @@ func WrapGetObjectResponse(b []byte) (GetObjectResponse, error) {
 	return GetObjectResponse{o: m.Root()}, nil
 }
 
-func (t GetObjectResponse) Data() []byte             { return t.o.Bytes(getObjectResponseDataOff) }
-func (t GetObjectResponse) ContentType() string      { return t.o.Text(getObjectResponseContentTypeOff) }
-func (t GetObjectResponse) Etag() string             { return t.o.Text(getObjectResponseEtagOff) }
-func (t GetObjectResponse) CacheControl() string     { return t.o.Text(getObjectResponseCacheControlOff) }
-func (t GetObjectResponse) Size() int64              { return t.o.Int64(getObjectResponseSizeOff) }
-func (t GetObjectResponse) LastModifiedUnix() int64  { return t.o.Int64(getObjectResponseLastModifiedUnixOff) }
-func (t GetObjectResponse) Metadata() zap.List       { return t.o.List(getObjectResponseMetadataOff) }
-func (t GetObjectResponse) ContentRangeStart() int64 { return t.o.Int64(getObjectResponseContentRangeStartOff) }
-func (t GetObjectResponse) ContentRangeEnd() int64   { return t.o.Int64(getObjectResponseContentRangeEndOff) }
-func (t GetObjectResponse) IsPartial() bool          { return t.o.Bool(getObjectResponseIsPartialOff) }
+func (t GetObjectResponse) Data() []byte         { return t.o.Bytes(getObjectResponseDataOff) }
+func (t GetObjectResponse) ContentType() string  { return t.o.Text(getObjectResponseContentTypeOff) }
+func (t GetObjectResponse) Etag() string         { return t.o.Text(getObjectResponseEtagOff) }
+func (t GetObjectResponse) CacheControl() string { return t.o.Text(getObjectResponseCacheControlOff) }
+func (t GetObjectResponse) Size() int64          { return t.o.Int64(getObjectResponseSizeOff) }
+func (t GetObjectResponse) LastModifiedUnix() int64 {
+	return t.o.Int64(getObjectResponseLastModifiedUnixOff)
+}
+func (t GetObjectResponse) Metadata() zap.List { return t.o.List(getObjectResponseMetadataOff) }
+func (t GetObjectResponse) ContentRangeStart() int64 {
+	return t.o.Int64(getObjectResponseContentRangeStartOff)
+}
+func (t GetObjectResponse) ContentRangeEnd() int64 {
+	return t.o.Int64(getObjectResponseContentRangeEndOff)
+}
+func (t GetObjectResponse) IsPartial() bool { return t.o.Bool(getObjectResponseIsPartialOff) }
 
 // GetObjectResponseInput collects the field values for NewGetObjectResponse.
 type GetObjectResponseInput struct {
@@ -481,9 +487,11 @@ func WrapPutObjectResponse(b []byte) (PutObjectResponse, error) {
 	return PutObjectResponse{o: m.Root()}, nil
 }
 
-func (t PutObjectResponse) Etag() string            { return t.o.Text(putObjectResponseEtagOff) }
-func (t PutObjectResponse) Size() int64             { return t.o.Int64(putObjectResponseSizeOff) }
-func (t PutObjectResponse) LastModifiedUnix() int64 { return t.o.Int64(putObjectResponseLastModifiedUnixOff) }
+func (t PutObjectResponse) Etag() string { return t.o.Text(putObjectResponseEtagOff) }
+func (t PutObjectResponse) Size() int64  { return t.o.Int64(putObjectResponseSizeOff) }
+func (t PutObjectResponse) LastModifiedUnix() int64 {
+	return t.o.Int64(putObjectResponseLastModifiedUnixOff)
+}
 
 // PutObjectResponseInput collects the field values for NewPutObjectResponse.
 type PutObjectResponseInput struct {
@@ -801,13 +809,15 @@ func WrapStatObjectResponse(b []byte) (StatObjectResponse, error) {
 	return StatObjectResponse{o: m.Root()}, nil
 }
 
-func (t StatObjectResponse) Key() string             { return t.o.Text(statObjectResponseKeyOff) }
-func (t StatObjectResponse) Etag() string            { return t.o.Text(statObjectResponseEtagOff) }
-func (t StatObjectResponse) ContentType() string     { return t.o.Text(statObjectResponseContentTypeOff) }
-func (t StatObjectResponse) CacheControl() string    { return t.o.Text(statObjectResponseCacheControlOff) }
-func (t StatObjectResponse) Size() int64             { return t.o.Int64(statObjectResponseSizeOff) }
-func (t StatObjectResponse) LastModifiedUnix() int64 { return t.o.Int64(statObjectResponseLastModifiedUnixOff) }
-func (t StatObjectResponse) Metadata() zap.List      { return t.o.List(statObjectResponseMetadataOff) }
+func (t StatObjectResponse) Key() string          { return t.o.Text(statObjectResponseKeyOff) }
+func (t StatObjectResponse) Etag() string         { return t.o.Text(statObjectResponseEtagOff) }
+func (t StatObjectResponse) ContentType() string  { return t.o.Text(statObjectResponseContentTypeOff) }
+func (t StatObjectResponse) CacheControl() string { return t.o.Text(statObjectResponseCacheControlOff) }
+func (t StatObjectResponse) Size() int64          { return t.o.Int64(statObjectResponseSizeOff) }
+func (t StatObjectResponse) LastModifiedUnix() int64 {
+	return t.o.Int64(statObjectResponseLastModifiedUnixOff)
+}
+func (t StatObjectResponse) Metadata() zap.List { return t.o.List(statObjectResponseMetadataOff) }
 
 type StatObjectResponseInput = ObjectInfoInput
 
@@ -954,10 +964,12 @@ func WrapListObjectsResponse(b []byte) (ListObjectsResponse, error) {
 	return ListObjectsResponse{o: m.Root()}, nil
 }
 
-func (t ListObjectsResponse) Objects() zap.List        { return t.o.List(listObjectsResponseObjectsOff) }
-func (t ListObjectsResponse) CommonPrefixes() zap.List { return t.o.List(listObjectsResponseCommonPrefixesOff) }
-func (t ListObjectsResponse) NextMarker() string       { return t.o.Text(listObjectsResponseNextMarkerOff) }
-func (t ListObjectsResponse) IsTruncated() bool        { return t.o.Bool(listObjectsResponseIsTruncatedOff) }
+func (t ListObjectsResponse) Objects() zap.List { return t.o.List(listObjectsResponseObjectsOff) }
+func (t ListObjectsResponse) CommonPrefixes() zap.List {
+	return t.o.List(listObjectsResponseCommonPrefixesOff)
+}
+func (t ListObjectsResponse) NextMarker() string { return t.o.Text(listObjectsResponseNextMarkerOff) }
+func (t ListObjectsResponse) IsTruncated() bool  { return t.o.Bool(listObjectsResponseIsTruncatedOff) }
 
 type ListObjectsResponseInput struct {
 	Objects        []ObjectInfoInput
@@ -1014,11 +1026,21 @@ func WrapCreateMultipartUploadRequest(b []byte) (CreateMultipartUploadRequest, e
 	return CreateMultipartUploadRequest{o: m.Root()}, nil
 }
 
-func (t CreateMultipartUploadRequest) Bucket() string       { return t.o.Text(createMultipartUploadRequestBucketOff) }
-func (t CreateMultipartUploadRequest) Key() string          { return t.o.Text(createMultipartUploadRequestKeyOff) }
-func (t CreateMultipartUploadRequest) ContentType() string  { return t.o.Text(createMultipartUploadRequestContentTypeOff) }
-func (t CreateMultipartUploadRequest) CacheControl() string { return t.o.Text(createMultipartUploadRequestCacheControlOff) }
-func (t CreateMultipartUploadRequest) Metadata() zap.List   { return t.o.List(createMultipartUploadRequestMetadataOff) }
+func (t CreateMultipartUploadRequest) Bucket() string {
+	return t.o.Text(createMultipartUploadRequestBucketOff)
+}
+func (t CreateMultipartUploadRequest) Key() string {
+	return t.o.Text(createMultipartUploadRequestKeyOff)
+}
+func (t CreateMultipartUploadRequest) ContentType() string {
+	return t.o.Text(createMultipartUploadRequestContentTypeOff)
+}
+func (t CreateMultipartUploadRequest) CacheControl() string {
+	return t.o.Text(createMultipartUploadRequestCacheControlOff)
+}
+func (t CreateMultipartUploadRequest) Metadata() zap.List {
+	return t.o.List(createMultipartUploadRequestMetadataOff)
+}
 
 type CreateMultipartUploadRequestInput struct {
 	Bucket       string
@@ -1171,10 +1193,18 @@ func WrapCompleteMultipartUploadRequest(b []byte) (CompleteMultipartUploadReques
 	return CompleteMultipartUploadRequest{o: m.Root()}, nil
 }
 
-func (t CompleteMultipartUploadRequest) Bucket() string   { return t.o.Text(completeMultipartUploadRequestBucketOff) }
-func (t CompleteMultipartUploadRequest) Key() string      { return t.o.Text(completeMultipartUploadRequestKeyOff) }
-func (t CompleteMultipartUploadRequest) UploadId() string { return t.o.Text(completeMultipartUploadRequestUploadIdOff) }
-func (t CompleteMultipartUploadRequest) Parts() zap.List  { return t.o.List(completeMultipartUploadRequestPartsOff) }
+func (t CompleteMultipartUploadRequest) Bucket() string {
+	return t.o.Text(completeMultipartUploadRequestBucketOff)
+}
+func (t CompleteMultipartUploadRequest) Key() string {
+	return t.o.Text(completeMultipartUploadRequestKeyOff)
+}
+func (t CompleteMultipartUploadRequest) UploadId() string {
+	return t.o.Text(completeMultipartUploadRequestUploadIdOff)
+}
+func (t CompleteMultipartUploadRequest) Parts() zap.List {
+	return t.o.List(completeMultipartUploadRequestPartsOff)
+}
 
 type CompleteMultipartUploadRequestInput struct {
 	Bucket   string
@@ -1264,9 +1294,13 @@ func WrapAbortMultipartUploadRequest(b []byte) (AbortMultipartUploadRequest, err
 	return AbortMultipartUploadRequest{o: m.Root()}, nil
 }
 
-func (t AbortMultipartUploadRequest) Bucket() string   { return t.o.Text(abortMultipartUploadRequestBucketOff) }
-func (t AbortMultipartUploadRequest) Key() string      { return t.o.Text(abortMultipartUploadRequestKeyOff) }
-func (t AbortMultipartUploadRequest) UploadId() string { return t.o.Text(abortMultipartUploadRequestUploadIdOff) }
+func (t AbortMultipartUploadRequest) Bucket() string {
+	return t.o.Text(abortMultipartUploadRequestBucketOff)
+}
+func (t AbortMultipartUploadRequest) Key() string { return t.o.Text(abortMultipartUploadRequestKeyOff) }
+func (t AbortMultipartUploadRequest) UploadId() string {
+	return t.o.Text(abortMultipartUploadRequestUploadIdOff)
+}
 
 type AbortMultipartUploadRequestInput struct {
 	Bucket   string
@@ -1327,11 +1361,13 @@ func WrapListPartsRequest(b []byte) (ListPartsRequest, error) {
 	return ListPartsRequest{o: m.Root()}, nil
 }
 
-func (t ListPartsRequest) Bucket() string           { return t.o.Text(listPartsRequestBucketOff) }
-func (t ListPartsRequest) Key() string              { return t.o.Text(listPartsRequestKeyOff) }
-func (t ListPartsRequest) UploadId() string         { return t.o.Text(listPartsRequestUploadIdOff) }
-func (t ListPartsRequest) PartNumberMarker() uint32 { return t.o.Uint32(listPartsRequestPartNumberMarkerOff) }
-func (t ListPartsRequest) MaxParts() uint32         { return t.o.Uint32(listPartsRequestMaxPartsOff) }
+func (t ListPartsRequest) Bucket() string   { return t.o.Text(listPartsRequestBucketOff) }
+func (t ListPartsRequest) Key() string      { return t.o.Text(listPartsRequestKeyOff) }
+func (t ListPartsRequest) UploadId() string { return t.o.Text(listPartsRequestUploadIdOff) }
+func (t ListPartsRequest) PartNumberMarker() uint32 {
+	return t.o.Uint32(listPartsRequestPartNumberMarkerOff)
+}
+func (t ListPartsRequest) MaxParts() uint32 { return t.o.Uint32(listPartsRequestMaxPartsOff) }
 
 type ListPartsRequestInput struct {
 	Bucket           string
@@ -1370,9 +1406,11 @@ func WrapListPartsResponse(b []byte) (ListPartsResponse, error) {
 	return ListPartsResponse{o: m.Root()}, nil
 }
 
-func (t ListPartsResponse) Parts() zap.List              { return t.o.List(listPartsResponsePartsOff) }
-func (t ListPartsResponse) IsTruncated() bool            { return t.o.Bool(listPartsResponseIsTruncatedOff) }
-func (t ListPartsResponse) NextPartNumberMarker() uint32 { return t.o.Uint32(listPartsResponseNextPartNumberMarkerOff) }
+func (t ListPartsResponse) Parts() zap.List   { return t.o.List(listPartsResponsePartsOff) }
+func (t ListPartsResponse) IsTruncated() bool { return t.o.Bool(listPartsResponseIsTruncatedOff) }
+func (t ListPartsResponse) NextPartNumberMarker() uint32 {
+	return t.o.Uint32(listPartsResponseNextPartNumberMarkerOff)
+}
 
 type ListPartsResponseInput struct {
 	Parts                []PartInfoInput

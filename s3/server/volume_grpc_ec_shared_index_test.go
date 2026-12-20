@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/stats"
@@ -14,7 +15,6 @@ import (
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/storage/types"
 	"hanzo.ai/s3/s3/util"
-	"github.com/stretchr/testify/require"
 )
 
 // The non-teardown EC shard delete must not remove the shared .ecx/.ecj index while

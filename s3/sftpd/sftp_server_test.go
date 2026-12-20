@@ -3,8 +3,8 @@ package sftpd
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/sftpd/user"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/sftpd/user"
 )
 
 func stringPtr(s string) *string {

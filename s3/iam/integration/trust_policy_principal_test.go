@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"hanzo.ai/s3/s3/iam/policy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/iam/policy"
 )
 
 // TestTrustPolicyAWSUserPrincipal tests that trust policies with specific AWS user

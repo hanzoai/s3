@@ -20,14 +20,14 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"hanzo.ai/s3/test/testutil"
-	"hanzo.ai/s3/test/volume_server/framework"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/cluster/lock_manager"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	masterclient "hanzo.ai/s3/s3/svc/master"
-	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/test/testutil"
+	"hanzo.ai/s3/test/volume_server/framework"
 	"zap-proto.io/go/transport"
 )
 
@@ -45,7 +45,7 @@ type distributedLockCluster struct {
 	logsDir   string
 	keepLogs  bool
 
-	s3Binary string
+	s3Binary   string
 	filerGroup string
 	s3Config   string
 
@@ -97,7 +97,7 @@ func startDistributedLockCluster(t *testing.T) *distributedLockCluster {
 		configDir:  filepath.Join(baseDir, "config"),
 		logsDir:    filepath.Join(baseDir, "logs"),
 		keepLogs:   os.Getenv("S3_DISTRIBUTED_LOCK_KEEP_LOGS") == "1",
-		s3Binary: s3Binary,
+		s3Binary:   s3Binary,
 		filerGroup: distributedLockTestGroup,
 		filerCmds:  make([]*exec.Cmd, 0, 2),
 		s3Cmds:     make([]*exec.Cmd, 0, 2),

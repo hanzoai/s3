@@ -4,12 +4,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // Direct coverage for the pure helpers in router.go that the larger
@@ -187,9 +187,9 @@ func TestExtractTags_OnlyKeysWithObjectTaggingPrefix(t *testing.T) {
 	// that prefix to produce the tag map.
 	prefix := s3_constants.AmzObjectTagging + "-"
 	ext := map[string][]byte{
-		prefix + "env":       []byte("prod"),
-		prefix + "team":      []byte("data"),
-		"X-Amz-Other":        []byte("ignored"),
+		prefix + "env":     []byte("prod"),
+		prefix + "team":    []byte("data"),
+		"X-Amz-Other":      []byte("ignored"),
 		"Hanzo-X-Internal": []byte("ignored"),
 	}
 	got := extractTags(ext)
@@ -202,7 +202,7 @@ func TestExtractTags_ReturnsNilWhenNoTaggingPrefixedKeys(t *testing.T) {
 	// Keys with no tagging prefix produce a nil map (not an empty map);
 	// the router treats nil as "no tags" without an extra branch.
 	ext := map[string][]byte{
-		"X-Amz-Other":        []byte("ignored"),
+		"X-Amz-Other":      []byte("ignored"),
 		"Hanzo-X-Internal": []byte("ignored"),
 	}
 	got := extractTags(ext)

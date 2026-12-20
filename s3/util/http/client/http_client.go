@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/spf13/viper"
 	"hanzo.ai/s3/s3/security/certreload"
 	util "hanzo.ai/s3/s3/util"
-	"github.com/spf13/viper"
 )
 
 var (

@@ -34,8 +34,8 @@ type MountPeerChannel interface {
 // form of a method sets Target to a prior call's Promise so the server chains
 // them.
 type MountPeerClient struct {
-	ch   MountPeerChannel
-	cap  []byte
+	ch  MountPeerChannel
+	cap []byte
 }
 
 // NewMountPeerClient returns a client that issues calls over ch, attaching cap

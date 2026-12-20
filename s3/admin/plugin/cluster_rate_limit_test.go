@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/pb/plugin_pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 // pluginWithExecutors returns a Plugin whose registry contains n

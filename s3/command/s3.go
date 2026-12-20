@@ -23,13 +23,13 @@ import (
 	"hanzo.ai/s3/s3/s3api/s3err"
 	"hanzo.ai/s3/s3/security"
 	stats_collect "hanzo.ai/s3/s3/stats"
+	"hanzo.ai/s3/s3/svc/object"
 	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/util/grace"
 	"hanzo.ai/s3/s3/util/version"
 	"hanzo.ai/s3/s3/wire/iamadapt"
 	s3wire "hanzo.ai/s3/s3/wire/s3"
 	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
-	"hanzo.ai/s3/s3/svc/object"
 	"zap-proto.io/go/transport"
 )
 

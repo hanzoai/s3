@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"hanzo.ai/s3/s3/glog"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/glog"
 )
 
 // TestVersioningHealLogPrefix verifies that the prefix helpers attach a

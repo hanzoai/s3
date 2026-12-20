@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"hanzo.ai/s3/s3/util/request_id"
 	"github.com/valyala/bytebufferpool"
+	"hanzo.ai/s3/s3/util/request_id"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/filer_pb"

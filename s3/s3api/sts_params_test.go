@@ -11,12 +11,12 @@ import (
 	"testing"
 
 	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/iam/sts"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/iam_pb"
 	"hanzo.ai/s3/s3/s3api/s3err"
 	"hanzo.ai/s3/s3/util/request_id"
-	"github.com/stretchr/testify/assert"
 )
 
 // Minimal mock implementation of AuthenticateJWT needed for testing

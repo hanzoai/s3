@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
+	protobuf "google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/telemetry/proto"
 	"hanzo.ai/s3/telemetry/server/storage"
-	protobuf "google.golang.org/protobuf/proto"
 )
 
 type Handler struct {

@@ -16,12 +16,13 @@ import (
 // proves the bytes survive a real duplex socket.
 //
 // Protocol exercised:
-//   worker --(open: WorkerHello)-->        admin
-//   admin  --(AdminHello accepted)-->      worker
-//   worker --(WorkerHeartbeat)-->          admin
-//   admin  --(ExecuteJobRequest)-->        worker
-//   worker --(CloseSend)-->                admin   (Recv -> io.EOF)
-//   admin  --(return -> CloseSend)-->       worker  (Recv -> io.EOF)
+//
+//	worker --(open: WorkerHello)-->        admin
+//	admin  --(AdminHello accepted)-->      worker
+//	worker --(WorkerHeartbeat)-->          admin
+//	admin  --(ExecuteJobRequest)-->        worker
+//	worker --(CloseSend)-->                admin   (Recv -> io.EOF)
+//	admin  --(return -> CloseSend)-->       worker  (Recv -> io.EOF)
 type stubAdmin struct {
 	mu       sync.Mutex
 	gotHello string // worker_id from the opening WorkerHello

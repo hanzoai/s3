@@ -8,11 +8,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/mq/topic"
 	"hanzo.ai/s3/s3/pb/mq_pb"
 	"hanzo.ai/s3/s3/pb/schema_pb"
-	"google.golang.org/protobuf/proto"
 )
 
 // PUB

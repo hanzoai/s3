@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // createTestRequestWithQueryParams creates a test HTTP request with query parameters

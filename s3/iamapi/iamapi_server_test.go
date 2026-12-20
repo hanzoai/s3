@@ -4,11 +4,11 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/credential"
 	"hanzo.ai/s3/s3/credential/memory"
 	"hanzo.ai/s3/s3/s3api/policy_engine"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // newIamS3ApiConfigureForTest builds an IamS3ApiConfigure backed by a memory

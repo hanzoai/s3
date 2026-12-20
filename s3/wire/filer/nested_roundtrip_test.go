@@ -16,6 +16,7 @@ import (
 //   - a singular nested FuseAttributes,
 //   - a map<string,bytes> extended,
 //   - a singular nested RemoteEntry,
+//
 // then embedded AGAIN as the singular Entry of a LookupDirectoryEntryResponse.
 // It proves every internal relative pointer survives being relocated whole into
 // the parent buffer (the fix in setNestedObject/embedMessage) across two embed

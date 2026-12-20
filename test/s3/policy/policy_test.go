@@ -20,13 +20,13 @@ import (
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/iam"
 	"github.com/aws/aws-sdk-go/service/s3"
-	"hanzo.ai/s3/test/testutil"
-	"hanzo.ai/s3/test/volume_server/framework"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/command"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"
 	flag "hanzo.ai/s3/s3/util/fla9"
-	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/test/testutil"
+	"hanzo.ai/s3/test/volume_server/framework"
 )
 
 // TestCluster manages the s3 mini instance for integration testing

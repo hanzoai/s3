@@ -120,11 +120,11 @@ func TestStreamClient_ListEntries(t *testing.T) {
 // IsLast when the client half-closes.
 type echoMutateHandler struct{}
 
-func (echoMutateHandler) ListEntries([]byte, transport.Stream) error             { return nil }
-func (echoMutateHandler) StreamRenameEntry([]byte, transport.Stream) error       { return nil }
-func (echoMutateHandler) TraverseBfsMetadata([]byte, transport.Stream) error     { return nil }
-func (echoMutateHandler) SubscribeMetadata([]byte, transport.Stream) error       { return nil }
-func (echoMutateHandler) SubscribeLocalMetadata([]byte, transport.Stream) error  { return nil }
+func (echoMutateHandler) ListEntries([]byte, transport.Stream) error            { return nil }
+func (echoMutateHandler) StreamRenameEntry([]byte, transport.Stream) error      { return nil }
+func (echoMutateHandler) TraverseBfsMetadata([]byte, transport.Stream) error    { return nil }
+func (echoMutateHandler) SubscribeMetadata([]byte, transport.Stream) error      { return nil }
+func (echoMutateHandler) SubscribeLocalMetadata([]byte, transport.Stream) error { return nil }
 
 func (echoMutateHandler) StreamMutateEntry(s transport.Stream) error {
 	for {

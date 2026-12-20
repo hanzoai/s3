@@ -3,9 +3,9 @@ package protocol
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/mq/kafka/compression"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/mq/kafka/compression"
 )
 
 // TestRecordBatchParser_ParseRecordBatch tests basic record batch parsing

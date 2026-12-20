@@ -18,6 +18,7 @@ import (
 
 	"hanzo.ai/s3/s3/util/version"
 
+	"github.com/hanzoai/go-fuse/v2/fuse"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/mount"
 	"hanzo.ai/s3/s3/mount/meta_cache"
@@ -28,7 +29,6 @@ import (
 	"hanzo.ai/s3/s3/security"
 	"hanzo.ai/s3/s3/storage/types"
 	mountwire "hanzo.ai/s3/s3/wire/mount"
-	"github.com/hanzoai/go-fuse/v2/fuse"
 	"zap-proto.io/go/transport"
 
 	"hanzo.ai/s3/s3/util"

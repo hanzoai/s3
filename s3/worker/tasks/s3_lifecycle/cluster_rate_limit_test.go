@@ -3,9 +3,9 @@ package s3_lifecycle
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/plugin_pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 func TestBuildLimiterFromClusterContext_NilCC(t *testing.T) {

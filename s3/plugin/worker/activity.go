@@ -1,8 +1,8 @@
 package pluginworker
 
 import (
-	"hanzo.ai/s3/s3/pb/plugin_pb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 // BuildExecutorActivity creates an executor activity event. Exported for sub-packages.

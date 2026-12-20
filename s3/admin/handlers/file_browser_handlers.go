@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/admin/dash"
 	"hanzo.ai/s3/s3/admin/view/app"
 	"hanzo.ai/s3/s3/admin/view/layout"
@@ -23,7 +24,6 @@ import (
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/util/http/client"
-	"google.golang.org/protobuf/proto"
 )
 
 type FileBrowserHandlers struct {

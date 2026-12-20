@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/filer_pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // makeChunk builds a FileChunk with the given volume ID, file key, and byte offset.

@@ -2,7 +2,7 @@
 
 # Configuration
 S3_BINARY := s3
-GO_VERSION := 1.24
+GO_VERSION := 1.27
 TEST_TIMEOUT := 30m
 COVERAGE_FILE := coverage.out
 

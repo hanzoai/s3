@@ -6,10 +6,10 @@ import (
 	"os"
 	"sync/atomic"
 
+	boom "github.com/tylertreat/BoomFilters"
 	"hanzo.ai/s3/s3/storage/idx"
 	"hanzo.ai/s3/s3/storage/needle"
 	. "hanzo.ai/s3/s3/storage/types"
-	boom "github.com/tylertreat/BoomFilters"
 )
 
 type mapMetric struct {

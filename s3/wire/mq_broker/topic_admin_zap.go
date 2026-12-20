@@ -804,7 +804,7 @@ func NewGetTopicConfigurationResponse(in GetTopicConfigurationResponseInput) []b
 const (
 	assignTopicPartitionsRequestTopicOff                      = 0  // message schema_pb.Topic
 	assignTopicPartitionsRequestBrokerPartitionAssignmentsOff = 8  // repeated BrokerPartitionAssignment
-	assignTopicPartitionsRequestIsPrimaryOff                   = 16 // bool
+	assignTopicPartitionsRequestIsPrimaryOff                  = 16 // bool
 	assignTopicPartitionsRequestIsDrainingOff                 = 17 // bool
 	assignTopicPartitionsRequestSize                          = 24
 )
@@ -863,7 +863,7 @@ func (t AssignTopicPartitionsRequest) IsDraining() bool {
 type AssignTopicPartitionsRequestInput struct {
 	Topic                      []byte
 	BrokerPartitionAssignments [][]byte
-	IsPrimary                   bool
+	IsPrimary                  bool
 	IsDraining                 bool
 }
 

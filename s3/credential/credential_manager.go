@@ -9,13 +9,13 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/iam_pb"
 	"hanzo.ai/s3/s3/s3api/policy_engine"
 	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/wdclient"
-	"google.golang.org/protobuf/proto"
 )
 
 // FilerAddressSetter is an interface for credential stores that need a dynamic filer address

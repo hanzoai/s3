@@ -10,8 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"hanzo.ai/s3/s3/pb/filer_pb"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // putAbortMPULifecycle wires AbortIncompleteMultipartUpload on a prefix.

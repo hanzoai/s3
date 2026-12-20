@@ -21,7 +21,7 @@ type RustCluster struct {
 	testingTB testing.TB
 	profile   matrix.Profile
 
-	s3Binary       string // Go s3 binary (for the master)
+	s3Binary         string // Go s3 binary (for the master)
 	rustVolumeBinary string // Rust volume binary
 
 	baseDir   string
@@ -90,7 +90,7 @@ func StartRustVolumeCluster(t testing.TB, profile matrix.Profile) *RustCluster {
 	rc := &RustCluster{
 		testingTB:        t,
 		profile:          profile,
-		s3Binary:       s3Binary,
+		s3Binary:         s3Binary,
 		rustVolumeBinary: rustBinary,
 		baseDir:          baseDir,
 		configDir:        configDir,

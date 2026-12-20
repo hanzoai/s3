@@ -6,12 +6,12 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/pb/iam_pb"
 	"hanzo.ai/s3/s3/s3api/policy_engine"
 	s3_constants "hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/s3api/s3err"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // In-process reproducers for aws:SourceIp condition handling on inline policies.

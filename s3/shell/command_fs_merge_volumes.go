@@ -14,12 +14,12 @@ import (
 
 	"slices"
 
+	"golang.org/x/exp/maps"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/security"
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/wdclient"
-	"golang.org/x/exp/maps"
-	"google.golang.org/protobuf/proto"
 
 	"hanzo.ai/s3/s3/operation"
 	"hanzo.ai/s3/s3/pb/filer_pb"

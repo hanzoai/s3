@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hanzoai/go-fuse/v2/fuse"
 	"hanzo.ai/s3/s3/filer"
-	filersvc "hanzo.ai/s3/s3/svc/filer"
 	"hanzo.ai/s3/s3/mount/meta_cache"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/filerstub"
+	filersvc "hanzo.ai/s3/s3/svc/filer"
 	"hanzo.ai/s3/s3/util"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"
-	"github.com/hanzoai/go-fuse/v2/fuse"
 	"zap-proto.io/go/transport"
 )
 

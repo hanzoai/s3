@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/filer_pb"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 func TestFilerConf(t *testing.T) {

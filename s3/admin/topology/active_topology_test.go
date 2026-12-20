@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/pb/master_pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb/master_pb"
 )
 
 // Helper function to find a disk by ID for testing - reduces code duplication

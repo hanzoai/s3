@@ -44,9 +44,9 @@ func LoadConfiguration(configFileName string, required bool) (loaded bool) {
 	viper.SetConfigName(configFileName)                                   // name of config file (without extension)
 	viper.AddConfigPath(ResolvePath(ConfigurationFileDirectory.String())) // path to look for the config file in
 	viper.AddConfigPath(".")                                              // optionally look for config in the working directory
-	viper.AddConfigPath("$HOME/.s3")                               // call multiple times to add many search paths
-	viper.AddConfigPath("/usr/local/etc/hanzo/")                      // search path for bsd-style config directory in
-	viper.AddConfigPath("/etc/hanzo/")                                // path to look for the config file in
+	viper.AddConfigPath("$HOME/.s3")                                      // call multiple times to add many search paths
+	viper.AddConfigPath("/usr/local/etc/hanzo/")                          // search path for bsd-style config directory in
+	viper.AddConfigPath("/etc/hanzo/")                                    // path to look for the config file in
 
 	if err := viper.MergeInConfig(); err != nil { // Handle errors reading the config file
 		if strings.Contains(err.Error(), "Not Found") {

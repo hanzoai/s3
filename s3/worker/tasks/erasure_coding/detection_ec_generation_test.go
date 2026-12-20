@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/admin/topology"
 	"hanzo.ai/s3/s3/pb/master_pb"
-	"github.com/stretchr/testify/require"
 )
 
 type ecShardSet struct {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/stats"
@@ -15,7 +16,6 @@ import (
 	"hanzo.ai/s3/s3/storage/types"
 	"hanzo.ai/s3/s3/storage/volume_info"
 	"hanzo.ai/s3/s3/util"
-	"github.com/stretchr/testify/require"
 )
 
 // buildEcStoreWithGeneration creates a single-disk store holding one EC volume

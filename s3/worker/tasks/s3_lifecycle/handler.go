@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"zap-proto.io/go/transport"
 	"golang.org/x/time/rate"
+	"zap-proto.io/go/transport"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"

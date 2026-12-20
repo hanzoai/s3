@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"hanzo.ai/s3/s3/iam/policy"
-	"hanzo.ai/s3/s3/iam/sts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/iam/policy"
+	"hanzo.ai/s3/s3/iam/sts"
 )
 
 // TestPolicyVariableSubstitution tests dynamic policy variables like ${oidc:sub} in Resource fields

@@ -61,7 +61,7 @@ const (
 	HanzoMultipartPartsCount     = "X-Hanzo-Multipart-Parts-Count"
 	HanzoMultipartPartBoundaries = "X-Hanzo-Multipart-Part-Boundaries" // JSON: [{part:1,start:0,end:2,etag:"abc"},{part:2,start:2,end:3,etag:"def"}]
 	HanzoExpiresS3               = "X-Hanzo-Expires-S3"
-	AmzMpPartsCount                  = "x-amz-mp-parts-count"
+	AmzMpPartsCount              = "x-amz-mp-parts-count"
 
 	// S3 ACL headers
 	AmzCannedAcl      = "X-Amz-Acl"

@@ -18,7 +18,7 @@ const (
 	ACTION_PUT_BUCKET_OBJECT_LOCK_CONFIG = "PutBucketObjectLockConfiguration"
 
 	HanzoStorageDestinationHeader = "x-hanzo-destination"
-	MultipartUploadsFolder          = ".uploads"
-	VersionsFolder                  = ".versions"
-	FolderMimeType                  = "httpd/unix-directory"
+	MultipartUploadsFolder        = ".uploads"
+	VersionsFolder                = ".versions"
+	FolderMimeType                = "httpd/unix-directory"
 )

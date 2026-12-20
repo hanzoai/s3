@@ -24,7 +24,7 @@ import (
 func TestDataMessageRoundTrip(t *testing.T) {
 	cases := []DataMessageInput{
 		{Key: []byte("k1"), Value: []byte("hello"), TsNs: 1},
-		{Key: []byte{0x00, 0xff, 0x00}, Value: []byte{0xde, 0xad, 0x00, 0xbe, 0xef}, TsNs: 1<<62},
+		{Key: []byte{0x00, 0xff, 0x00}, Value: []byte{0xde, 0xad, 0x00, 0xbe, 0xef}, TsNs: 1 << 62},
 		{Key: nil, Value: nil, TsNs: 0},
 		{Key: []byte(""), Value: bytes.Repeat([]byte("x"), 4096), TsNs: -1},
 	}

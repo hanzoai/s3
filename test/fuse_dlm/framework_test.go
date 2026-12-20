@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/cluster/lock_manager"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	masterclient "hanzo.ai/s3/s3/svc/master"
-	"github.com/stretchr/testify/require"
 	"zap-proto.io/go/transport"
 )
 

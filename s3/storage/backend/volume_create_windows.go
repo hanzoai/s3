@@ -3,8 +3,8 @@
 package backend
 
 import (
-	"hanzo.ai/s3/s3/storage/backend/memory_map"
 	"golang.org/x/sys/windows"
+	"hanzo.ai/s3/s3/storage/backend/memory_map"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/storage/backend/memory_map/os_overloads"

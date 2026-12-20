@@ -16,11 +16,11 @@ import (
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/s3"
 
+	"hanzo.ai/s3/s3/pb/remote_pb"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/test/testutil"
 	"hanzo.ai/s3/test/volume_server/framework"
 	"hanzo.ai/s3/test/volume_server/matrix"
-	"hanzo.ai/s3/s3/pb/remote_pb"
-	"hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
 // findAvailablePort finds a free TCP port on localhost.

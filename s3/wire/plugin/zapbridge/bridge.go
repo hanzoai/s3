@@ -15,12 +15,12 @@ import (
 	"sort"
 	"time"
 
-	"hanzo.ai/s3/s3/pb/plugin_pb"
-	pluginwire "hanzo.ai/s3/s3/wire/plugin"
-	zap "zap-proto.io/go"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
+	pluginwire "hanzo.ai/s3/s3/wire/plugin"
+	zap "zap-proto.io/go"
 )
 
 // orNil collapses a decoded singular nested message to nil when it carries no

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/operation"
@@ -24,7 +25,6 @@ import (
 	"hanzo.ai/s3/s3/security"
 	"hanzo.ai/s3/s3/util"
 	util_http "hanzo.ai/s3/s3/util/http"
-	"google.golang.org/protobuf/proto"
 )
 
 const (

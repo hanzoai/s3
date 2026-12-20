@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/pb/plugin_pb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"hanzo.ai/s3/s3/pb/plugin_pb"
 )
 
 func TestRunDetectionSendsCancelOnContextDone(t *testing.T) {

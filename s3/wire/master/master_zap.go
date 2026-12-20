@@ -65,8 +65,8 @@ type HanzoChannel interface {
 // channel. Each call takes a fresh PromiseID from sess; the pipelined "On" form
 // of a method sets Target to a prior call's Promise so the server chains them.
 type HanzoClient struct {
-	ch   HanzoChannel
-	cap  []byte
+	ch  HanzoChannel
+	cap []byte
 }
 
 // NewHanzoClient returns a client that issues calls over ch, attaching cap

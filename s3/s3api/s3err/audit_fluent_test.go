@@ -5,9 +5,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/util/request_id"
-	"github.com/stretchr/testify/assert"
 )
 
 func TestGetAccessLogUsesAmzRequestID(t *testing.T) {

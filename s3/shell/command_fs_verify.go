@@ -13,6 +13,7 @@ import (
 
 	"slices"
 
+	"go.uber.org/atomic"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/operation"
 	"hanzo.ai/s3/s3/pb"
@@ -21,7 +22,6 @@ import (
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/storage"
 	"hanzo.ai/s3/s3/util"
-	"go.uber.org/atomic"
 )
 
 func init() {

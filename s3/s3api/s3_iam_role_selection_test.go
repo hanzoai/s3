@@ -3,8 +3,8 @@ package s3api
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/iam/providers"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/iam/providers"
 )
 
 func TestSelectPrimaryRole(t *testing.T) {

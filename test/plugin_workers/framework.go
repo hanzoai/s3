@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/admin/plugin"
 	pluginworker "hanzo.ai/s3/s3/plugin/worker"
 	pluginwire "hanzo.ai/s3/s3/wire/plugin"
-	"github.com/stretchr/testify/require"
 	"zap-proto.io/go/transport"
 )
 

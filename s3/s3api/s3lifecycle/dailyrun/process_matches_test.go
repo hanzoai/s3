@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/reader"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/router"
 	"hanzo.ai/s3/s3/stats"
 	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
-	dto "github.com/prometheus/client_model/go"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // recordingClient captures every LifecycleDelete request the

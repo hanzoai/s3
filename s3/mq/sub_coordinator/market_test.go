@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/mq/topic"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/mq/topic"
 )
 
 var partitions = []topic.Partition{

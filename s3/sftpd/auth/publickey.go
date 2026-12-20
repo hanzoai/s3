@@ -3,8 +3,8 @@ package auth
 import (
 	"fmt"
 
-	"hanzo.ai/s3/s3/sftpd/user"
 	"golang.org/x/crypto/ssh"
+	"hanzo.ai/s3/s3/sftpd/user"
 )
 
 // PublicKeyAuthenticator handles public key-based authentication

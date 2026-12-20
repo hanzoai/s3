@@ -633,9 +633,9 @@ func TestConcurrentBreakerMultiPeerRaceStress(t *testing.T) {
 	// Phase 1: Outage under concurrent load — zero writes may succeed.
 	peer2Fail.Store(true)
 	var (
-		nextID       atomic.Uint64
-		outageAcks   atomic.Int64
-		wg           sync.WaitGroup
+		nextID     atomic.Uint64
+		outageAcks atomic.Int64
+		wg         sync.WaitGroup
 	)
 	for g := 0; g < 12; g++ {
 		wg.Add(1)

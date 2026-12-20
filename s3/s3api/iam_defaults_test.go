@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"hanzo.ai/s3/s3/iam/integration"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/iam/integration"
 )
 
 func TestLoadIAMManagerFromConfig_Defaults(t *testing.T) {

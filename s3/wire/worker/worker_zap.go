@@ -36,8 +36,8 @@ type WorkerServiceChannel interface {
 // "On" form of a method sets Target to a prior call's Promise so the server
 // chains them.
 type WorkerServiceClient struct {
-	ch   WorkerServiceChannel
-	cap  []byte
+	ch  WorkerServiceChannel
+	cap []byte
 }
 
 // NewWorkerServiceClient returns a client that issues calls over ch, attaching

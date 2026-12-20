@@ -76,7 +76,7 @@ func (b *MessageQueueBroker) assignTopicPartitionsToBrokers(ctx context.Context,
 							Partition: bpa.Partition,
 						},
 					},
-					IsPrimary:   true,
+					IsPrimary:  true,
 					IsDraining: !isAdd,
 				})
 				if doCreateErr != nil {

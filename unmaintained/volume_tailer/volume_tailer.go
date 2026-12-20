@@ -6,13 +6,13 @@ import (
 	"log"
 	"time"
 
+	"golang.org/x/tools/godoc/util"
 	"hanzo.ai/s3/s3/operation"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/security"
 	"hanzo.ai/s3/s3/storage/needle"
 	util2 "hanzo.ai/s3/s3/util"
 	util_http "hanzo.ai/s3/s3/util/http"
-	"golang.org/x/tools/godoc/util"
 )
 
 var (

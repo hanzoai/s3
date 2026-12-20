@@ -14,8 +14,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"hanzo.ai/s3/test/testutil"
 	"github.com/testcontainers/testcontainers-go"
+	"hanzo.ai/s3/test/testutil"
 )
 
 var (
@@ -49,18 +49,18 @@ func clearMiniProcess(cmd *exec.Cmd) {
 }
 
 type TestEnvironment struct {
-	dockerAvailable  bool
-	s3Binary       string
-	hanzoDataDir string
-	s3LogPath      string
-	s3LogFile      *os.File
-	masterPort       int
-	filerPort        int
-	s3Port           int
-	accessKey        string
-	secretKey        string
-	sparkContainer   testcontainers.Container
-	masterProcess    *exec.Cmd
+	dockerAvailable bool
+	s3Binary        string
+	hanzoDataDir    string
+	s3LogPath       string
+	s3LogFile       *os.File
+	masterPort      int
+	filerPort       int
+	s3Port          int
+	accessKey       string
+	secretKey       string
+	sparkContainer  testcontainers.Container
+	masterProcess   *exec.Cmd
 }
 
 func NewTestEnvironment() *TestEnvironment {

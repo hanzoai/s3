@@ -147,9 +147,9 @@ func (f *localDirBackendFile) Truncate(off int64) error {
 	return os.Truncate(filepath.Join(f.backend.root, f.key), off)
 }
 
-func (f *localDirBackendFile) Close() error                                 { return nil }
-func (f *localDirBackendFile) Name() string                                 { return f.key }
-func (f *localDirBackendFile) Sync() error                                  { return nil }
+func (f *localDirBackendFile) Close() error { return nil }
+func (f *localDirBackendFile) Name() string { return f.key }
+func (f *localDirBackendFile) Sync() error  { return nil }
 func (f *localDirBackendFile) GetStat() (int64, time.Time, error) {
 	files := f.tierInfo.GetFiles()
 	if len(files) == 0 {

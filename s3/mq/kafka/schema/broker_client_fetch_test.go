@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/linkedin/goavro/v2"
-	"hanzo.ai/s3/s3/pb/schema_pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 // TestBrokerClient_FetchIntegration tests the fetch functionality

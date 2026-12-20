@@ -9,11 +9,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/mq/kafka/integration"
 	"hanzo.ai/s3/s3/mq/kafka/schema"
 	"hanzo.ai/s3/s3/pb/schema_pb"
-	"google.golang.org/protobuf/proto"
 )
 
 // partitionFetchResult holds the result of fetching from a single partition

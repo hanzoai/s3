@@ -9,8 +9,8 @@ import (
 
 	"s3-rdma-sidecar/pkg/ipc"
 
-	"hanzo.ai/s3/s3/storage/needle"
 	"github.com/sirupsen/logrus"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 // PooledConnection represents a pooled RDMA connection

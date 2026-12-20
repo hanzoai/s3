@@ -5,8 +5,8 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"hanzo.ai/s3/s3/sftpd/user"
 	"golang.org/x/crypto/ssh"
+	"hanzo.ai/s3/s3/sftpd/user"
 )
 
 // PasswordAuthenticator handles password-based authentication

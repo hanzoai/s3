@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/gorilla/mux"
-	"hanzo.ai/s3/s3/util/request_id"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/util/request_id"
 )
 
 func TestWriteErrorResponseReusesRequestID(t *testing.T) {

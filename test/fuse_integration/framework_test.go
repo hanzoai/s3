@@ -28,7 +28,7 @@ type FuseTestFramework struct {
 	mountProcess *os.Process
 	filerAddr    string
 	filerPort    int
-	s3Binary   string
+	s3Binary     string
 	isSetup      bool
 }
 
@@ -77,7 +77,7 @@ func NewFuseTestFramework(t *testing.T, config *TestConfig) *FuseTestFramework {
 		logDir:     filepath.Join(tempDir, "logs"),
 		filerPort:  filerPort,
 		filerAddr:  fmt.Sprintf("127.0.0.1:%d", filerPort),
-		s3Binary: findS3Binary(),
+		s3Binary:   findS3Binary(),
 		isSetup:    false,
 	}
 }

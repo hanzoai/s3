@@ -3,9 +3,9 @@ package storage
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/storage/super_block"
-	"github.com/stretchr/testify/require"
 )
 
 // A volume id can end up mounted on more than one disk of a server (a stale twin

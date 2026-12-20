@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/iam/integration"
 	"hanzo.ai/s3/s3/iam/sts"
-	"github.com/stretchr/testify/assert"
 )
 
 func TestS3IAMIntegration_isSTSIssuer(t *testing.T) {

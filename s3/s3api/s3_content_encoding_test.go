@@ -5,9 +5,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/filer_pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // TestContentEncodingPreservation tests that Content-Encoding and Content-Language headers

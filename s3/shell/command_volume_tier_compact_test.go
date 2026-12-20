@@ -3,9 +3,9 @@ package shell
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/storage/needle"
-	"github.com/stretchr/testify/assert"
 )
 
 func buildTestTopologyWithRemoteVolumes() *master_pb.TopologyInfo {

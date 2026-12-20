@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"hanzo.ai/s3/s3/filer/posixlock"
-	"hanzo.ai/s3/s3/svc/filer"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
+	"hanzo.ai/s3/s3/svc/filer"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"
 	"zap-proto.io/go/transport"

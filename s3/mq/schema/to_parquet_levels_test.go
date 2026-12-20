@@ -3,8 +3,8 @@ package schema
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/schema_pb"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 func TestToParquetLevels(t *testing.T) {

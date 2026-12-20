@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"hanzo.ai/s3/s3/storage/types"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/storage/types"
 
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/storage/super_block"

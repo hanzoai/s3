@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/iam_pb"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/pb/iam_pb"
 )
 
 func TestValidateCallerSuppliedAccessKeyId(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/errgroup"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/operation"
 	"hanzo.ai/s3/s3/pb"
@@ -34,7 +35,6 @@ import (
 	"hanzo.ai/s3/s3/storage/types"
 	"hanzo.ai/s3/s3/util"
 	util_http "hanzo.ai/s3/s3/util/http"
-	"golang.org/x/sync/errgroup"
 )
 
 func init() {

@@ -182,10 +182,10 @@ func TestEncryptionBoundaryFailClosedAndTenantFloor(t *testing.T) {
 }
 
 // TestCrimeBreachLengthOracleMitigation demonstrates:
-// 1. Naive compress-then-encrypt on mixed attacker+secret plaintext leaks secret bytes
-//    via ciphertext length differential (CRIME/BREACH oracle).
-// 2. AdaptiveCompressor with ModeAttackerControlledMixedSecret strictly bypasses
-//    compression so matching and mismatching guesses produce identical ciphertext lengths.
+//  1. Naive compress-then-encrypt on mixed attacker+secret plaintext leaks secret bytes
+//     via ciphertext length differential (CRIME/BREACH oracle).
+//  2. AdaptiveCompressor with ModeAttackerControlledMixedSecret strictly bypasses
+//     compression so matching and mismatching guesses produce identical ciphertext lengths.
 func TestCrimeBreachLengthOracleMitigation(t *testing.T) {
 	key := testAESKey("crime-oracle")
 	ac := NewAdaptiveCompressor(DefaultPolicy())

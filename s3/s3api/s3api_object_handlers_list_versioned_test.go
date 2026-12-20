@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/rpc"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
-	"github.com/stretchr/testify/assert"
 )
 
 // TestListObjectsWithVersionedObjects tests that versioned objects are properly listed

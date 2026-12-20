@@ -10,16 +10,16 @@ import (
 	"sync"
 	"testing"
 
-	"hanzo.ai/s3/s3/svc/filer"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/filerstub"
+	"hanzo.ai/s3/s3/svc/filer"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"zap-proto.io/go/transport"
-	"google.golang.org/protobuf/proto"
 )
 
 type policyStoreTestFilerServer struct {

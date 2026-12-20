@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/s3api/s3lifecycle"
-	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
 )
 
 // memPersister is a minimal in-memory CursorPersister. Phase 4b tests

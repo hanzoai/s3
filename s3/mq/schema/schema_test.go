@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/golang/protobuf/proto"
-	. "hanzo.ai/s3/s3/pb/schema_pb"
 	"github.com/stretchr/testify/assert"
+	. "hanzo.ai/s3/s3/pb/schema_pb"
 )
 
 func TestEnumScalarType(t *testing.T) {

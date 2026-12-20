@@ -254,7 +254,6 @@ func (m *Manager) getAvroDecoder(schemaID uint32, schemaStr string) (*AvroDecode
 	return decoder, nil
 }
 
-
 // getJSONSchemaDecoder gets or creates a JSON Schema decoder for the given schema
 func (m *Manager) getJSONSchemaDecoder(schemaID uint32, schemaStr string) (*JSONSchemaDecoder, error) {
 	// Check cache first

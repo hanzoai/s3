@@ -3,9 +3,9 @@ package filer
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/pb/remote_pb"
 	"hanzo.ai/s3/s3/util"
-	"github.com/stretchr/testify/assert"
 )
 
 func TestFilerRemoteStorage_FindRemoteStorageClient(t *testing.T) {

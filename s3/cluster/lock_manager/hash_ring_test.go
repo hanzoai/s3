@@ -5,8 +5,8 @@ import (
 	"math"
 	"testing"
 
-	"hanzo.ai/s3/s3/pb"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/pb"
 )
 
 func TestHashRing_BasicOperations(t *testing.T) {

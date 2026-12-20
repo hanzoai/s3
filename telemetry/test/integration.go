@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"hanzo.ai/s3/telemetry/proto"
-	"hanzo.ai/s3/s3/telemetry"
 	protobuf "google.golang.org/protobuf/proto"
+	"hanzo.ai/s3/s3/telemetry"
+	"hanzo.ai/s3/telemetry/proto"
 )
 
 const (

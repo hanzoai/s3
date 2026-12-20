@@ -41,4 +41,3 @@ func TestValidateAndCleanFilePath_RejectsEmpty(t *testing.T) {
 		t.Errorf("expected empty path rejection")
 	}
 }
-

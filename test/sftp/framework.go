@@ -29,7 +29,7 @@ type SftpTestFramework struct {
 	volumeAddr    string
 	filerAddr     string
 	sftpAddr      string
-	s3Binary    string
+	s3Binary      string
 	userStoreFile string
 	hostKeyFile   string
 	isSetup       bool
@@ -89,7 +89,7 @@ func NewSftpTestFramework(t *testing.T, config *TestConfig) *SftpTestFramework {
 		volumeAddr:    "127.0.0.1:18080",
 		filerAddr:     "127.0.0.1:18888",
 		sftpAddr:      "127.0.0.1:12022",
-		s3Binary:    findS3Binary(),
+		s3Binary:      findS3Binary(),
 		userStoreFile: userStoreFile,
 		hostKeyFile:   hostKeyFile,
 		isSetup:       false,

@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/cluster/lock_manager"
 	"hanzo.ai/s3/s3/pb"
-	"github.com/stretchr/testify/require"
 )
 
 // posixLockKey returns the routed-lock key a mount uses for a file at the mount

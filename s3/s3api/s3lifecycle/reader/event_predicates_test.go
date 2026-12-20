@@ -3,8 +3,8 @@ package reader
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/pb/filer_pb"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/pb/filer_pb"
 )
 
 // IsCreate / IsDelete are the small but routing-critical predicates

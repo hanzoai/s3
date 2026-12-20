@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"zap-proto.io/go/transport"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"zap-proto.io/go/transport"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"

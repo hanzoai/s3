@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/pb/iam_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
-	"github.com/stretchr/testify/assert"
 )
 
 // TestPostPolicyKeyNormalization tests that object keys from presigned POST

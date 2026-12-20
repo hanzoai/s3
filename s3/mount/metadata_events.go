@@ -3,9 +3,9 @@ package mount
 import (
 	"context"
 
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/mount/meta_cache"
 	"hanzo.ai/s3/s3/pb/filer_pb"
-	"google.golang.org/protobuf/proto"
 )
 
 func (wfs *WFS) applyLocalMetadataEvent(ctx context.Context, event *filer_pb.SubscribeMetadataResponse) error {

@@ -19,6 +19,9 @@ import (
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/iam"
 	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/credential"
 	"hanzo.ai/s3/s3/credential/memory"
 	"hanzo.ai/s3/s3/pb/iam_pb"
@@ -26,9 +29,6 @@ import (
 	. "hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/s3api/s3err"
 	"hanzo.ai/s3/s3/util/request_id"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/proto"
 )
 
 // EmbeddedIamApiForTest is a testable version of EmbeddedIamApi

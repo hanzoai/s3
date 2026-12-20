@@ -8,8 +8,8 @@ import (
 	"os"
 	"testing"
 
-	"hanzo.ai/s3/s3/storage/types"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 func Test5bytesIndexLoading(t *testing.T) {

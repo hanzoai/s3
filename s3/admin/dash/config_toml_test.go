@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/viper"
 	"hanzo.ai/s3/s3/worker/tasks/balance"
 	"hanzo.ai/s3/s3/worker/tasks/erasure_coding"
 	"hanzo.ai/s3/s3/worker/tasks/vacuum"
-	"github.com/spf13/viper"
 )
 
 func tomlConfig(t *testing.T, content string) *viper.Viper {

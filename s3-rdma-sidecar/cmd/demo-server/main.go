@@ -15,9 +15,9 @@ import (
 
 	"s3-rdma-sidecar/pkg/s3"
 
-	"hanzo.ai/s3/s3/storage/needle"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
+	"hanzo.ai/s3/s3/storage/needle"
 )
 
 var (

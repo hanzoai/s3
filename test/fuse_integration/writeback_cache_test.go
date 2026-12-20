@@ -306,7 +306,7 @@ func testWritebackConcurrentSmallFiles(t *testing.T, framework *FuseTestFramewor
 				// Vary sizes: 100B to 100KB
 				size := 100 + (workerID*filesPerWorker+f)*500
 				if size > 100*1024 {
-					size = 100*1024
+					size = 100 * 1024
 				}
 				content := make([]byte, size)
 				if _, err := rand.Read(content); err != nil {

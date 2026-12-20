@@ -11,10 +11,10 @@ import (
 	"github.com/aws/aws-sdk-go/aws/credentials"
 	v4 "github.com/aws/aws-sdk-go/aws/signer/v4"
 	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/credential"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/util"
-	"github.com/stretchr/testify/assert"
 )
 
 // routingTestAccessKey/routingTestSecretKey are the credentials seeded into

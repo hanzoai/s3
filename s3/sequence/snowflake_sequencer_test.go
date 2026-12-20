@@ -4,8 +4,8 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"hanzo.ai/s3/s3/storage/types"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 func TestSequencer(t *testing.T) {

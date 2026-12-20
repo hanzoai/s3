@@ -19,7 +19,7 @@ type MultiVolumeCluster struct {
 	testingTB testing.TB
 	profile   matrix.Profile
 
-	s3Binary        string
+	s3Binary          string
 	baseDir           string
 	configDir         string
 	logsDir           string
@@ -118,7 +118,7 @@ func StartMultiVolumeClusterWithDisks(t testing.TB, profile matrix.Profile, serv
 	c := &MultiVolumeCluster{
 		testingTB:         t,
 		profile:           profile,
-		s3Binary:        s3Binary,
+		s3Binary:          s3Binary,
 		baseDir:           baseDir,
 		configDir:         configDir,
 		logsDir:           logsDir,

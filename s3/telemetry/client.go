@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"hanzo.ai/s3/telemetry/proto"
-	"hanzo.ai/s3/s3/glog"
 	protobuf "google.golang.org/protobuf/proto"
+	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/telemetry/proto"
 )
 
 type Client struct {

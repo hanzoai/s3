@@ -13,8 +13,8 @@ import (
 
 	"hash/crc32"
 
-	"hanzo.ai/s3/s3/s3api/s3err"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 // getDefaultTimestamp returns a current timestamp for tests

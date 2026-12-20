@@ -20,8 +20,8 @@ import (
 	"hanzo.ai/s3/s3/pb/iam_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 
-	"hanzo.ai/s3/s3/s3api/s3err"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/s3api/s3err"
 )
 
 // TestIsRequestPresignedSignatureV4 - Test validates the logic for presign signature version v4 detection.

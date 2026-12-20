@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"hanzo.ai/s3/s3/glog"
 	"github.com/viant/ptrie"
+	"hanzo.ai/s3/s3/glog"
 
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/stats"

@@ -33,8 +33,8 @@ type HanzoS3LifecycleInternalChannel interface {
 // fresh PromiseID from sess; the pipelined "On" form of a method sets Target to
 // a prior call's Promise so the server chains them.
 type HanzoS3LifecycleInternalClient struct {
-	ch   HanzoS3LifecycleInternalChannel
-	cap  []byte
+	ch  HanzoS3LifecycleInternalChannel
+	cap []byte
 }
 
 // NewHanzoS3LifecycleInternalClient returns a client that issues calls over ch,

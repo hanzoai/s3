@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/storage/needle"
-	"github.com/stretchr/testify/assert"
 )
 
 func TestSelectVolumeIdsFromTopology(t *testing.T) {

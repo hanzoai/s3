@@ -3,8 +3,8 @@ package s3api
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/credential"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/credential"
 )
 
 // resetMemoryStore resets the shared in-memory credential store so that tests

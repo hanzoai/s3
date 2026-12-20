@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	clientv3 "go.etcd.io/etcd/client/v3"
 	"hanzo.ai/ha"
 	"hanzo.ai/ha/adapters"
 	"hanzo.ai/ha/kine"
 	"hanzo.ai/ha/lease"
 	"hanzo.ai/ha/quasarha"
-	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"
@@ -511,7 +511,7 @@ func (m *MemoryQuasarStateStore) Commit(ctx context.Context, key string, expecte
 // QuasarCoordinatorConfig configures a zero-Raft Quasar-backed topology.Coordinator
 // over hanzoai/ha (kine.Store -> lease.Elector -> adapters.S3Coordinator).
 type QuasarCoordinatorConfig struct {
-	Topo           *topology.Topology
+	Topo            *topology.Topology
 	Self            pb.ServerAddress
 	Peers           []pb.ServerAddress
 	Endpoints       []string
@@ -519,19 +519,19 @@ type QuasarCoordinatorConfig struct {
 	HanzodToken     string
 	HanzodTokenFile string
 	Store           lease.Store
-	StateStore     QuasarStateStore
-	KineDial       func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error)
-	KineTLSConfig  *tls.Config
-	KineRequirePQ  bool
-	KinePurePQ     bool
-	LeaseKey       string
-	LeaseTTL       time.Duration
-	RenewInterval  time.Duration
-	TakeoverJitter time.Duration
-	Authority      *quasarha.Authority
-	ProbeHealth    func(ctx context.Context, m ha.Member) bool
-	OnDemote       func()
-	Now            func() time.Time
+	StateStore      QuasarStateStore
+	KineDial        func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error)
+	KineTLSConfig   *tls.Config
+	KineRequirePQ   bool
+	KinePurePQ      bool
+	LeaseKey        string
+	LeaseTTL        time.Duration
+	RenewInterval   time.Duration
+	TakeoverJitter  time.Duration
+	Authority       *quasarha.Authority
+	ProbeHealth     func(ctx context.Context, m ha.Member) bool
+	OnDemote        func()
+	Now             func() time.Time
 }
 
 // QuasarCoordinator replaces HashiCorp Raft and advisory lowest-address pinning
@@ -554,20 +554,20 @@ type QuasarCoordinator struct {
 
 	allocMu sync.Mutex
 
-	mu          sync.RWMutex
-	self        pb.ServerAddress
-	members     []pb.ServerAddress
-	writer      pb.ServerAddress
-	isWriter    bool
+	mu                  sync.RWMutex
+	self                pb.ServerAddress
+	members             []pb.ServerAddress
+	writer              pb.ServerAddress
+	isWriter            bool
 	activeLease         *lease.WriterLease
 	epoch               uint64
 	maxFileID           uint64
 	placementGeneration uint64
 	lastErr             error
-	started     bool
-	stopped     bool
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
+	started             bool
+	stopped             bool
+	cancel              context.CancelFunc
+	wg                  sync.WaitGroup
 }
 
 var _ topology.Coordinator = (*QuasarCoordinator)(nil)

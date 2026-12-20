@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 
-	"hanzo.ai/s3/s3/sftpd/user"
 	"golang.org/x/crypto/ssh"
+	"hanzo.ai/s3/s3/sftpd/user"
 )
 
 // CertificateAuthenticator authenticates clients that present an OpenSSH

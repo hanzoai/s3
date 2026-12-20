@@ -7,9 +7,9 @@ import (
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/mq/broker"
-	"hanzo.ai/s3/s3/svc/mq"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/svc/mq"
 	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/util/grace"
 	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"

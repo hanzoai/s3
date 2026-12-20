@@ -234,10 +234,10 @@ func ParseSMARTCSV(r io.Reader, name string) (FleetDataset, error) {
 		}
 
 		var (
-			failed      bool
-			failTS      int64
-			mode        = FailureModeNone
-			samples     = make([]DriveTelemetrySample, 0, len(entries))
+			failed  bool
+			failTS  int64
+			mode    = FailureModeNone
+			samples = make([]DriveTelemetrySample, 0, len(entries))
 		)
 		for _, e := range entries {
 			if e.failed && !failed {

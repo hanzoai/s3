@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/s3api/s3_constants"
 )
 
 // testIdentity/testIdentityAccount mirror the production identity shape used via reflection.

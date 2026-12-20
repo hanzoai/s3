@@ -12,15 +12,15 @@ import (
 	"testing"
 	"time"
 
+	etcdpb "go.etcd.io/etcd/api/v3/etcdserverpb"
+	mvccpb "go.etcd.io/etcd/api/v3/mvccpb"
+	clientv3 "go.etcd.io/etcd/client/v3"
 	"hanzo.ai/ha"
 	"hanzo.ai/ha/adapters"
 	"hanzo.ai/ha/kine"
 	"hanzo.ai/ha/lease"
 	"hanzo.ai/ha/quasarha"
 	"hanzo.ai/ha/topology"
-	etcdpb "go.etcd.io/etcd/api/v3/etcdserverpb"
-	mvccpb "go.etcd.io/etcd/api/v3/mvccpb"
-	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/master_pb"

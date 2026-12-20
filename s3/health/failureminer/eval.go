@@ -148,12 +148,12 @@ func EvaluateMethod(predictor Predictor, train, test []DriveSeries, cfg EvalConf
 	modeLeads := make(map[FailureMode][]float64)
 
 	var (
-		leadTimesHours      []float64
-		actionable24hCount  int
-		predictableTP       int
-		healthyDriveDays    float64
-		healthyAlertEvents  int
-		samplesEvaluated    int64
+		leadTimesHours     []float64
+		actionable24hCount int
+		predictableTP      int
+		healthyDriveDays   float64
+		healthyAlertEvents int
+		samplesEvaluated   int64
 	)
 
 	tEval := time.Now()

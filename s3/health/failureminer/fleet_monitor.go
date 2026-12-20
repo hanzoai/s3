@@ -78,11 +78,11 @@ func (m *FleetMonitor) Ingest(sample DriveTelemetrySample) (Prediction, error) {
 // TenantSummary aggregates read-only fleet health statistics strictly scoped
 // to a single tenant.
 type TenantSummary struct {
-	TenantID      string
-	TrackedDrives int
+	TenantID       string
+	TrackedDrives  int
 	AlertingDrives int
-	TotalSamples  int64
-	TotalAlerts   int64
+	TotalSamples   int64
+	TotalAlerts    int64
 }
 
 // SummaryForTenant returns telemetry statistics exclusively for tenantID.

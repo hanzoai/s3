@@ -55,8 +55,8 @@ type HanzoIdentityAccessManagementChannel interface {
 // a fresh PromiseID from sess; the pipelined "On" form of a method sets Target
 // to a prior call's Promise so the server chains them.
 type HanzoIdentityAccessManagementClient struct {
-	ch   HanzoIdentityAccessManagementChannel
-	cap  []byte
+	ch  HanzoIdentityAccessManagementChannel
+	cap []byte
 }
 
 // NewHanzoIdentityAccessManagementClient returns a client that issues calls over

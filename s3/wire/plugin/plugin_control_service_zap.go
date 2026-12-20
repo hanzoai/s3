@@ -36,8 +36,8 @@ type PluginControlServiceChannel interface {
 // the pipelined "On" form of a method sets Target to a prior call's Promise so
 // the server chains them.
 type PluginControlServiceClient struct {
-	ch   PluginControlServiceChannel
-	cap  []byte
+	ch  PluginControlServiceChannel
+	cap []byte
 }
 
 // NewPluginControlServiceClient returns a client that issues calls over ch,

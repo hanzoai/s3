@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/context/ctxhttp"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/util"
 	util_http "hanzo.ai/s3/s3/util/http"
 	swv "hanzo.ai/s3/s3/util/version"
-	"golang.org/x/net/context/ctxhttp"
 )
 
 //copied from https://github.com/restic/restic/tree/master/internal/selfupdate

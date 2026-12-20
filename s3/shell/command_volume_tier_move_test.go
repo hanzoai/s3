@@ -3,8 +3,8 @@ package shell
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/storage/types"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/storage/types"
 )
 
 func TestVolumeSelectionByDataCenter(t *testing.T) {

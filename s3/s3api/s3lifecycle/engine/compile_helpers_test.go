@@ -3,8 +3,8 @@ package engine
 import (
 	"testing"
 
-	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"github.com/stretchr/testify/assert"
+	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 )
 
 // rulePredicateSensitive's non-nil branches are exercised by the

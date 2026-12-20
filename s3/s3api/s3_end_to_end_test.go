@@ -12,14 +12,14 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"hanzo.ai/s3/s3/iam/integration"
 	"hanzo.ai/s3/s3/iam/ldap"
 	"hanzo.ai/s3/s3/iam/oidc"
 	"hanzo.ai/s3/s3/iam/policy"
 	"hanzo.ai/s3/s3/iam/sts"
 	"hanzo.ai/s3/s3/s3api/s3err"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // createTestJWTEndToEnd creates a test JWT token with the specified issuer, subject and signing key
