@@ -25,6 +25,7 @@ type fakeS3Hanzod struct {
 	}
 	wantToken string
 	down      bool
+	services  []string
 }
 
 func newFakeS3Hanzod(wantToken string) (*fakeS3Hanzod, *httptest.Server) {
@@ -62,8 +63,9 @@ func (f *fakeS3Hanzod) handle(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"exists": true, "mod_rev": rec.modRev, "key": key, "value": rec.val})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/ha/leases/create":
 		var body struct {
-			Key   string          `json:"key"`
-			Value json.RawMessage `json:"value"`
+			Key     string          `json:"key"`
+			Service string          `json:"service"`
+			Value   json.RawMessage `json:"value"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if cur, ok := f.records[body.Key]; ok {
@@ -72,6 +74,7 @@ func (f *fakeS3Hanzod) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.rev++
+		f.services = append(f.services, body.Service)
 		f.records[body.Key] = struct {
 			modRev int64
 			val    json.RawMessage
@@ -80,6 +83,7 @@ func (f *fakeS3Hanzod) handle(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/ha/leases/cas":
 		var body struct {
 			Key            string          `json:"key"`
+			Service        string          `json:"service"`
 			ExpectedModRev int64           `json:"expected_mod_rev"`
 			Value          json.RawMessage `json:"value"`
 		}
@@ -168,6 +172,11 @@ func TestS3HanzodStoreQuasarCoordinatorFailoverAndWriterProbe(t *testing.T) {
 	if !qc0.IsWriter() || qc0.FencingEpoch() != 1 {
 		t.Fatalf("expected qc0 writer at epoch 1, got isWriter=%v epoch=%d", qc0.IsWriter(), qc0.FencingEpoch())
 	}
+	fake.mu.Lock()
+	if len(fake.services) == 0 || fake.services[0] != "s3" {
+		t.Fatalf("expected create service=s3, got %v", fake.services)
+	}
+	fake.mu.Unlock()
 	if _, err := qc1.Reconcile(ctx); err != nil {
 		t.Fatalf("qc1 reconcile: %v", err)
 	}

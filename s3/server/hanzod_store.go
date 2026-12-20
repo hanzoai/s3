@@ -23,6 +23,7 @@ import (
 const (
 	defaultHanzodLeaseTimeout = 3 * time.Second
 	maxHanzodLeaseRespBytes   = 256 * 1024
+	defaultHanzodService      = "s3"
 )
 
 // IsHanzodEndpoint reports whether ep targets hanzod's native `/v1/ha/leases`
@@ -49,7 +50,7 @@ func IsHanzodEndpoint(ep string) bool {
 // store backed by hanzod's `/v1/ha/leases` endpoints.
 type HanzodStoreConfig struct {
 	Endpoints  []string
-	Domain     string
+	Service    string
 	Token      string
 	TokenFile  string
 	TLSConfig  *tls.Config
@@ -65,7 +66,7 @@ type HanzodStoreConfig struct {
 // native Quasar HA HTTP endpoints with zero etcd/kine :2379 side-channel.
 type HanzodStore struct {
 	endpoints []string
-	domain    string
+	service   string
 	token     string
 	tokenFile string
 	timeout   time.Duration
@@ -136,13 +137,13 @@ func NewHanzodStore(cfg HanzodStoreConfig) (*HanzodStore, error) {
 			Timeout:   timeout,
 		}
 	}
-	domain := strings.TrimSpace(cfg.Domain)
-	if domain == "" {
-		domain = string(quasarha.DomainDataS3)
+	service := strings.TrimSpace(cfg.Service)
+	if service == "" {
+		service = defaultHanzodService
 	}
 	return &HanzodStore{
 		endpoints: eps,
-		domain:    domain,
+		service:   service,
 		token:     strings.TrimSpace(cfg.Token),
 		tokenFile: strings.TrimSpace(cfg.TokenFile),
 		timeout:   timeout,
@@ -298,9 +299,9 @@ func (s *HanzodStore) Get(ctx context.Context, key string) (lease.Record, error)
 
 func (s *HanzodStore) Create(ctx context.Context, key string, next lease.WriterLease) (bool, lease.Record, error) {
 	status, parsed, err := s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/create", map[string]any{
-		"key":    key,
-		"domain": s.domain,
-		"value":  next,
+		"key":     key,
+		"service": s.service,
+		"value":   next,
 	})
 	if err != nil {
 		return false, lease.Record{}, err
@@ -315,7 +316,7 @@ func (s *HanzodStore) Create(ctx context.Context, key string, next lease.WriterL
 func (s *HanzodStore) CompareAndSwap(ctx context.Context, key string, expectedModRev int64, next lease.WriterLease) (bool, lease.Record, error) {
 	status, parsed, err := s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/cas", map[string]any{
 		"key":              key,
-		"domain":           s.domain,
+		"service":          s.service,
 		"expected_mod_rev": expectedModRev,
 		"value":            next,
 	})
@@ -382,14 +383,14 @@ func (s *HanzodStore) Commit(ctx context.Context, key string, expectedModRev int
 	)
 	if expectedModRev == 0 {
 		status, parsed, err = s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/create", map[string]any{
-			"key":    key,
-			"domain": s.domain,
-			"value":  next,
+			"key":     key,
+			"service": s.service,
+			"value":   next,
 		})
 	} else {
 		status, parsed, err = s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/cas", map[string]any{
 			"key":              key,
-			"domain":           s.domain,
+			"service":          s.service,
 			"expected_mod_rev": expectedModRev,
 			"value":            next,
 		})
