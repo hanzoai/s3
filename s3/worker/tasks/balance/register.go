@@ -29,9 +29,6 @@ func RegisterBalanceTask() {
 	// Create configuration instance
 	config := NewDefaultConfig()
 
-	// Create shared gRPC dial option using TLS configuration
-	dialOpt := security.LoadClientTLS(util.GetViper(), "grpc.worker")
-
 	// Create complete task definition
 	taskDef := &base.TaskDefinition{
 		Type:         types.TaskTypeBalance,
@@ -50,6 +47,7 @@ func RegisterBalanceTask() {
 			if len(params.Sources) == 0 {
 				return nil, fmt.Errorf("at least one source is required for balance task")
 			}
+			dialOpt := security.LoadClientTLS(util.GetViper(), "grpc.worker")
 			return NewBalanceTask(
 				fmt.Sprintf("balance-%d", params.VolumeId),
 				params.Sources[0].Node, // Use first source node

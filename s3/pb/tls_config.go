@@ -5,6 +5,7 @@ import (
 	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -16,57 +17,19 @@ import (
 	"hanzo.ai/s3/s3/util"
 )
 
-// DialOption is the grpc-free client dial option threaded through the s3 RPC
-// stack. The real dialing is the ZAP transport (transport.Dial/DialTLS with the
-// PQ X-Wing curve), so the only thing a dial needs from configuration is the
-// optional client *tls.Config — TLS is nil for plaintext (loopback / dev).
-// LoadClientTLS builds it; the volume/broker grpc fallback and the ZAP dials
-// consume TLS.
+// DialOption is the client dial option threaded through the s3 RPC stack.
+// LoadClientTLS builds an unconditional Pure-PQ mTLS 1.3 *tls.Config
+// (MLKEM1024 + ML-DSA-65 leaf / ML-DSA-65/87 CA) consumed by ZAP dials.
 type DialOption struct {
 	TLS *tls.Config
 }
 
-// --- raw *tls.Config for the native ZAP transport (PQ-TLS) ---
+// --- raw *tls.Config for the native ZAP transport (Pure-PQ mTLS 1.3) ---
 // ServerTLSConfig/ClientTLSConfig and MustPQServerTLSConfig/MustPQClientTLSConfig
-// build a *tls.Config from <component>.cert/.key + grpc.ca +
-// <component>.allowed_commonNames and ALWAYS wrap non-nil configs with
-// transport.PQTLSConfig (TLS 1.3 preferring MLKEM1024 with X25519MLKEM768
-// fallback, zero NIST P-curves) or transport.PurePQTLSConfig (TLS 1.3 +
-// MLKEM1024 + FIPS 204 ML-DSA certificates only) when PurePQ() is enabled.
-// When RequirePQ() or PurePQ() is true, missing certs fail closed with
-// transport.ErrPQRequired / transport.ErrPurePQRequired.
-
-func parseEnvBool(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "1", "true", "yes":
-		return true
-	default:
-		return false
-	}
-}
-
-// A declared suite must never allow a plaintext or hybrid fallback, including
-// when a typo makes it invalid. The config builders report the error.
-func fleetSuiteSelected() bool {
-	_, ok := os.LookupEnv("HANZO_PQ_CRYPTO_SUITE")
-	return ok
-}
-
-func validateFleetSuite() error {
-	suite, ok := os.LookupEnv("HANZO_PQ_CRYPTO_SUITE")
-	if !ok {
-		return nil
-	}
-	if !strings.EqualFold(strings.TrimSpace(suite), "mlkem1024-mldsa65") {
-		return fmt.Errorf("%w: unsupported HANZO_PQ_CRYPTO_SUITE", transport.ErrPurePQRequired)
-	}
-	for _, flag := range []string{"HANZO_ZAP_PURE_PQ", "HANZO_ZAP_REQUIRE_PQ"} {
-		if value, ok := os.LookupEnv(flag); ok && !parseEnvBool(value) {
-			return fmt.Errorf("%w: %s conflicts with the native suite", transport.ErrPurePQRequired, flag)
-		}
-	}
-	return nil
-}
+// unconditionally build a strict Pure-PQ mTLS 1.3 *tls.Config (TLS 1.3 +
+// MLKEM1024 + FIPS 204 ML-DSA-65 leaf + ML-DSA-65/87 CA + mTLS) from
+// <component>.cert/.key + grpc.ca + <component>.allowed_commonNames.
+// Missing or non-ML-DSA-65 certs always fail closed with transport.ErrPurePQRequired.
 
 func fleetCertAllowed(cert *x509.Certificate, ca bool) bool {
 	if cert == nil || cert.IsCA != ca || (cert.SignatureAlgorithm != x509.MLDSA65 && cert.SignatureAlgorithm != x509.MLDSA87) {
@@ -99,61 +62,49 @@ func verifyFleetPeer(state tls.ConnectionState) error {
 	return check(state.PeerCertificates)
 }
 
-// The transport wraps the verification callback with its TLS and KEM checks.
-// Only call this with a freshly built static config.
+// pureServiceConfig unconditionally pins TLS 1.3, pure ML-KEM-1024, ML-DSA-65
+// workload / ML-DSA-65/87 CA peer verification, and disables session tickets.
 func pureServiceConfig(cfg *tls.Config) *tls.Config {
-	if fleetSuiteSelected() {
-		cfg.MaxVersion = tls.VersionTLS13
-		cfg.SessionTicketsDisabled = true
-		cfg.VerifyConnection = verifyFleetPeer
+	cfg.MinVersion = tls.VersionTLS13
+	cfg.MaxVersion = tls.VersionTLS13
+	cfg.SessionTicketsDisabled = true
+	cfg.InsecureSkipVerify = false
+	prevVerify := cfg.VerifyConnection
+	cfg.VerifyConnection = func(state tls.ConnectionState) error {
+		if err := verifyFleetPeer(state); err != nil {
+			return err
+		}
+		if prevVerify != nil {
+			return prevVerify(state)
+		}
+		return nil
 	}
 	return transport.PurePQTLSConfig(cfg)
 }
 
-// PurePQ reports whether 100% Pure Post-Quantum ZAP (TLS 1.3 + MLKEM1024 +
-// FIPS 204 ML-DSA certificates, zero P-256/RSA/ECDSA/Ed25519/X25519) is
-// enabled via HANZO_ZAP_PURE_PQ ("1"/"true"/"yes") or the viper key
-// "zap.pure_pq". Selecting the native fleet suite also requires pure mode.
+// PurePQ reports whether 100% Pure Post-Quantum mTLS 1.3 ZAP (MLKEM1024 +
+// FIPS 204 ML-DSA-65, zero hybrid/classical/plaintext fallback) is enabled.
+// Always true.
 func PurePQ() bool {
-	if fleetSuiteSelected() || parseEnvBool(os.Getenv("HANZO_ZAP_PURE_PQ")) {
-		return true
-	}
-	return util.GetViper().GetBool("zap.pure_pq")
+	return true
 }
 
-func purePQForConfig(config *util.ViperProxy) bool {
-	if PurePQ() {
-		return true
-	}
-	return config != nil && config.GetBool("zap.pure_pq")
+func purePQForConfig(_ *util.ViperProxy) bool {
+	return true
 }
 
-// RequirePQ reports whether strict Post-Quantum ZAP (TLS 1.3 + MLKEM1024 /
-// X25519MLKEM768, fail-closed with no plaintext fallback) is enabled via
-// HANZO_ZAP_REQUIRE_PQ / HANZO_ZAP_PURE_PQ ("1"/"true"/"yes") or the viper
-// keys "zap.require_pq" / "zap.pure_pq".
+// RequirePQ reports whether strict Post-Quantum mTLS 1.3 ZAP (fail-closed with
+// zero plaintext fallback) is enabled. Always true.
 func RequirePQ() bool {
-	if PurePQ() {
-		return true
-	}
-	if parseEnvBool(os.Getenv("HANZO_ZAP_REQUIRE_PQ")) {
-		return true
-	}
-	return util.GetViper().GetBool("zap.require_pq")
+	return true
 }
 
-func requirePQForConfig(config *util.ViperProxy) bool {
-	if RequirePQ() {
-		return true
-	}
-	return config != nil && (config.GetBool("zap.require_pq") || config.GetBool("zap.pure_pq"))
+func requirePQForConfig(_ *util.ViperProxy) bool {
+	return true
 }
 
-func pqErrForMode(pure bool) error {
-	if pure {
-		return transport.ErrPurePQRequired
-	}
-	return transport.ErrPQRequired
+func pqErrForMode(_ bool) error {
+	return transport.ErrPurePQRequired
 }
 
 func validatePurePQCert(cert tls.Certificate, component string) error {
@@ -165,11 +116,8 @@ func validatePurePQCert(cert tls.Certificate, component string) error {
 		if err != nil {
 			return fmt.Errorf("%w: %s parse certificate[%d]: %v", transport.ErrPurePQRequired, component, i, err)
 		}
-		if fleetSuiteSelected() && !fleetCertAllowed(parsed, i > 0) {
-			return fmt.Errorf("%w: %s requires ML-DSA-65 workload and ML-DSA-65/87 issuers", transport.ErrPurePQRequired, component)
-		}
-		if !transport.IsPQCert(parsed) {
-			return fmt.Errorf("%w: %s certificate[%d] uses %v/%v, want FIPS 204 ML-DSA",
+		if !fleetCertAllowed(parsed, i > 0) {
+			return fmt.Errorf("%w: %s certificate[%d] uses %v/%v, want ML-DSA-65 workload and ML-DSA-65/87 issuers",
 				transport.ErrPurePQRequired, component, i, parsed.PublicKeyAlgorithm, parsed.SignatureAlgorithm)
 		}
 	}
@@ -182,7 +130,29 @@ func certPoolFromFile(caFile string) (*x509.CertPool, error) {
 		return nil, err
 	}
 	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(data) {
+	rest := data
+	found := 0
+	for len(rest) > 0 {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		parsed, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("%w: parse CA cert[%d] in %s: %v", transport.ErrPurePQRequired, found, caFile, err)
+		}
+		if !fleetCertAllowed(parsed, true) {
+			return nil, fmt.Errorf("%w: CA cert[%d] in %s uses %v/%v, want FIPS 204 ML-DSA-65/87 CA",
+				transport.ErrPurePQRequired, found, caFile, parsed.PublicKeyAlgorithm, parsed.SignatureAlgorithm)
+		}
+		pool.AddCert(parsed)
+		found++
+	}
+	if found == 0 {
 		return nil, fmt.Errorf("no certificates parsed from %s", caFile)
 	}
 	return pool, nil
@@ -221,267 +191,148 @@ func applyCommonNameVerification(cfg *tls.Config, config *util.ViperProxy, compo
 	}
 }
 
-// MustPQServerTLSConfig returns a PQ-pinned server *tls.Config (mTLS via
-// transport.PQTLSConfig, or transport.PurePQTLSConfig unconditionally for
-// the native S3 ZAP listener "grpc.s3" and whenever PurePQ() / "zap.pure_pq"
-// is active) for the ZAP transport.
-// When RequirePQ() or PurePQ() is true and certs are missing, invalid, or
-// non-ML-DSA (in pure PQ mode), it fails closed returning an error wrapping
-// transport.ErrPQRequired (and transport.ErrPurePQRequired in pure PQ mode).
-// When PQ is not required and <component>.cert/.key are unset, it returns (nil, nil).
+// MustPQServerTLSConfig unconditionally returns a strict Pure-PQ mTLS 1.3
+// server *tls.Config (MLKEM1024 + ML-DSA-65 leaf + ML-DSA-65/87 CA +
+// RequireAndVerifyClientCert). Fails closed with transport.ErrPurePQRequired
+// if certs/CA are missing, unreadable, or non-ML-DSA-65.
 func MustPQServerTLSConfig(config *util.ViperProxy, component string) (*tls.Config, error) {
-	if err := validateFleetSuite(); err != nil {
-		return nil, err
-	}
-	pure := purePQForConfig(config)
-	strict := requirePQForConfig(config) || pure
-	pqErr := pqErrForMode(pure)
 	if config == nil {
-		if strict {
-			return nil, fmt.Errorf("%w: %s TLS config missing (fail-closed)", pqErr, component)
-		}
-		return nil, nil
+		return nil, fmt.Errorf("%w: %s TLS config missing (fail-closed)", transport.ErrPurePQRequired, component)
 	}
 	certFile, keyFile := config.GetString(component+".cert"), config.GetString(component+".key")
 	if certFile == "" || keyFile == "" {
-		if strict {
-			return nil, fmt.Errorf("%w: %s.cert/.key not configured (fail-closed)", pqErr, component)
-		}
-		return nil, nil
-	}
-	// The native S3 ZAP gateway listener (:18901/:18911) unconditionally enforces
-	// Pure-PQ mTLS 1.3 (MLKEM1024 + FIPS 204 ML-DSA) whenever TLS certs are
-	// mounted — zero opt-in flag required — while keeping internal unconfigured
-	// filer/master RPC safe during rolling upgrades.
-	if component == "grpc.s3" {
-		pure = true
-		pqErr = transport.ErrPurePQRequired
+		return nil, fmt.Errorf("%w: %s.cert/.key not configured (fail-closed)", transport.ErrPurePQRequired, component)
 	}
 	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {
-		return nil, fmt.Errorf("%w: ServerTLSConfig(%s): load keypair: %v", pqErr, component, err)
+		return nil, fmt.Errorf("%w: ServerTLSConfig(%s): load keypair: %v", transport.ErrPurePQRequired, component, err)
 	}
-	if pure {
-		if err := validatePurePQCert(cert, component); err != nil {
-			return nil, err
-		}
+	if err := validatePurePQCert(cert, component); err != nil {
+		return nil, err
 	}
 	cfg := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
 	caFile := config.GetString("grpc.ca")
 	if caFile == "" {
-		// Fail closed: a mesh component with a server cert but no client CA would
-		// present a cert and accept ANY client (one-way TLS, no mutual auth) — a
-		// silent mTLS downgrade. Internal ZAP services are mTLS-only; refuse to
-		// serve rather than silently drop client authentication.
-		return nil, fmt.Errorf("%w: ServerTLSConfig(%s): %s.cert/.key set but grpc.ca is empty — refusing to serve one-way TLS on the internal mesh; set grpc.ca for mutual PQ-TLS", pqErr, component, component)
+		return nil, fmt.Errorf("%w: ServerTLSConfig(%s): %s.cert/.key set but grpc.ca is empty — refusing to serve one-way TLS on the internal mesh; set grpc.ca for mutual Pure-PQ TLS", transport.ErrPurePQRequired, component, component)
 	}
 	pool, err := certPoolFromFile(caFile)
 	if err != nil {
-		return nil, fmt.Errorf("%w: ServerTLSConfig(%s): grpc.ca %q unreadable: %v — refusing to serve without client-cert verification", pqErr, component, caFile, err)
+		return nil, fmt.Errorf("%w: ServerTLSConfig(%s): grpc.ca %q invalid: %v — refusing to serve without ML-DSA-65/87 client-cert verification", transport.ErrPurePQRequired, component, caFile, err)
 	}
 	cfg.ClientCAs = pool
 	cfg.ClientAuth = tls.RequireAndVerifyClientCert
 	applyCommonNameVerification(cfg, config, component)
-	if pure {
-		return pureServiceConfig(cfg), nil
-	}
-	return transport.PQTLSConfig(cfg), nil
+	return pureServiceConfig(cfg), nil
 }
 
-// MustPQClientTLSConfig returns a PQ-pinned client *tls.Config (via
-// transport.PQTLSConfig, or transport.PurePQTLSConfig when PurePQ() /
-// "zap.pure_pq" is active) for the ZAP transport.
-// When RequirePQ() or PurePQ() is true and certs are missing, invalid, or
-// non-ML-DSA (in pure PQ mode), it fails closed returning an error wrapping
-// transport.ErrPQRequired (and transport.ErrPurePQRequired in pure PQ mode).
-// When PQ is not required and <component>.cert/.key are unset, it returns (nil, nil).
+// MustPQClientTLSConfig unconditionally returns a strict Pure-PQ mTLS 1.3
+// client *tls.Config (MLKEM1024 + ML-DSA-65 leaf + ML-DSA-65/87 CA).
+// Fails closed with transport.ErrPurePQRequired if certs/CA are missing,
+// unreadable, or non-ML-DSA-65.
 func MustPQClientTLSConfig(config *util.ViperProxy, component string) (*tls.Config, error) {
-	if err := validateFleetSuite(); err != nil {
-		return nil, err
-	}
-	pure := purePQForConfig(config)
-	strict := requirePQForConfig(config) || pure
-	pqErr := pqErrForMode(pure)
 	if config == nil {
-		if strict {
-			return nil, fmt.Errorf("%w: %s TLS config missing (fail-closed)", pqErr, component)
-		}
-		return nil, nil
+		return nil, fmt.Errorf("%w: %s TLS config missing (fail-closed)", transport.ErrPurePQRequired, component)
 	}
 	certFile, keyFile := config.GetString(component+".cert"), config.GetString(component+".key")
 	if certFile == "" || keyFile == "" {
-		if strict {
-			return nil, fmt.Errorf("%w: %s.cert/.key not configured (fail-closed)", pqErr, component)
-		}
-		return nil, nil
+		return nil, fmt.Errorf("%w: %s.cert/.key not configured (fail-closed)", transport.ErrPurePQRequired, component)
 	}
 	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {
-		return nil, fmt.Errorf("%w: ClientTLSConfig(%s): load keypair: %v", pqErr, component, err)
+		return nil, fmt.Errorf("%w: ClientTLSConfig(%s): load keypair: %v", transport.ErrPurePQRequired, component, err)
 	}
-	if pure {
-		if err := validatePurePQCert(cert, component); err != nil {
-			return nil, err
-		}
+	if err := validatePurePQCert(cert, component); err != nil {
+		return nil, err
 	}
-	cfg := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
-	if caFile := config.GetString("grpc.ca"); caFile != "" {
-		pool, err := certPoolFromFile(caFile)
-		if err != nil {
-			return nil, fmt.Errorf("%w: ClientTLSConfig(%s): ca: %v", pqErr, component, err)
-		}
-		cfg.RootCAs = pool
-	} else if fleetSuiteSelected() {
-		return nil, fmt.Errorf("%w: %s fleet client requires grpc.ca", transport.ErrPurePQRequired, component)
+	caFile := config.GetString("grpc.ca")
+	if caFile == "" {
+		return nil, fmt.Errorf("%w: %s client requires grpc.ca for Pure-PQ mTLS 1.3", transport.ErrPurePQRequired, component)
 	}
-	if pure {
-		return pureServiceConfig(cfg), nil
+	pool, err := certPoolFromFile(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("%w: ClientTLSConfig(%s): ca: %v", transport.ErrPurePQRequired, component, err)
 	}
-	return transport.PQTLSConfig(cfg), nil
+	cfg := &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		RootCAs:      pool,
+		MinVersion:   tls.VersionTLS13,
+	}
+	return pureServiceConfig(cfg), nil
 }
 
-// ServerTLSConfig returns a PQ-pinned server *tls.Config (mTLS:
-// RequireAndVerifyClientCert + CN gate + transport.PQTLSConfig) for the ZAP
-// transport, or nil if <component>.cert/.key is unset and PQ is not required.
-// Fails closed via glog.Fatalf if RequirePQ() is active or if cert/key are set
-// without a valid grpc.ca.
+// ServerTLSConfig returns an unconditional Pure-PQ mTLS 1.3 server *tls.Config.
+// Fails closed via glog.Fatalf if certs/CA are missing or non-ML-DSA-65.
 func ServerTLSConfig(config *util.ViperProxy, component string) *tls.Config {
 	cfg, err := MustPQServerTLSConfig(config, component)
 	if err != nil {
-		if requirePQForConfig(config) || strings.Contains(err.Error(), "grpc.ca") {
-			glog.Fatalf("%v", err)
-		}
-		glog.Warningf("%v", err)
-		return nil
+		glog.Fatalf("%v", err)
 	}
 	return cfg
 }
 
-// ClientTLSConfig returns a PQ-pinned client *tls.Config (presents <component>
-// cert, trusts grpc.ca, pinned via transport.PQTLSConfig) for the ZAP transport,
-// or nil if <component>.cert/.key is unset and PQ is not required.
+// ClientTLSConfig returns an unconditional Pure-PQ mTLS 1.3 client *tls.Config.
+// Fails closed via glog.Fatalf if certs/CA are missing or non-ML-DSA-65.
 func ClientTLSConfig(config *util.ViperProxy, component string) *tls.Config {
 	cfg, err := MustPQClientTLSConfig(config, component)
 	if err != nil {
-		if requirePQForConfig(config) {
-			glog.Fatalf("%v", err)
-		}
-		glog.Warningf("%v", err)
-		return nil
+		glog.Fatalf("%v", err)
 	}
 	return cfg
 }
 
-// DialZap dials a ZAP endpoint for component. When TLS certs are configured,
-// it dials via transport.DialPurePQ (when PurePQ() is active: TLS 1.3 +
-// MLKEM1024 + ML-DSA certs) or transport.DialTLS (TLS 1.3 + MLKEM1024 /
-// X25519MLKEM768) and verifies the negotiated handshake state. When RequirePQ()
-// or PurePQ() is active and certs are missing or invalid, it fails closed.
+// DialZap unconditionally dials a ZAP endpoint over strict Pure-PQ mTLS 1.3
+// (TLS 1.3 + MLKEM1024 + ML-DSA-65 leaf / ML-DSA-65/87 CA) and verifies the
+// negotiated handshake state fail-closed. Zero hybrid or plaintext fallback.
 func DialZap(addr, component string) (transport.Conn, error) {
-	pure := PurePQ()
 	cfg, err := MustPQClientTLSConfig(util.GetViper(), component)
 	if err != nil {
 		return nil, err
 	}
-	if cfg != nil {
-		if pure {
-			conn, err := transport.DialPurePQ("tcp", addr, cfg)
-			if err != nil {
-				return nil, err
-			}
-			if err := VerifyZapConnPQ(conn); err != nil {
-				_ = conn.Close()
-				return nil, err
-			}
-			return conn, nil
-		}
-		conn, err := transport.DialTLS("tcp", addr, cfg)
-		if err != nil {
-			return nil, err
-		}
-		if err := transport.VerifyPQTLSState(conn.TLS()); err != nil {
-			_ = conn.Close()
-			return nil, err
-		}
-		return conn, nil
+	conn, err := transport.DialPurePQ("tcp", addr, cfg)
+	if err != nil {
+		return nil, err
 	}
-	return transport.Dial("tcp", addr)
+	if err := VerifyZapConnPQ(conn); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
-// ListenStreamZap starts a streaming+unary ZAP listener for component. When
-// certs are configured, it serves Pure-PQ mTLS (MLKEM1024 + ML-DSA via
-// transport.ListenStreamPurePQ) if PurePQ() is active, or PQ mTLS (MLKEM1024 /
-// X25519MLKEM768 via transport.ListenStreamTLS) otherwise. When RequirePQ() or
-// PurePQ() is active and certs are missing or invalid, it fails closed.
+// ListenStreamZap unconditionally starts a streaming+unary ZAP listener over
+// strict Pure-PQ mTLS 1.3 (MLKEM1024 + ML-DSA-65 via transport.ListenStreamPurePQ).
+// Fails closed if certs/CA are missing or non-ML-DSA-65.
 func ListenStreamZap(addr, component string, dispatch transport.Dispatch, stream transport.StreamHandler) (srv *transport.Server, pqTLS bool, err error) {
-	// zap-proto v1.9.10 recycles inbound request frame buffers as soon as
-	// dispatch returns, while generated wire views return unsafe.String slices
-	// into the frame. Clone the envelope once for internal control-plane
-	// services (master, filer, volume) so decoded strings that outlive the RPC
-	// (e.g. Volume.Collection, Filer Entry metadata) never alias recycled memory.
 	if dispatch != nil {
 		orig := dispatch
 		dispatch = func(env []byte) ([]byte, error) {
 			return orig(bytes.Clone(env))
 		}
 	}
-	pure := PurePQ()
 	tlsCfg, err := MustPQServerTLSConfig(util.GetViper(), component)
 	if err != nil {
 		return nil, false, err
 	}
-	if tlsCfg != nil {
-		if pure {
-			srv, err = transport.ListenStreamPurePQ("tcp", addr, tlsCfg, dispatch, stream)
-			return srv, true, err
-		}
-		srv, err = transport.ListenStreamTLS("tcp", addr, tlsCfg, dispatch, stream)
-		return srv, true, err
-	}
-	srv, err = transport.ListenStream("tcp", addr, dispatch, stream)
-	return srv, false, err
+	srv, err = transport.ListenStreamPurePQ("tcp", addr, tlsCfg, dispatch, stream)
+	return srv, err == nil, err
 }
 
-// VerifyZapConnPQ verifies that a ZAP connection satisfies PQ TLS requirements:
-//   - When PurePQ() is true, transport.VerifyPurePQTLSState must succeed
-//     (TLS 1.3 + MLKEM1024 + FIPS 204 ML-DSA certificates).
-//   - Otherwise, whenever conn carries TLS or RequirePQ() is true,
-//     transport.VerifyPQTLSState must succeed (TLS 1.3 + MLKEM1024 or
-//     X25519MLKEM768).
-//
-// Plaintext connections are permitted only when RequirePQ() and PurePQ() are
-// false and conn.TLS() == nil.
+// VerifyZapConnPQ unconditionally verifies that conn negotiated strict Pure-PQ
+// mTLS 1.3 (TLS 1.3 + MLKEM1024 + ML-DSA-65 workload / ML-DSA-65/87 CA + fresh
+// non-resumed mutual authentication).
 func VerifyZapConnPQ(conn transport.Conn) error {
-	if err := validateFleetSuite(); err != nil {
-		return err
-	}
-	pure := PurePQ()
 	if conn == nil {
-		return fmt.Errorf("%w: nil ZAP connection", pqErrForMode(pure))
+		return fmt.Errorf("%w: nil ZAP connection", transport.ErrPurePQRequired)
 	}
 	st := conn.TLS()
-	if pure {
-		if err := transport.VerifyPurePQTLSState(st); err != nil {
-			if errors.Is(err, transport.ErrPurePQRequired) {
-				return err
-			}
-			return fmt.Errorf("%w: %v", transport.ErrPurePQRequired, err)
+	if err := transport.VerifyPurePQTLSState(st); err != nil {
+		if errors.Is(err, transport.ErrPurePQRequired) {
+			return err
 		}
-		if fleetSuiteSelected() {
-			if len(st.LocalCertificate) == 0 {
-				return fmt.Errorf("%w: no local certificate presented", transport.ErrPurePQRequired)
-			}
-			return verifyFleetPeer(*st)
-		}
-		return nil
+		return fmt.Errorf("%w: %v", transport.ErrPurePQRequired, err)
 	}
-	if st != nil || RequirePQ() {
-		if err := transport.VerifyPQTLSState(st); err != nil {
-			if errors.Is(err, transport.ErrPQRequired) {
-				return err
-			}
-			return fmt.Errorf("%w: %v", transport.ErrPQRequired, err)
-		}
+	if len(st.LocalCertificate) == 0 {
+		return fmt.Errorf("%w: no local certificate presented", transport.ErrPurePQRequired)
 	}
-	return nil
+	return verifyFleetPeer(*st)
 }

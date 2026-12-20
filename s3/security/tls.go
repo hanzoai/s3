@@ -34,11 +34,9 @@ func LoadClientTLSFromFile(configFile string, component string) (pb.DialOption, 
 	return LoadClientTLS(&util.ViperProxy{Viper: v}, component), nil
 }
 
-// LoadClientTLS returns the client dial option for the s3 RPC stack: the
-// <component> client *tls.Config (presents the component cert, trusts grpc.ca),
-// or an empty option (plaintext) when no cert/key is configured. The ZAP
-// transport wraps TLS with PQTLSConfig at dial time; the volume/broker grpc
-// fallback wraps it with credentials.NewTLS. One config, both transports.
+// LoadClientTLS returns the unconditional Pure-PQ mTLS 1.3 client dial option
+// (MLKEM1024 + ML-DSA-65 leaf / ML-DSA-65/87 CA) for the s3 ZAP RPC stack.
+// Fails closed if <component>.cert/.key or grpc.ca is missing or non-ML-DSA-65.
 func LoadClientTLS(config *util.ViperProxy, component string) pb.DialOption {
 	return pb.DialOption{TLS: pb.ClientTLSConfig(config, component)}
 }

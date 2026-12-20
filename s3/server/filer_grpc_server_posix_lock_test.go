@@ -113,15 +113,17 @@ func TestPosixLockForwardsToOwner(t *testing.T) {
 	const key = "s3.fuse.lock:/x"
 	owner := newPosixTestServer()
 
+	srvTLS := installFilerPurePQTestPKI(t)
 	// Bind listener first so owner's ring is installed BEFORE starting the ZAP
 	// accept goroutine (guaranteeing a happens-before edge under -race).
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
+	ln := transport.WrapPurePQListener(rawLn, srvTLS)
 
-	port := ln.Addr().(*net.TCPAddr).Port
-	ownerAddr := pb.NewServerAddressWithGrpcPort(ln.Addr().String(), port)
+	port := rawLn.Addr().(*net.TCPAddr).Port
+	ownerAddr := pb.NewServerAddressWithGrpcPort(rawLn.Addr().String(), port)
 	sender := pb.ServerAddress("127.0.0.1:1")
 
 	withRing(owner, ownerAddr, sender)

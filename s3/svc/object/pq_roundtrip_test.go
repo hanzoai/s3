@@ -111,26 +111,49 @@ func mintMLDSA65PKI(t *testing.T, serverCN, clientCN string) (serverCert, client
 		pool
 }
 
-// TestRoundTrip_PQ proves Put/Get over the object ZAP service negotiates a PQ
-// key exchange (MLKEM1024 / X25519MLKEM768).
+// TestRoundTrip_PQ proves ServeTLS/DialTLS unconditionally enforce Pure-PQ mTLS
+// 1.3 (MLKEM1024 + ML-DSA-65) and reject classical certs / missing ClientCAs.
 func TestRoundTrip_PQ(t *testing.T) {
 	store := newMemStore()
-	cert, pool := selfSignedTLS(t)
+	p256Cert, p256Pool := selfSignedTLS(t)
+	if _, err := ServeTLS("tcp", "127.0.0.1:0", store, &tls.Config{
+		Certificates: []tls.Certificate{p256Cert},
+		ClientCAs:    p256Pool,
+	}); !errors.Is(err, transport.ErrPurePQRequired) {
+		t.Fatalf("ServeTLS(P-256) = %v, want ErrPurePQRequired", err)
+	}
 
-	srv, err := ServeTLS("tcp", "127.0.0.1:0", store, &tls.Config{Certificates: []tls.Certificate{cert}})
+	srvCert, cliCert, pool := mintMLDSA65PKI(t, "s3.test", "s3-client.test")
+	if _, err := ServeTLS("tcp", "127.0.0.1:0", store, &tls.Config{
+		Certificates: []tls.Certificate{srvCert},
+	}); !errors.Is(err, transport.ErrPurePQRequired) {
+		t.Fatalf("ServeTLS(missing ClientCAs) = %v, want ErrPurePQRequired", err)
+	}
+
+	srv, err := ServeTLS("tcp", "127.0.0.1:0", store, &tls.Config{
+		Certificates: []tls.Certificate{srvCert},
+		ClientCAs:    pool,
+	})
 	if err != nil {
 		t.Fatalf("ServeTLS: %v", err)
 	}
 	defer srv.Close()
 
-	cli, err := DialTLS("tcp", srv.Addr().String(), &tls.Config{RootCAs: pool, ServerName: "s3.test"})
+	cli, err := DialTLS("tcp", srv.Addr().String(), &tls.Config{
+		Certificates: []tls.Certificate{cliCert},
+		RootCAs:      pool,
+		ServerName:   "s3.test",
+	})
 	if err != nil {
 		t.Fatalf("DialTLS: %v", err)
 	}
 	defer cli.Close()
 
-	if err := cli.VerifyPQ(); err != nil {
-		t.Fatalf("VerifyPQ failed: %v", err)
+	if err := cli.VerifyPurePQ(); err != nil {
+		t.Fatalf("VerifyPurePQ failed: %v", err)
+	}
+	if st := cli.TLSState(); st == nil || st.CurveID != tls.MLKEM1024 || st.Version != tls.VersionTLS13 {
+		t.Fatalf("unexpected TLS state on ServeTLS/DialTLS: %+v", st)
 	}
 
 	want := []byte("pq-mlkem-carries-the-bytes")

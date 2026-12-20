@@ -729,17 +729,19 @@ func TestObjectTransactionForwardsToOwner(t *testing.T) {
 		"/buckets/b/obj": {FullPath: "/buckets/b/obj", Attr: filer.Attr{Inode: 1, Mode: 0644}},
 	})
 
+	srvTLS := installFilerPurePQTestPKI(t)
 	// Bind the listener first so we can wire owner's ring BEFORE starting the
 	// ZAP accept goroutine (guaranteeing a happens-before edge under -race).
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
+	ln := transport.WrapPurePQListener(rawLn, srvTLS)
 
 	// Pin the grpc port to the real listener (ToGrpcAddress otherwise adds the
 	// +10000 convention, which dials nothing).
-	port := ln.Addr().(*net.TCPAddr).Port
-	ownerAddr := pb.NewServerAddressWithGrpcPort(ln.Addr().String(), port)
+	port := rawLn.Addr().(*net.TCPAddr).Port
+	ownerAddr := pb.NewServerAddressWithGrpcPort(rawLn.Addr().String(), port)
 	sender := pb.ServerAddress("127.0.0.1:1") // bogus: nothing listens here
 
 	// owner's ring points back at the sender; only is_moved keeps it from
