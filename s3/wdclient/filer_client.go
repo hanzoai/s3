@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -357,33 +358,55 @@ func (fc *FilerClient) refreshFilerList() {
 }
 
 // applyDiscoveredFilers treats the master snapshot as authoritative: survivors
-// keep their health counters, new addresses get fresh health, addresses missing
-// from the snapshot are pruned so replaced pods (e.g. rolled K8s filer pods
-// with new IPs) don't linger and get retried after the circuit-breaker reset.
+// keep their position and health counters (matching by ServerAddress.Equals so
+// "host:8888" configured at startup preserves primary locality when master
+// reports "host:8888.18888"), new addresses are appended in deterministic order
+// with fresh health, and addresses missing from the snapshot are pruned so
+// replaced pods don't linger and get retried after the circuit-breaker reset.
 func (fc *FilerClient) applyDiscoveredFilers(discoveredFilers map[pb.ServerAddress]struct{}) {
 	fc.filerAddressesMu.Lock()
 	defer fc.filerAddressesMu.Unlock()
 
-	existingFilers := make(map[pb.ServerAddress]struct{}, len(fc.filerAddresses))
-	for _, f := range fc.filerAddresses {
-		existingFilers[f] = struct{}{}
-	}
-
-	var newFilers []pb.ServerAddress
-	for addr := range discoveredFilers {
-		if _, found := existingFilers[addr]; !found {
-			newFilers = append(newFilers, addr)
+	findDiscovered := func(target pb.ServerAddress) (pb.ServerAddress, bool) {
+		if _, ok := discoveredFilers[target]; ok {
+			return target, true
 		}
+		for addr := range discoveredFilers {
+			if addr.Equals(target) {
+				return addr, true
+			}
+		}
+		return "", false
 	}
 
+	matchedDiscovered := make(map[pb.ServerAddress]struct{}, len(discoveredFilers))
+	survivors := make([]pb.ServerAddress, 0, len(fc.filerAddresses))
+	survivorHealth := make([]*filerHealth, 0, len(fc.filerAddresses))
 	var removedFilers []pb.ServerAddress
-	for _, f := range fc.filerAddresses {
-		if _, found := discoveredFilers[f]; !found {
+	changed := false
+
+	for i, f := range fc.filerAddresses {
+		if matched, found := findDiscovered(f); found {
+			matchedDiscovered[matched] = struct{}{}
+			survivors = append(survivors, matched)
+			survivorHealth = append(survivorHealth, fc.filerHealth[i])
+			if matched != f {
+				changed = true
+			}
+		} else {
 			removedFilers = append(removedFilers, f)
 		}
 	}
 
-	if len(newFilers) == 0 && len(removedFilers) == 0 {
+	var newFilers []pb.ServerAddress
+	for addr := range discoveredFilers {
+		if _, matched := matchedDiscovered[addr]; !matched {
+			newFilers = append(newFilers, addr)
+		}
+	}
+	sort.Slice(newFilers, func(i, j int) bool { return newFilers[i] < newFilers[j] })
+
+	if !changed && len(newFilers) == 0 && len(removedFilers) == 0 {
 		return
 	}
 
@@ -394,14 +417,10 @@ func (fc *FilerClient) applyDiscoveredFilers(discoveredFilers map[pb.ServerAddre
 		currentFiler = fc.filerAddresses[currentIndex]
 	}
 
-	newAddresses := make([]pb.ServerAddress, 0, len(fc.filerAddresses)-len(removedFilers)+len(newFilers))
+	newAddresses := make([]pb.ServerAddress, 0, len(survivors)+len(newFilers))
 	newHealth := make([]*filerHealth, 0, cap(newAddresses))
-	for i, f := range fc.filerAddresses {
-		if _, found := discoveredFilers[f]; found {
-			newAddresses = append(newAddresses, f)
-			newHealth = append(newHealth, fc.filerHealth[i])
-		}
-	}
+	newAddresses = append(newAddresses, survivors...)
+	newHealth = append(newHealth, survivorHealth...)
 	for _, f := range newFilers {
 		newAddresses = append(newAddresses, f)
 		newHealth = append(newHealth, &filerHealth{})
@@ -413,7 +432,7 @@ func (fc *FilerClient) applyDiscoveredFilers(discoveredFilers map[pb.ServerAddre
 	var newIndex int32
 	if currentFiler != "" {
 		for i, f := range newAddresses {
-			if f == currentFiler {
+			if f.Equals(currentFiler) {
 				newIndex = int32(i)
 				break
 			}

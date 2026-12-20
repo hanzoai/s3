@@ -173,6 +173,12 @@ func (f *Filer) AggregateFromPeers(self pb.ServerAddress, existingNodes []*maste
 		glog.V(0).Infof("LockRing: applying master ring update v%d: %v", update.Version, servers)
 		f.Dlm.LockRing.SetSnapshot(servers, update.Version)
 	})
+	f.MasterClient.SetOnMasterReconnectFn(func(master pb.ServerAddress) {
+		nodes := cluster.ListExistingPeerUpdates(master, f.GrpcDialOption, f.MasterClient.FilerGroup, cluster.FilerType)
+		if len(nodes) > 0 {
+			f.MetaAggregator.ReconcilePeers(nodes, time.Now().Add(-LogFlushInterval))
+		}
+	})
 
 	for _, peerUpdate := range existingNodes {
 		f.MetaAggregator.OnPeerUpdate(peerUpdate, startFrom)

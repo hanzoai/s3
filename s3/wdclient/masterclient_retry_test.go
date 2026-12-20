@@ -2,9 +2,18 @@ package wdclient
 
 import (
 	"context"
+	"crypto/mldsa"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +22,7 @@ import (
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/master_pb"
 	"hanzo.ai/s3/s3/svc/master"
+	"hanzo.ai/s3/s3/util"
 	masterwire "hanzo.ai/s3/s3/wire/master"
 	masterstream "hanzo.ai/s3/s3/wire/master/masterstream"
 	"zap-proto.io/go/transport"
@@ -48,17 +58,103 @@ func (s *fakeLookupServer) LookupVolume(_ context.Context, req *master_pb.Lookup
 // The master client derives the ZAP port as grpcPort+10000, so the address
 // encodes grpcPort = (live ZAP port - 10000); ToMasterZapAddress adds 10000 back
 // to reach the listener.
+func installMasterPurePQTestPKI(t *testing.T) *tls.Config {
+	t.Helper()
+	dir := t.TempDir()
+
+	caKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatalf("mldsa.GenerateKey(CA): %v", err)
+	}
+	caTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "wdclient-test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, caKey.Public(), caKey)
+	if err != nil {
+		t.Fatalf("create CA cert: %v", err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatalf("parse CA cert: %v", err)
+	}
+	caPath := filepath.Join(dir, "ca.crt")
+	if err := os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0o600); err != nil {
+		t.Fatalf("write ca.crt: %v", err)
+	}
+
+	leafKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatalf("mldsa.GenerateKey(leaf): %v", err)
+	}
+	leafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "master.hanzo.test"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		DNSNames:     []string{"localhost", "master.hanzo.test"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, leafKey.Public(), caKey)
+	if err != nil {
+		t.Fatalf("create leaf cert: %v", err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(leafKey)
+	if err != nil {
+		t.Fatalf("marshal leaf key: %v", err)
+	}
+	certPath := filepath.Join(dir, "leaf.crt")
+	keyPath := filepath.Join(dir, "leaf.key")
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER}), 0o600); err != nil {
+		t.Fatalf("write leaf.crt: %v", err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		t.Fatalf("write leaf.key: %v", err)
+	}
+
+	v := util.GetViper()
+	prevCA := v.GetString("grpc.ca")
+	prevCert := v.GetString("grpc.master.cert")
+	prevKey := v.GetString("grpc.master.key")
+	prevAllowed := v.GetString("grpc.master.allowed_commonNames")
+	t.Cleanup(func() {
+		v.Set("grpc.ca", prevCA)
+		v.Set("grpc.master.cert", prevCert)
+		v.Set("grpc.master.key", prevKey)
+		v.Set("grpc.master.allowed_commonNames", prevAllowed)
+	})
+	v.Set("grpc.ca", caPath)
+	v.Set("grpc.master.cert", certPath)
+	v.Set("grpc.master.key", keyPath)
+	v.Set("grpc.master.allowed_commonNames", "")
+
+	srvTLS, err := pb.MustPQServerTLSConfig(v, "grpc.master")
+	if err != nil {
+		t.Fatalf("MustPQServerTLSConfig: %v", err)
+	}
+	return srvTLS
+}
+
 func startFakeMasterServer(t *testing.T, srv master_pb.HanzoServer) pb.ServerAddress {
 	t.Helper()
-	zapSrv, err := transport.ListenStream("tcp", "127.0.0.1:0",
-		masterwire.Dispatch(master.NewServerBackend(srv)),
-		masterstream.Handler(master.NewStreamServer(srv)))
+	srvTLS := installMasterPurePQTestPKI(t)
+	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
+	zapSrv := transport.ServeStream(transport.WrapPurePQListener(rawLn, srvTLS),
+		masterwire.Dispatch(master.NewServerBackend(srv)),
+		masterstream.Handler(master.NewStreamServer(srv)))
 	t.Cleanup(func() { _ = zapSrv.Close() })
 
-	_, zapPortStr, _ := net.SplitHostPort(zapSrv.Addr().String())
+	_, zapPortStr, _ := net.SplitHostPort(rawLn.Addr().String())
 	var zapPort int
 	fmt.Sscanf(zapPortStr, "%d", &zapPort)
 	grpcPort := zapPort - 10000

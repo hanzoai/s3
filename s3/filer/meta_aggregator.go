@@ -65,10 +65,12 @@ func (ma *MetaAggregator) OnPeerUpdate(update *master_pb.ClusterNodeUpdate, star
 	}
 
 	address := pb.ServerAddress(update.Address)
+	existingKey, found := ma.findPeerKeyLocked(address)
 	if update.IsAdd {
 		// cancel previous subscription if any
-		if prevChan, found := ma.peerChans[address]; found {
-			close(prevChan)
+		if found {
+			close(ma.peerChans[existingKey])
+			delete(ma.peerChans, existingKey)
 		}
 		stopChan := make(chan struct{})
 		ma.peerChans[address] = stopChan
@@ -78,10 +80,52 @@ func (ma *MetaAggregator) OnPeerUpdate(update *master_pb.ClusterNodeUpdate, star
 			ma.loopSubscribeToOneFiler(ma.filer, ma.self, address, startFrom, stopChan)
 		}()
 	} else {
-		if prevChan, found := ma.peerChans[address]; found {
-			close(prevChan)
-			delete(ma.peerChans, address)
+		if found {
+			close(ma.peerChans[existingKey])
+			delete(ma.peerChans, existingKey)
 		}
+	}
+}
+
+// findPeerKeyLocked returns the existing map key matching address via Equals.
+// Caller must hold ma.peerChansLock.
+func (ma *MetaAggregator) findPeerKeyLocked(address pb.ServerAddress) (pb.ServerAddress, bool) {
+	if _, ok := ma.peerChans[address]; ok {
+		return address, true
+	}
+	for peer := range ma.peerChans {
+		if peer.Equals(address) {
+			return peer, true
+		}
+	}
+	return "", false
+}
+
+// ReconcilePeers attaches replication subscriptions for any active peers in
+// the snapshot that are not already tracked, without disrupting existing
+// healthy streams. Called on master KeepConnected reconnect as defense-in-depth.
+func (ma *MetaAggregator) ReconcilePeers(peers []*master_pb.ClusterNodeUpdate, startFrom time.Time) {
+	ma.peerChansLock.Lock()
+	defer ma.peerChansLock.Unlock()
+	if ma.stopped {
+		return
+	}
+	for _, peer := range peers {
+		if peer == nil || !peer.IsAdd || peer.Address == "" {
+			continue
+		}
+		address := pb.ServerAddress(peer.Address)
+		if _, found := ma.findPeerKeyLocked(address); found {
+			continue
+		}
+		stopChan := make(chan struct{})
+		ma.peerChans[address] = stopChan
+		ma.peerWg.Add(1)
+		glog.V(0).Infof("reconcile attached missing peer %s", address)
+		go func(addr pb.ServerAddress, ch chan struct{}) {
+			defer ma.peerWg.Done()
+			ma.loopSubscribeToOneFiler(ma.filer, ma.self, addr, startFrom, ch)
+		}(address, stopChan)
 	}
 }
 
@@ -242,6 +286,9 @@ func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress,
 	}
 
 	var maybeReplicateMetadataChange func(*filer_pb.SubscribeMetadataResponse)
+	var flushOffset func(int64) error
+	var persistedTsNs atomic.Int64
+	var latestTsNs atomic.Int64
 	lastPersistTime := time.Now()
 	lastTsNs := startFrom
 
@@ -276,15 +323,55 @@ func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress,
 		} else {
 			return lastTsNs, fmt.Errorf("read offset for peer %s: %w", peer, err)
 		}
-		defer func(prevTsNs int64) {
-			if lastTsNs != prevTsNs && lastTsNs != lastPersistTime.UnixNano() {
-				if err := ma.updateOffset(f, peer, peerSignature, lastTsNs); err == nil {
-					glog.V(0).Infof("last sync time with %s at %v (%d)", peer, time.Unix(0, lastTsNs), lastTsNs)
-				} else {
-					glog.Errorf("failed to save last sync time with %s at %v (%d)", peer, time.Unix(0, lastTsNs), lastTsNs)
+		persistedTsNs.Store(lastTsNs)
+		latestTsNs.Store(lastTsNs)
+
+		// Periodically flush the latest applied peer offset even when a burst
+		// ends before the inline 2s cadence or the stream goes idle, so an
+		// unclean SIGKILL/OOMKill never rewinds hours of offset.
+		var offsetFlushMu sync.Mutex
+		flushOffset = func(ts int64) error {
+			offsetFlushMu.Lock()
+			defer offsetFlushMu.Unlock()
+			if ts <= persistedTsNs.Load() {
+				return nil
+			}
+			if err := ma.updateOffset(f, peer, peerSignature, ts); err != nil {
+				return err
+			}
+			persistedTsNs.Store(ts)
+			return nil
+		}
+		offsetTickerDone := make(chan struct{})
+		go func() {
+			defer close(offsetTickerDone)
+			ticker := time.NewTicker(metaOffsetFlushInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if ts := latestTsNs.Load(); ts > persistedTsNs.Load() {
+						if err := flushOffset(ts); err != nil {
+							glog.V(1).Infof("periodic updateOffset %s: %v", peer, err)
+						}
+					}
 				}
 			}
-		}(lastTsNs)
+		}()
+
+		defer func() {
+			cancel()
+			<-offsetTickerDone
+			if ts := latestTsNs.Load(); ts > persistedTsNs.Load() {
+				if err := flushOffset(ts); err == nil {
+					glog.V(0).Infof("last sync time with %s at %v (%d)", peer, time.Unix(0, ts), ts)
+				} else {
+					glog.Errorf("failed to save last sync time with %s at %v (%d)", peer, time.Unix(0, ts), ts)
+				}
+			}
+		}()
 
 		glog.V(0).Infof("follow peer: %v, last %v (%d)", peer, time.Unix(0, lastTsNs), lastTsNs)
 		var counter int64
@@ -294,9 +381,12 @@ func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress,
 				glog.Errorf("failed to reply metadata change from %v: %v", peer, err)
 				return
 			}
+			if event.TsNs > latestTsNs.Load() {
+				latestTsNs.Store(event.TsNs)
+			}
 			counter++
 			if lastPersistTime.Add(2 * time.Second).Before(time.Now()) {
-				if err := ma.updateOffset(f, peer, peerSignature, event.TsNs); err == nil {
+				if err := flushOffset(event.TsNs); err == nil {
 					if event.TsNs < time.Now().Add(-2*time.Minute).UnixNano() {
 						glog.V(0).Infof("sync with %s progressed to: %v %0.2f/sec", peer, time.Unix(0, event.TsNs), float64(counter)/2.0)
 					} else if !synced {
@@ -395,6 +485,12 @@ func (ma *MetaAggregator) doSubscribeToOneFiler(f *Filer, self pb.ServerAddress,
 				}
 				if lastTs > 0 {
 					lastTsNs = lastTs
+					if lastTs > latestTsNs.Load() {
+						latestTsNs.Store(lastTs)
+					}
+					if flushOffset != nil {
+						_ = flushOffset(lastTs)
+					}
 				}
 				pendingRefs = nil
 			}
@@ -491,6 +587,10 @@ func (ma *MetaAggregator) readFilerStoreSignature(ctx context.Context, peer pb.S
 const (
 	MetaOffsetPrefix = "Meta"
 )
+
+// metaOffsetFlushInterval controls how often doSubscribeToOneFiler flushes an
+// advanced peer readOffset when no inline 2s flush has persisted it yet.
+var metaOffsetFlushInterval = 5 * time.Second
 
 func GetPeerMetaOffsetKey(peerSignature int32) []byte {
 	key := []byte(MetaOffsetPrefix + "xxxx")

@@ -110,8 +110,8 @@ type FilerStore struct {
 	keyLocks    [1024]sync.Mutex
 	bucketCache sync.Map // string (bucket) -> uint64 (filer.BucketMutationGen)
 
-	fidBatchMu    sync.Mutex
-	fidBatches    map[string]*fidBatch
+	fidBatchMu sync.Mutex
+	fidBatches map[string]*fidBatch
 }
 
 type fidBatch struct {
@@ -215,13 +215,80 @@ func (f *FilerStore) WithFilerClient(streamingMode bool, fn func(filer_pb.HanzoF
 	if f.withFilerClientFn != nil {
 		return f.withFilerClientFn(streamingMode, fn)
 	}
-	filers := f.filers
-	if f.filerClient != nil {
-		if all := f.filerClient.GetAllFilers(); len(all) > 0 {
-			filers = all
+	if f.filerClient == nil {
+		return pb.WithOneOfGrpcFilerClients(streamingMode, f.filers, f.dialOption, fn)
+	}
+
+	currentFiler := f.filerClient.GetCurrentFiler()
+	allFilers := f.filerClient.GetAllFilers()
+	if len(allFilers) == 0 {
+		allFilers = f.filers
+	}
+	if len(allFilers) == 0 && currentFiler == "" {
+		return fmt.Errorf("no filer addresses configured")
+	}
+
+	// Preserve locality: try the current (colocated/primary) filer first,
+	// followed by other healthy peers, and unhealthy filers only as last resort.
+	candidates := make([]pb.ServerAddress, 0, len(allFilers)+1)
+	addCandidate := func(addr pb.ServerAddress) {
+		if addr == "" {
+			return
+		}
+		for _, existing := range candidates {
+			if existing.Equals(addr) {
+				return
+			}
+		}
+		candidates = append(candidates, addr)
+	}
+	addCandidate(currentFiler)
+	for _, addr := range allFilers {
+		addCandidate(addr)
+	}
+
+	var healthy, unhealthy []pb.ServerAddress
+	for _, addr := range candidates {
+		if f.filerClient.ShouldSkipUnhealthyFiler(addr) {
+			unhealthy = append(unhealthy, addr)
+		} else {
+			healthy = append(healthy, addr)
 		}
 	}
-	return pb.WithOneOfGrpcFilerClients(streamingMode, filers, f.dialOption, fn)
+	ordered := append(healthy, unhealthy...)
+
+	var lastErr error
+	for _, addr := range ordered {
+		err := pb.WithFilerClient(streamingMode, 0, addr, f.dialOption, fn)
+		if err == nil {
+			f.filerClient.RecordFilerSuccess(addr)
+			if currentFiler != "" && !addr.Equals(currentFiler) {
+				f.filerClient.SetCurrentFiler(addr)
+			}
+			return nil
+		}
+		// Application-level filer errors are authoritative responses, not transport failures.
+		if isAuthoritativeFilerErr(err) {
+			f.filerClient.RecordFilerSuccess(addr)
+			return err
+		}
+		f.filerClient.RecordFilerFailure(addr)
+		lastErr = err
+	}
+	return lastErr
+}
+
+func isAuthoritativeFilerErr(err error) bool {
+	return errors.Is(err, filer_pb.ErrNotFound) ||
+		errors.Is(err, filer_pb.ErrEntryAlreadyExists) ||
+		errors.Is(err, filer_pb.ErrPreconditionFailed) ||
+		errors.Is(err, filer_pb.ErrExistingIsDirectory) ||
+		errors.Is(err, filer_pb.ErrExistingIsFile) ||
+		errors.Is(err, filer_pb.ErrParentIsFile) ||
+		errors.Is(err, filer_pb.ErrEntryNameTooLong) ||
+		errors.Is(err, ErrPreconditionFailed) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded)
 }
 
 func (f *FilerStore) AdjustedUrl(location *filer_pb.Location) string {
@@ -561,25 +628,55 @@ func (f *FilerStore) ListBuckets(ctx context.Context) ([]BucketInfo, error) {
 	return buckets, nil
 }
 
+var errStopWalk = errors.New("stop walk")
+
+func (f *FilerStore) dirHasAnyEntry(ctx context.Context, dir string) (bool, error) {
+	var has bool
+	err := filer_pb.List(ctx, f, dir, "", func(_ *filer_pb.Entry, _ bool) error {
+		has = true
+		return nil
+	}, "", false, 1)
+	if err != nil && !errors.Is(err, filer_pb.ErrNotFound) {
+		return false, err
+	}
+	return has, nil
+}
+
 func (f *FilerStore) bucketHasUserObjects(ctx context.Context, bucket string) (bool, error) {
 	var has bool
+	bucketRoot := f.bucketDir(bucket)
 	var walk func(dir string) error
 	walk = func(dir string) error {
-		return filer_pb.ReadDirAllEntries(ctx, f, util.FullPath(dir), "", func(entry *filer_pb.Entry, _ bool) error {
-			if has {
+		startFrom := ""
+		const pageLimit uint32 = 16
+		for {
+			var count uint32
+			var lastName string
+			err := filer_pb.List(ctx, f, dir, "", func(entry *filer_pb.Entry, _ bool) error {
+				count++
+				lastName = entry.Name
+				if dir == bucketRoot && (entry.Name == s3_constants.MultipartUploadsFolder || entry.Name == s3_constants.VersionsFolder) {
+					return nil
+				}
+				if !entry.IsDirectory {
+					has = true
+					return errStopWalk
+				}
+				return walk(dir + "/" + entry.Name)
+			}, startFrom, false, pageLimit)
+			if errors.Is(err, errStopWalk) {
+				return errStopWalk
+			}
+			if err != nil {
+				return err
+			}
+			if count < pageLimit || lastName == "" {
 				return nil
 			}
-			if dir == f.bucketDir(bucket) && (entry.Name == s3_constants.MultipartUploadsFolder || entry.Name == s3_constants.VersionsFolder) {
-				return nil
-			}
-			if !entry.IsDirectory {
-				has = true
-				return nil
-			}
-			return walk(dir + "/" + entry.Name)
-		})
+			startFrom = lastName
+		}
 	}
-	if err := walk(f.bucketDir(bucket)); err != nil && !errors.Is(err, filer_pb.ErrNotFound) {
+	if err := walk(bucketRoot); err != nil && !errors.Is(err, filer_pb.ErrNotFound) && !errors.Is(err, errStopWalk) {
 		return false, err
 	}
 	return has, nil
@@ -1097,6 +1194,53 @@ func (f *FilerStore) checkWritePreconditions(ctx context.Context, bucket, normKe
 	return nil
 }
 
+func parseETagList(header string) []string {
+	var out []string
+	for _, part := range strings.Split(header, ",") {
+		if p := normalizeETag(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func buildPutWriteCondition(opts PutOptions) (*filer_pb.WriteCondition, bool) {
+	if opts.IfMatch == "" && opts.IfNoneMatch == "" {
+		return nil, false
+	}
+	var clauses []*filer_pb.WriteCondition_Clause
+	ifNotExists := false
+	if opts.IfNoneMatch != "" {
+		if normalizeETag(opts.IfNoneMatch) == "*" {
+			ifNotExists = true
+			clauses = append(clauses, &filer_pb.WriteCondition_Clause{
+				Kind: filer_pb.WriteCondition_IF_NOT_EXISTS,
+			})
+		} else if etags := parseETagList(opts.IfNoneMatch); len(etags) > 0 {
+			clauses = append(clauses, &filer_pb.WriteCondition_Clause{
+				Kind:  filer_pb.WriteCondition_IF_ETAG_NOT_MATCH,
+				Etags: etags,
+			})
+		}
+	}
+	if opts.IfMatch != "" {
+		if normalizeETag(opts.IfMatch) == "*" {
+			clauses = append(clauses, &filer_pb.WriteCondition_Clause{
+				Kind: filer_pb.WriteCondition_IF_EXISTS,
+			})
+		} else if etags := parseETagList(opts.IfMatch); len(etags) > 0 {
+			clauses = append(clauses, &filer_pb.WriteCondition_Clause{
+				Kind:  filer_pb.WriteCondition_IF_ETAG_MATCH,
+				Etags: etags,
+			})
+		}
+	}
+	if len(clauses) == 0 {
+		return nil, false
+	}
+	return &filer_pb.WriteCondition{Clauses: clauses}, ifNotExists
+}
+
 // --- Put / Delete ---
 
 func (f *FilerStore) Put(ctx context.Context, bucket, key string, data []byte, opts PutOptions) (PutResult, error) {
@@ -1107,11 +1251,13 @@ func (f *FilerStore) Put(ctx context.Context, bucket, key string, data []byte, o
 	if err != nil {
 		return PutResult{}, err
 	}
-	conditional := opts.IfMatch != "" || opts.IfNoneMatch != ""
+	writeCond, ifNotExists := buildPutWriteCondition(opts)
+	conditional := writeCond != nil
 	var unlock func()
 	if conditional {
-		// Serialize conditional CAS writes on the same key before uploading so
-		// losing contenders fail fast without writing orphaned volume chunks.
+		// Fast local pre-check under per-key lock before uploading volume chunks
+		// so obviously-failing writes avoid writing orphaned chunks. Authoritative
+		// multi-pod atomicity is enforced server-side via ObjectTransaction below.
 		unlock = f.lockKey(bucket, normKey)
 		defer unlock()
 		if err := f.checkWritePreconditions(ctx, bucket, normKey, opts); err != nil {
@@ -1157,13 +1303,48 @@ func (f *FilerStore) Put(ctx context.Context, bucket, key string, data []byte, o
 	}
 
 	err = f.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
+		if conditional {
+			resp, txErr := client.ObjectTransaction(ctx, &filer_pb.ObjectTransactionRequest{
+				LockKey:   filePath,
+				RouteKey:  "s3.object.write:" + filePath,
+				Condition: writeCond,
+				Mutations: []*filer_pb.ObjectMutation{{
+					Type:      filer_pb.ObjectMutation_PUT,
+					Directory: dir,
+					Entry:     entry,
+				}},
+			})
+			if txErr != nil {
+				return txErr
+			}
+			if resp != nil {
+				if resp.ErrorCode == filer_pb.FilerError_PRECONDITION_FAILED {
+					return Errorf(ErrPreconditionFailed, "conditional put precondition failed for %q", normKey)
+				}
+				if resp.ErrorCode != filer_pb.FilerError_OK {
+					if sentinel := filer_pb.FilerErrorToSentinel(resp.ErrorCode); sentinel != nil {
+						return fmt.Errorf("ObjectTransaction %s: %w", filePath, sentinel)
+					}
+					return fmt.Errorf("ObjectTransaction %s: %s", filePath, resp.Error)
+				}
+				if resp.Error != "" {
+					return fmt.Errorf("ObjectTransaction %s: %s", filePath, resp.Error)
+				}
+			}
+			return nil
+		}
 		return filer_pb.CreateEntry(ctx, client, &filer_pb.CreateEntryRequest{
 			Directory: dir,
 			Entry:     entry,
+			OExcl:     ifNotExists,
+			Condition: writeCond,
 		})
 	})
 	if err != nil {
 		f.deleteOrphanedChunks(chunkResult.FileChunks)
+		if errors.Is(err, filer_pb.ErrPreconditionFailed) || errors.Is(err, filer_pb.ErrEntryAlreadyExists) {
+			return PutResult{}, Errorf(ErrPreconditionFailed, "conditional put precondition failed for %q", normKey)
+		}
 		return PutResult{}, err
 	}
 
@@ -1209,11 +1390,7 @@ func (f *FilerStore) Delete(ctx context.Context, bucket, key string) (bool, erro
 func (f *FilerStore) cleanupEmptyParentDirs(ctx context.Context, bucket, dir string) {
 	bucketRoot := f.bucketDir(bucket)
 	for cur := dir; cur != bucketRoot && strings.HasPrefix(cur, bucketRoot+"/"); cur = path.Dir(cur) {
-		var hasEntries bool
-		err := filer_pb.ReadDirAllEntries(ctx, f, util.FullPath(cur), "", func(_ *filer_pb.Entry, _ bool) error {
-			hasEntries = true
-			return nil
-		})
+		hasEntries, err := f.dirHasAnyEntry(ctx, cur)
 		if err != nil || hasEntries {
 			return
 		}
@@ -1231,6 +1408,23 @@ type listItem struct {
 	info     ObjectInfo
 }
 
+// safeMarkerSeekSegment returns the largest prefix of marker's first path
+// segment that can safely be passed as ListEntries.StartFromFileName (with
+// inclusive=true) without skipping any directory whose descendants sort after
+// marker in ASCII byte order (where '-' (45) and '.' (46) precede '/' (47)).
+func safeMarkerSeekSegment(markerRem string) string {
+	seg := markerRem
+	if slash := strings.IndexByte(seg, '/'); slash >= 0 {
+		seg = seg[:slash]
+	}
+	for i := 0; i < len(seg); i++ {
+		if seg[i] < '/' {
+			return seg[:i]
+		}
+	}
+	return seg
+}
+
 func (f *FilerStore) List(ctx context.Context, bucket string, opts ListOptions) (ListResult, error) {
 	if err := f.requireBucket(ctx, bucket); err != nil {
 		return ListResult{}, err
@@ -1244,93 +1438,205 @@ func (f *FilerStore) List(ctx context.Context, bucket string, opts ListOptions) 
 	marker := opts.Marker
 
 	bucketRoot := f.bucketDir(bucket)
-	var items []listItem
+	// Keep at most maxKeys+1 smallest distinct keys > marker in sorted order so
+	// traversal can prune subtrees and stop streaming as soon as entries exceed
+	// the cutoff, turning pagination from O(N^2) full-bucket scans into O(page).
+	items := make([]listItem, 0, maxKeys+1)
 	seenPrefixes := make(map[string]struct{})
+	canCutoff := delimiter == "" || delimiter == "/"
+
+	cutoff := func() (string, bool) {
+		if len(items) > maxKeys {
+			return items[maxKeys].key, true
+		}
+		return "", false
+	}
+
+	addItem := func(it listItem) {
+		if it.key <= marker {
+			return
+		}
+		if c, ok := cutoff(); ok && it.key >= c {
+			return
+		}
+		if it.isPrefix {
+			if _, dup := seenPrefixes[it.key]; dup {
+				return
+			}
+			seenPrefixes[it.key] = struct{}{}
+		}
+		idx := sort.Search(len(items), func(i int) bool { return items[i].key >= it.key })
+		if idx < len(items) && items[idx].key == it.key {
+			return
+		}
+		if len(items) < maxKeys+1 {
+			items = append(items, listItem{})
+			copy(items[idx+1:], items[idx:])
+			items[idx] = it
+		} else {
+			copy(items[idx+1:], items[idx:maxKeys])
+			items[idx] = it
+		}
+	}
 
 	addPrefix := func(cp string) {
-		if cp <= marker {
-			return
-		}
-		if _, dup := seenPrefixes[cp]; dup {
-			return
-		}
-		seenPrefixes[cp] = struct{}{}
-		items = append(items, listItem{key: cp, isPrefix: true})
+		addItem(listItem{key: cp, isPrefix: true})
+	}
+
+	pageLimit := uint32(maxKeys + 4)
+	if pageLimit > 1004 {
+		pageLimit = 1004
 	}
 
 	var walk func(relDir, namePrefix string) error
 	walk = func(relDir, namePrefix string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		fullDir := bucketRoot
 		if relDir != "" {
 			fullDir += "/" + relDir
 		}
-		return filer_pb.ReadDirAllEntries(ctx, f, util.FullPath(fullDir), namePrefix, func(entry *filer_pb.Entry, _ bool) error {
-			// Skip internal S3 metadata folders at bucket root.
-			if relDir == "" && (entry.Name == s3_constants.MultipartUploadsFolder || entry.Name == s3_constants.VersionsFolder) {
-				return nil
-			}
-			relPath := entry.Name
-			if relDir != "" {
-				relPath = relDir + "/" + entry.Name
-			}
 
-			if entry.IsDirectory {
-				dirKey := relPath + "/"
-				// Check whether this directory can possibly match prefix.
-				if prefix != "" && !strings.HasPrefix(dirKey, prefix) && !strings.HasPrefix(prefix, dirKey) {
+		// Compute safe marker-seek start for this directory.
+		startFrom := ""
+		inclusive := false
+		if marker != "" {
+			if relDir == "" {
+				seek := safeMarkerSeekSegment(marker)
+				if seek > namePrefix {
+					startFrom = seek
+					inclusive = true
+				}
+			} else {
+				dirPrefix := relDir + "/"
+				if strings.HasPrefix(marker, dirPrefix) {
+					seek := safeMarkerSeekSegment(marker[len(dirPrefix):])
+					if seek > namePrefix {
+						startFrom = seek
+						inclusive = true
+					}
+				} else if marker > dirPrefix {
+					// Every descendant under relDir/ sorts strictly before marker.
 					return nil
 				}
-				// If this directory is an explicit directory object marker, include it.
-				if entry.Attributes != nil && entry.Attributes.Mime == s3_constants.FolderMimeType && strings.HasPrefix(dirKey, prefix) {
-					if delimiter != "" {
-						rest := dirKey[len(prefix):]
-						if idx := strings.Index(rest, delimiter); idx >= 0 {
-							addPrefix(prefix + rest[:idx+len(delimiter)])
-						} else if dirKey > marker {
-							items = append(items, listItem{key: dirKey, info: entryToObjectInfo(dirKey, entry)})
-						}
-					} else if dirKey > marker {
-						items = append(items, listItem{key: dirKey, info: entryToObjectInfo(dirKey, entry)})
-					}
-				}
-				// When delimiter == "/" and dirKey already contains a delimiter past prefix,
-				// fold the entire subtree into one CommonPrefix without recursing!
-				if delimiter == "/" && strings.HasPrefix(dirKey, prefix) {
-					rest := dirKey[len(prefix):]
-					if idx := strings.Index(rest, delimiter); idx >= 0 {
-						cp := prefix + rest[:idx+len(delimiter)]
-						// Only emit the common prefix if the directory actually contains something.
-						nonEmpty := false
-						_ = filer_pb.ReadDirAllEntries(ctx, f, util.FullPath(bucketRoot+"/"+relPath), "", func(_ *filer_pb.Entry, _ bool) error {
-							nonEmpty = true
+			}
+		}
+
+		var snapshotTsNs int64
+		for {
+			var count uint32
+			var lastName string
+			stopped := false
+			err := f.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
+				var listErr error
+				snapshotTsNs, listErr = filer_pb.DoHanzoListWithSnapshot(
+					ctx, client, util.FullPath(fullDir), namePrefix,
+					func(entry *filer_pb.Entry, _ bool) error {
+						count++
+						lastName = entry.Name
+						// Skip internal S3 metadata folders at bucket root.
+						if relDir == "" && (entry.Name == s3_constants.MultipartUploadsFolder || entry.Name == s3_constants.VersionsFolder) {
 							return nil
-						})
-						if nonEmpty {
-							addPrefix(cp)
 						}
-						return nil
-					}
-				}
-				return walk(relPath, "")
-			}
+						relPath := entry.Name
+						if relDir != "" {
+							relPath = relDir + "/" + entry.Name
+						}
 
-			// Regular file entry.
-			if !strings.HasPrefix(relPath, prefix) {
+						if canCutoff {
+							if c, ok := cutoff(); ok && relPath >= c {
+								stopped = true
+								return errStopWalk
+							}
+						}
+
+						if entry.IsDirectory {
+							dirKey := relPath + "/"
+							// Check whether this directory can possibly match prefix.
+							if prefix != "" && !strings.HasPrefix(dirKey, prefix) && !strings.HasPrefix(prefix, dirKey) {
+								return nil
+							}
+							// If this directory is an explicit directory object marker, include it.
+							if entry.Attributes != nil && entry.Attributes.Mime == s3_constants.FolderMimeType && strings.HasPrefix(dirKey, prefix) {
+								if delimiter != "" {
+									rest := dirKey[len(prefix):]
+									if idx := strings.Index(rest, delimiter); idx >= 0 {
+										addPrefix(prefix + rest[:idx+len(delimiter)])
+									} else {
+										addItem(listItem{key: dirKey, info: entryToObjectInfo(dirKey, entry)})
+									}
+								} else {
+									addItem(listItem{key: dirKey, info: entryToObjectInfo(dirKey, entry)})
+								}
+							}
+							// Skip subtree completely if every descendant sorts before marker.
+							if marker != "" && marker >= dirKey && !strings.HasPrefix(marker, dirKey) {
+								return nil
+							}
+							if canCutoff {
+								if c, ok := cutoff(); ok && dirKey >= c {
+									return nil
+								}
+							}
+							// When delimiter == "/" and dirKey already contains a delimiter past prefix,
+							// fold the entire subtree into one CommonPrefix with a single limit=1 probe.
+							if delimiter == "/" && strings.HasPrefix(dirKey, prefix) {
+								rest := dirKey[len(prefix):]
+								if idx := strings.Index(rest, delimiter); idx >= 0 {
+									cp := prefix + rest[:idx+len(delimiter)]
+									if cp <= marker {
+										return nil
+									}
+									if _, dup := seenPrefixes[cp]; dup {
+										return nil
+									}
+									if c, ok := cutoff(); ok && cp >= c {
+										return nil
+									}
+									nonEmpty, probeErr := f.dirHasAnyEntry(ctx, bucketRoot+"/"+relPath)
+									if probeErr != nil {
+										return probeErr
+									}
+									if nonEmpty {
+										addPrefix(cp)
+									}
+									return nil
+								}
+							}
+							return walk(relPath, "")
+						}
+
+						// Regular file entry.
+						if !strings.HasPrefix(relPath, prefix) {
+							return nil
+						}
+						if delimiter != "" {
+							rest := relPath[len(prefix):]
+							if idx := strings.Index(rest, delimiter); idx >= 0 {
+								addPrefix(prefix + rest[:idx+len(delimiter)])
+								return nil
+							}
+						}
+						addItem(listItem{key: relPath, info: entryToObjectInfo(relPath, entry)})
+						return nil
+					},
+					startFrom, inclusive, pageLimit, snapshotTsNs,
+				)
+				return listErr
+			})
+			if errors.Is(err, errStopWalk) || stopped {
 				return nil
 			}
-			if delimiter != "" {
-				rest := relPath[len(prefix):]
-				if idx := strings.Index(rest, delimiter); idx >= 0 {
-					addPrefix(prefix + rest[:idx+len(delimiter)])
-					return nil
-				}
+			if err != nil {
+				return err
 			}
-			if relPath <= marker {
+			if count < pageLimit || lastName == "" {
 				return nil
 			}
-			items = append(items, listItem{key: relPath, info: entryToObjectInfo(relPath, entry)})
-			return nil
-		})
+			startFrom = lastName
+			inclusive = false
+		}
 	}
 
 	// Jump straight to the static directory prefix of opts.Prefix so the filer
@@ -1348,7 +1654,7 @@ func (f *FilerStore) List(ctx context.Context, bucket string, opts ListOptions) 
 			if dirKey > marker {
 				parentDir, dirName := f.objectDirAndName(bucket, startDir)
 				if dirEntry, derr := f.lookupEntry(ctx, parentDir, dirName); derr == nil && dirEntry != nil && dirEntry.IsDirectory && dirEntry.Attributes != nil && dirEntry.Attributes.Mime == s3_constants.FolderMimeType {
-					items = append(items, listItem{key: dirKey, info: entryToObjectInfo(dirKey, dirEntry)})
+					addItem(listItem{key: dirKey, info: entryToObjectInfo(dirKey, dirEntry)})
 				}
 			}
 		}
@@ -1357,8 +1663,6 @@ func (f *FilerStore) List(ctx context.Context, bucket string, opts ListOptions) 
 	if err := walk(startDir, firstNamePrefix); err != nil && !errors.Is(err, filer_pb.ErrNotFound) {
 		return ListResult{}, err
 	}
-
-	sort.Slice(items, func(i, j int) bool { return items[i].key < items[j].key })
 
 	res := ListResult{}
 	if len(items) > maxKeys {

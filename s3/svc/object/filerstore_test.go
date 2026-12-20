@@ -151,9 +151,10 @@ func (v *fakeVolumeServer) allocFid() string {
 // fakeVolumeServer for testing real chunked volume read/write/delete flows.
 type fakeFilerClient struct {
 	filer_pb.HanzoFilerClient
-	vol     *fakeVolumeServer
-	mu      sync.RWMutex
-	entries map[string]*filer_pb.Entry // fullPath -> Entry
+	vol       *fakeVolumeServer
+	mu        sync.RWMutex
+	entries   map[string]*filer_pb.Entry // fullPath -> Entry
+	listCalls atomic.Int64
 }
 
 func newFakeFilerClient(vol *fakeVolumeServer) *fakeFilerClient {
@@ -210,8 +211,80 @@ func (fc *fakeFilerClient) CreateEntry(_ context.Context, in *filer_pb.CreateEnt
 	defer fc.mu.Unlock()
 	fc.ensureParentDirsLocked(in.Directory)
 	full := cleanFullPath(in.Directory, in.Entry.Name)
+	if !fc.conditionSatisfiedLocked(in.Condition, fc.entries[full]) {
+		return &filer_pb.CreateEntryResponse{
+			Error:     "precondition failed",
+			ErrorCode: filer_pb.FilerError_PRECONDITION_FAILED,
+		}, nil
+	}
+	if in.OExcl {
+		if _, exists := fc.entries[full]; exists {
+			return &filer_pb.CreateEntryResponse{
+				Error:     "entry already exists",
+				ErrorCode: filer_pb.FilerError_ENTRY_ALREADY_EXISTS,
+			}, nil
+		}
+	}
 	fc.entries[full] = proto.Clone(in.Entry).(*filer_pb.Entry)
 	return &filer_pb.CreateEntryResponse{}, nil
+}
+
+func (fc *fakeFilerClient) ObjectTransaction(_ context.Context, in *filer_pb.ObjectTransactionRequest) (*filer_pb.ObjectTransactionResponse, error) {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	condPath := in.LockKey
+	if in.ConditionKey != "" {
+		condPath = in.ConditionKey
+	}
+	if !fc.conditionSatisfiedLocked(in.Condition, fc.entries[condPath]) {
+		return &filer_pb.ObjectTransactionResponse{
+			Error:     "precondition failed",
+			ErrorCode: filer_pb.FilerError_PRECONDITION_FAILED,
+		}, nil
+	}
+	for _, m := range in.Mutations {
+		switch m.Type {
+		case filer_pb.ObjectMutation_PUT:
+			fc.ensureParentDirsLocked(m.Directory)
+			full := cleanFullPath(m.Directory, m.Entry.Name)
+			fc.entries[full] = proto.Clone(m.Entry).(*filer_pb.Entry)
+		case filer_pb.ObjectMutation_DELETE:
+			delete(fc.entries, cleanFullPath(m.Directory, m.Name))
+		}
+	}
+	return &filer_pb.ObjectTransactionResponse{}, nil
+}
+
+func (fc *fakeFilerClient) conditionSatisfiedLocked(cond *filer_pb.WriteCondition, current *filer_pb.Entry) bool {
+	if cond == nil || len(cond.Clauses) == 0 {
+		return true
+	}
+	exists := current != nil
+	curETag := ""
+	if exists {
+		curETag = extractETag(current)
+	}
+	for _, c := range cond.Clauses {
+		switch c.Kind {
+		case filer_pb.WriteCondition_IF_NOT_EXISTS:
+			if exists {
+				return false
+			}
+		case filer_pb.WriteCondition_IF_EXISTS:
+			if !exists {
+				return false
+			}
+		case filer_pb.WriteCondition_IF_ETAG_MATCH:
+			if !exists || !etagMatchesHeader(curETag, strings.Join(c.Etags, ",")) {
+				return false
+			}
+		case filer_pb.WriteCondition_IF_ETAG_NOT_MATCH:
+			if exists && etagMatchesHeader(curETag, strings.Join(c.Etags, ",")) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (fc *fakeFilerClient) DeleteEntry(_ context.Context, in *filer_pb.DeleteEntryRequest) (*filer_pb.DeleteEntryResponse, error) {
@@ -259,6 +332,7 @@ func (s *sliceListStream) Recv() (*filer_pb.ListEntriesResponse, error) {
 }
 
 func (fc *fakeFilerClient) ListEntries(_ context.Context, in *filer_pb.ListEntriesRequest) (pbrpc.ServerStream[filer_pb.ListEntriesResponse], error) {
+	fc.listCalls.Add(1)
 	fc.mu.RLock()
 	defer fc.mu.RUnlock()
 	dir := strings.TrimRight(in.Directory, "/")
