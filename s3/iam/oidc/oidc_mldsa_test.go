@@ -150,3 +150,45 @@ func TestOIDCProviderMLDSA65JWKMutationsResolveNoKey(t *testing.T) {
 		}
 	}
 }
+
+// An issuer that publishes an ML-DSA-65 key is a post-quantum issuer: a classical
+// token is refused even when it is correctly signed by an RSA or EC key that sits
+// in the very set the provider fetched, under the kid that names it.
+func TestOIDCProviderPQIssuerRefusesClassicalTokens(t *testing.T) {
+	sk := pqKey(t)
+	rsaPriv, rsaPub := generateTestKeys(t)
+	ecPriv, ecPub := generateTestECKeys(t)
+	x, y := encodeECPublicKey(t, ecPub)
+	p, iss := pqProvider(t, []map[string]any{
+		akpEntry("pq-1", sk.PublicKey()),
+		{"kty": "RSA", "kid": "rsa-1", "use": "sig", "alg": "RS256", "n": encodePublicKey(t, rsaPub), "e": "AQAB"},
+		{"kty": "EC", "kid": "ec-1", "use": "sig", "alg": "ES256", "crv": "P-256", "x": x, "y": y},
+	})
+
+	_, err := p.ValidateToken(context.Background(), signPQ(t, sk, "pq-1", pqClaims(iss)))
+	require.NoError(t, err, "ML-DSA-65 control")
+
+	classical := map[string]string{}
+	for _, kid := range []string{"rsa-1", "pq-1"} {
+		tok := jwt.NewWithClaims(jwt.SigningMethodRS256, pqClaims(iss))
+		tok.Header["kid"] = kid
+		s, err := tok.SignedString(rsaPriv)
+		require.NoError(t, err)
+		classical["RS256 under "+kid] = s
+	}
+	for _, kid := range []string{"ec-1", "pq-1"} {
+		tok := jwt.NewWithClaims(jwt.SigningMethodES256, pqClaims(iss))
+		tok.Header["kid"] = kid
+		s, err := tok.SignedString(ecPriv)
+		require.NoError(t, err)
+		classical["ES256 under "+kid] = s
+	}
+	// An ML-DSA-65 token never verifies under the RSA or EC key either.
+	classical["ML-DSA-65 under rsa-1"] = signPQ(t, sk, "rsa-1", pqClaims(iss))
+	classical["ML-DSA-65 under ec-1"] = signPQ(t, sk, "ec-1", pqClaims(iss))
+	for name, tok := range classical {
+		if _, err := p.ValidateToken(context.Background(), tok); err == nil {
+			t.Errorf("%s: token accepted", name)
+		}
+	}
+}

@@ -301,12 +301,24 @@ type JWKS struct {
 	Keys []JWK `json:"keys"`
 }
 
+// publishesMLDSA65 reports whether the issuer publishes an ML-DSA-65 (AKP) key.
+// Such an issuer is a post-quantum issuer — Hanzo IAM signs ML-DSA-65 only — and
+// none of its tokens verifies under a classical algorithm.
+func (j *JWKS) publishesMLDSA65() bool {
+	for _, k := range j.Keys {
+		if k.Kty == authz.KtyAKP {
+			return true
+		}
+	}
+	return false
+}
+
 // JWK represents a JSON Web Key
 type JWK struct {
-	Kty string `json:"kty"` // Key Type (AKP, RSA, EC, etc.)
+	Kty string `json:"kty"` // Key Type (AKP for ML-DSA-65; RSA, EC for external issuers)
 	Kid string `json:"kid"` // Key ID
 	Use string `json:"use"` // Usage (sig for signature)
-	Alg string `json:"alg"` // Algorithm (ML-DSA-65, RS256, etc.)
+	Alg string `json:"alg"` // Algorithm (ML-DSA-65; RS256 etc. for external issuers)
 	Pub string `json:"pub"` // AKP public key (base64url, ML-DSA-65)
 	N   string `json:"n"`   // RSA public key modulus
 	E   string `json:"e"`   // RSA public key exponent
@@ -671,6 +683,12 @@ func (p *OIDCProvider) ValidateToken(ctx context.Context, token string) (*provid
 		if token.Method == authz.SigningMethodMLDSA65 {
 			return publicKey, nil
 		}
+		// RSA and ECDSA verify an EXTERNAL issuer's token (GitHub Actions, Google,
+		// Kubernetes — any issuer registered with CreateOpenIDConnectProvider)
+		// against that issuer's own JWKS. The token reaches this provider only
+		// because its iss is this provider's issuer, and getPublicKey returns no
+		// classical key from an issuer that publishes an ML-DSA-65 key, so a
+		// Hanzo IAM token never verifies here under a classical algorithm.
 		switch token.Method.(type) {
 		case *jwt.SigningMethodRSA, *jwt.SigningMethodECDSA:
 			return publicKey, nil
@@ -848,8 +866,9 @@ func (p *OIDCProvider) getPublicKey(ctx context.Context, kid string) (interface{
 		for _, key := range p.jwksCache.Keys {
 			if key.Kid == kid {
 				k := key
+				pq := p.jwksCache.publishesMLDSA65()
 				p.mu.RUnlock()
-				return p.parseJWK(&k)
+				return p.parseJWK(&k, pq)
 			}
 		}
 	}
@@ -869,7 +888,7 @@ func (p *OIDCProvider) getPublicKey(ctx context.Context, kid string) (interface{
 	for _, key := range p.jwksCache.Keys {
 		if key.Kid == kid {
 			k := key
-			return p.parseJWK(&k)
+			return p.parseJWK(&k, p.jwksCache.publishesMLDSA65())
 		}
 	}
 
@@ -880,7 +899,7 @@ func (p *OIDCProvider) getPublicKey(ctx context.Context, kid string) (interface{
 	for _, key := range p.jwksCache.Keys {
 		if key.Kid == kid {
 			k := key
-			return p.parseJWK(&k)
+			return p.parseJWK(&k, p.jwksCache.publishesMLDSA65())
 		}
 	}
 	return nil, fmt.Errorf("key with ID %s not found in JWKS after refresh", kid)
@@ -1028,14 +1047,20 @@ func (p *OIDCProvider) fetchJWKSLocked(ctx context.Context) error {
 	return nil
 }
 
-// parseJWK converts a JWK to a public key
-func (p *OIDCProvider) parseJWK(key *JWK) (interface{}, error) {
+// parseJWK converts a JWK to a public key. An AKP key is an ML-DSA-65 key;
+// an RSA or EC key is an external issuer's, and is refused when the issuer
+// publishes ML-DSA-65 keys (pq).
+func (p *OIDCProvider) parseJWK(key *JWK, pq bool) (interface{}, error) {
 	switch key.Kty {
 	case authz.KtyAKP:
 		return authz.JWK{Kty: key.Kty, Alg: key.Alg, Use: key.Use, Kid: key.Kid, Pub: key.Pub}.PublicKey()
-	case "RSA":
-		return p.parseRSAKey(key)
-	case "EC":
+	case "RSA", "EC":
+		if pq {
+			return nil, fmt.Errorf("issuer publishes ML-DSA-65 keys: %s key refused", key.Kty)
+		}
+		if key.Kty == "RSA" {
+			return p.parseRSAKey(key)
+		}
 		return p.parseECKey(key)
 	default:
 		return nil, fmt.Errorf("unsupported key type: %s", key.Kty)

@@ -77,7 +77,7 @@ require (
 	golang.org/x/time v0.15.0
 	golang.org/x/tools/godoc v0.1.0-deprecated
 	google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af
-	hanzo.ai/authz v1.10.51-0.20261220101423-a40996970c84
+	hanzo.ai/authz v1.10.51-0.20261220101626-53a7034f7202
 	hanzo.ai/ha v1.1.4
 	hanzo.ai/sqlite v0.5.12
 	lux.network/database v1.21.7

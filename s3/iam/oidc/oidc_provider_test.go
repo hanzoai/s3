@@ -20,6 +20,11 @@ import (
 	"hanzo.ai/s3/s3/iam/providers"
 )
 
+// The RSA and EC fixtures in this file stand for an EXTERNAL issuer (GitHub Actions,
+// Google, Kubernetes): the provider verifies its classical tokens against that
+// issuer's own JWKS, which publishes no ML-DSA-65 key. oidc_mldsa_test.go covers
+// Hanzo IAM, which signs ML-DSA-65 only.
+
 // TestOIDCProviderInitialization tests OIDC provider initialization
 func TestOIDCProviderInitialization(t *testing.T) {
 	tests := []struct {
