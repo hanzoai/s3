@@ -3,6 +3,7 @@ package command
 import (
 	"bytes"
 	"crypto/tls"
+	"fmt"
 
 	"zap-proto.io/go/transport"
 
@@ -157,10 +158,9 @@ func (mqBrokerOpt *MessageQueueBrokerOptions) startQueueServer() bool {
 
 }
 
-// serveBrokerZap starts one ZAP HanzoMessaging listener at addr, PQ-secured when
-// tlsCfg is non-nil and plaintext otherwise — the single place the broker's
-// listen-side security gate lives. The returned *Server runs its accept loop on
-// its own goroutine; Close stops it.
+// serveBrokerZap starts one Pure-PQ mTLS 1.3 ZAP HanzoMessaging listener at
+// addr (MLKEM1024 + ML-DSA-65). Fails closed when tlsCfg is nil.
+// The returned *Server runs its accept loop on its own goroutine; Close stops it.
 func serveBrokerZap(addr string, tlsCfg *tls.Config, dispatch transport.Dispatch, stream transport.StreamHandler) (*transport.Server, error) {
 	if dispatch != nil {
 		orig := dispatch
@@ -168,11 +168,8 @@ func serveBrokerZap(addr string, tlsCfg *tls.Config, dispatch transport.Dispatch
 			return orig(bytes.Clone(env))
 		}
 	}
-	if tlsCfg != nil {
-		if pb.PurePQ() {
-			return transport.ListenStreamPurePQ("tcp", addr, tlsCfg, dispatch, stream)
-		}
-		return transport.ListenStreamTLS("tcp", addr, transport.PQTLSConfig(tlsCfg), dispatch, stream)
+	if tlsCfg == nil {
+		return nil, fmt.Errorf("%w: MQ broker ZAP listener requires Pure-PQ mTLS 1.3 credentials", transport.ErrPurePQRequired)
 	}
-	return transport.ListenStream("tcp", addr, dispatch, stream)
+	return transport.ListenStreamPurePQ("tcp", addr, tlsCfg, dispatch, stream)
 }

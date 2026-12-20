@@ -40,11 +40,11 @@ func clientTLS() *tls.Config {
 func main() {
 	fail := false
 
-	// ---------- POSITIVE: PQ dial (production path: DialTLS+PQTLSConfig) ----------
-	fmt.Println("== [1] PQ-TLS dial (transport.DialTLS + PQTLSConfig, X25519MLKEM768) ==")
-	conn, err := transport.DialTLS("tcp", addr, transport.PQTLSConfig(clientTLS()))
+	// ---------- POSITIVE: Pure-PQ mTLS 1.3 dial (production path: DialPurePQ + PurePQTLSConfig) ----------
+	fmt.Println("== [1] Pure-PQ mTLS 1.3 dial (transport.DialPurePQ + PurePQTLSConfig, MLKEM1024) ==")
+	conn, err := transport.DialPurePQ("tcp", addr, transport.PurePQTLSConfig(clientTLS()))
 	if err != nil {
-		fmt.Printf("  FAIL: PQ DialTLS errored: %v\n", err)
+		fmt.Printf("  FAIL: Pure-PQ DialPurePQ errored: %v\n", err)
 		os.Exit(1)
 	}
 	defer conn.Close()
@@ -55,17 +55,13 @@ func main() {
 		fail = true
 	} else {
 		fmt.Printf("  conn.TLS().Version  = 0x%04x (TLS1.3=0x%04x)\n", st.Version, tls.VersionTLS13)
-		fmt.Printf("  conn.TLS().CurveID  = %v (want X25519MLKEM768=%v)\n", st.CurveID, tls.X25519MLKEM768)
+		fmt.Printf("  conn.TLS().CurveID  = %v (want MLKEM1024=%v)\n", st.CurveID, tls.MLKEM1024)
 		fmt.Printf("  conn.TLS().CipherSuite = %s\n", tls.CipherSuiteName(st.CipherSuite))
-		if st.Version != tls.VersionTLS13 {
-			fmt.Println("  FAIL: not TLS1.3")
-			fail = true
-		}
-		if st.CurveID != tls.X25519MLKEM768 {
-			fmt.Printf("  FAIL: negotiated curve %v is NOT the PQ hybrid\n", st.CurveID)
+		if err := transport.VerifyPurePQTLSState(st); err != nil {
+			fmt.Printf("  FAIL: VerifyPurePQTLSState: %v\n", err)
 			fail = true
 		} else {
-			fmt.Println("  OK: live connection negotiated X25519MLKEM768 (PQ X-Wing)")
+			fmt.Println("  OK: live connection negotiated pure MLKEM1024 + ML-DSA")
 		}
 	}
 
@@ -128,18 +124,26 @@ func main() {
 		pc.Close()
 	}
 
-	// ---------- NEGATIVE 2: classical-only X25519 DialTLS ----------
-	fmt.Println("== [3] NEGATIVE: classical-only (CurvePreferences=[X25519]) DialTLS ==")
-	classical := clientTLS()
-	classical.MinVersion = tls.VersionTLS13
-	classical.CurvePreferences = []tls.CurveID{tls.X25519} // no PQ offered
-	cc, xerr := transport.DialTLS("tcp", addr, classical)
-	if xerr != nil {
-		fmt.Printf("  OK: classical-only client REFUSED (no downgrade): %v\n", xerr)
-	} else {
-		fmt.Println("  FAIL: classical-only client ACCEPTED — PQ not enforced (downgrade!)")
-		fail = true
-		cc.Close()
+	// ---------- NEGATIVE 2 & 3: classical X25519 and hybrid X25519MLKEM768 ----------
+	for _, tc := range []struct {
+		name  string
+		curve tls.CurveID
+	}{
+		{"classical-X25519", tls.X25519},
+		{"hybrid-X25519MLKEM768", tls.X25519MLKEM768},
+	} {
+		fmt.Printf("== [3] NEGATIVE: %s client ==\n", tc.name)
+		downgrade := clientTLS()
+		downgrade.MinVersion = tls.VersionTLS13
+		downgrade.CurvePreferences = []tls.CurveID{tc.curve}
+		cc, xerr := tls.Dial("tcp", addr, downgrade)
+		if xerr != nil {
+			fmt.Printf("  OK: %s client REFUSED (no downgrade): %v\n", tc.name, xerr)
+		} else {
+			fmt.Printf("  FAIL: %s client ACCEPTED — Pure-PQ MLKEM1024 not enforced!\n", tc.name)
+			fail = true
+			cc.Close()
+		}
 	}
 
 	fmt.Println("----")

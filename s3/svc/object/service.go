@@ -9,6 +9,7 @@ package object
 
 import (
 	"context"
+	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
@@ -621,7 +622,34 @@ func newHandler(store ObjectStore, opts ...ServerOption) handler {
 	return handler{store: store, auth: cfg.authorizer}
 }
 
-// validatePurePQServerConfig fails closed unless conf carries FIPS 204 ML-DSA
+func strictMLDSACertAllowed(cert *x509.Certificate, isCA bool) bool {
+	if cert == nil || cert.IsCA != isCA || (cert.SignatureAlgorithm != x509.MLDSA65 && cert.SignatureAlgorithm != x509.MLDSA87) {
+		return false
+	}
+	pub, ok := cert.PublicKey.(*mldsa.PublicKey)
+	return ok && pub != nil && (pub.Parameters() == mldsa.MLDSA65() || (isCA && pub.Parameters() == mldsa.MLDSA87()))
+}
+
+func verifyStrictPeerMLDSA(st tls.ConnectionState) error {
+	if st.DidResume || len(st.VerifiedChains) == 0 || len(st.PeerCertificates) == 0 {
+		return fmt.Errorf("%w: fresh verified ML-DSA-65 mTLS peer identity required", transport.ErrPurePQRequired)
+	}
+	for i, cert := range st.PeerCertificates {
+		if !strictMLDSACertAllowed(cert, i > 0) {
+			return fmt.Errorf("%w: peer cert[%d] must be ML-DSA-65 leaf / ML-DSA-65/87 issuer", transport.ErrPurePQRequired, i)
+		}
+	}
+	for ci, chain := range st.VerifiedChains {
+		for i, cert := range chain {
+			if !strictMLDSACertAllowed(cert, i > 0) {
+				return fmt.Errorf("%w: verified chain[%d][%d] must be ML-DSA-65 leaf / ML-DSA-65/87 issuer", transport.ErrPurePQRequired, ci, i)
+			}
+		}
+	}
+	return nil
+}
+
+// validatePurePQServerConfig fails closed unless conf carries FIPS 204 ML-DSA-65
 // server credentials and a client CA pool for mutual authentication.
 func validatePurePQServerConfig(conf *tls.Config) (*tls.Config, error) {
 	if conf == nil {
@@ -639,27 +667,62 @@ func validatePurePQServerConfig(conf *tls.Config) (*tls.Config, error) {
 		return nil, fmt.Errorf("%w: ClientCAs required for mutual Pure-PQ mTLS (fail-closed)", transport.ErrPurePQRequired)
 	}
 	cloned := conf.Clone()
+	cloned.MinVersion = tls.VersionTLS13
+	cloned.MaxVersion = tls.VersionTLS13
+	cloned.SessionTicketsDisabled = true
+	cloned.InsecureSkipVerify = false
 	cloned.ClientAuth = tls.RequireAndVerifyClientCert
+	prev := cloned.VerifyConnection
+	cloned.VerifyConnection = func(st tls.ConnectionState) error {
+		if err := verifyStrictPeerMLDSA(st); err != nil {
+			return err
+		}
+		if prev != nil {
+			return prev(st)
+		}
+		return nil
+	}
 	return cloned, nil
 }
 
-func validatePurePQClientConfig(conf *tls.Config) error {
+func validatePurePQClientConfig(conf *tls.Config) (*tls.Config, error) {
 	if conf == nil {
-		return fmt.Errorf("%w: nil client TLS config", transport.ErrPurePQRequired)
+		return nil, fmt.Errorf("%w: nil client TLS config", transport.ErrPurePQRequired)
+	}
+	if conf.RootCAs == nil {
+		return nil, fmt.Errorf("%w: RootCAs required for Pure-PQ mTLS client (fail-closed)", transport.ErrPurePQRequired)
+	}
+	if len(conf.Certificates) == 0 && conf.GetClientCertificate == nil {
+		return nil, fmt.Errorf("%w: client ML-DSA-65 certificate required for Pure-PQ mTLS", transport.ErrPurePQRequired)
 	}
 	for i, cert := range conf.Certificates {
 		if err := validateMLDSACert(cert, fmt.Sprintf("client cert[%d]", i)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	cloned := conf.Clone()
+	cloned.MinVersion = tls.VersionTLS13
+	cloned.MaxVersion = tls.VersionTLS13
+	cloned.SessionTicketsDisabled = true
+	cloned.InsecureSkipVerify = false
+	prev := cloned.VerifyConnection
+	cloned.VerifyConnection = func(st tls.ConnectionState) error {
+		if err := verifyStrictPeerMLDSA(st); err != nil {
+			return err
+		}
+		if prev != nil {
+			return prev(st)
+		}
+		return nil
+	}
+	return cloned, nil
 }
 
 func validateMLDSACert(cert tls.Certificate, label string) error {
 	if len(cert.Certificate) == 0 {
 		if cert.Leaf != nil {
-			if !transport.IsPQCert(cert.Leaf) {
-				return fmt.Errorf("%w: %s uses %v/%v, want FIPS 204 ML-DSA", transport.ErrPurePQRequired, label, cert.Leaf.PublicKeyAlgorithm, cert.Leaf.SignatureAlgorithm)
+			if !strictMLDSACertAllowed(cert.Leaf, false) {
+				return fmt.Errorf("%w: %s uses %v/%v, want FIPS 204 ML-DSA-65", transport.ErrPurePQRequired, label, cert.Leaf.PublicKeyAlgorithm, cert.Leaf.SignatureAlgorithm)
 			}
 			return nil
 		}
@@ -670,16 +733,16 @@ func validateMLDSACert(cert tls.Certificate, label string) error {
 		if err != nil {
 			return fmt.Errorf("%w: parse %s[%d]: %v", transport.ErrPurePQRequired, label, i, err)
 		}
-		if !transport.IsPQCert(parsed) {
-			return fmt.Errorf("%w: %s[%d] uses %v/%v, want FIPS 204 ML-DSA", transport.ErrPurePQRequired, label, i, parsed.PublicKeyAlgorithm, parsed.SignatureAlgorithm)
+		if !strictMLDSACertAllowed(parsed, i > 0) {
+			return fmt.Errorf("%w: %s[%d] uses %v/%v, want FIPS 204 ML-DSA-65 leaf / ML-DSA-65/87 issuer", transport.ErrPurePQRequired, label, i, parsed.PublicKeyAlgorithm, parsed.SignatureAlgorithm)
 		}
 	}
 	return nil
 }
 
 // ServePurePQ starts the native ZAP S3 service over fail-closed 100% Pure-PQ
-// mTLS (TLS 1.3 + MLKEM1024 + FIPS 204 ML-DSA certificates, mutual client-cert
-// verification required; classical P-256/RSA/ECDSA peers and curves are rejected).
+// mTLS (TLS 1.3 + MLKEM1024 + FIPS 204 ML-DSA-65 certificates, mutual client-cert
+// verification required; classical P-256/RSA/ECDSA/hybrid peers and curves are rejected).
 func ServePurePQ(network, addr string, store ObjectStore, conf *tls.Config, opts ...ServerOption) (*transport.Server, error) {
 	checked, err := validatePurePQServerConfig(conf)
 	if err != nil {
@@ -688,17 +751,9 @@ func ServePurePQ(network, addr string, store ObjectStore, conf *tls.Config, opts
 	return transport.ListenCallPurePQ(network, addr, checked, CallHandler(store, opts...))
 }
 
-// ServeTLS starts the native ZAP S3 service over PQ-secured TLS (TLS 1.3
-// preferring MLKEM1024 with X25519MLKEM768 fallback; zero classical curves).
+// ServeTLS delegates unconditionally to ServePurePQ (TLS 1.3 + MLKEM1024 + ML-DSA-65 mTLS).
 func ServeTLS(network, addr string, store ObjectStore, conf *tls.Config, opts ...ServerOption) (*transport.Server, error) {
-	if conf == nil {
-		return nil, fmt.Errorf("%w: nil server TLS config", transport.ErrPQRequired)
-	}
-	ln, err := net.Listen(network, addr)
-	if err != nil {
-		return nil, err
-	}
-	return transport.ServeCall(transport.WrapPQListener(ln, conf), CallHandler(store, opts...)), nil
+	return ServePurePQ(network, addr, store, conf, opts...)
 }
 
 // Serve starts the native ZAP S3 service over plaintext on network/addr.
@@ -803,14 +858,15 @@ func newClientWithConfig(conn transport.Conn, cfg clientConfig) *Client {
 }
 
 // DialPurePQ connects to addr over fail-closed Pure-PQ mTLS (TLS 1.3 +
-// MLKEM1024 + FIPS 204 ML-DSA certificates) using striped multi-lane
+// MLKEM1024 + FIPS 204 ML-DSA-65 certificates) using striped multi-lane
 // connections and verifies the negotiated state.
 func DialPurePQ(network, addr string, conf *tls.Config, opts ...ClientOption) (*Client, error) {
-	if err := validatePurePQClientConfig(conf); err != nil {
+	checked, err := validatePurePQClientConfig(conf)
+	if err != nil {
 		return nil, err
 	}
 	cfg := resolveClientConfig(opts...)
-	pqConf := transport.PurePQTLSConfig(conf)
+	pqConf := transport.PurePQTLSConfig(checked)
 	conn, err := dialAdaptiveStriped(cfg.lanes, func() (transport.Conn, error) {
 		return transport.DialPurePQ(network, addr, pqConf)
 	})
@@ -824,22 +880,9 @@ func DialPurePQ(network, addr string, conf *tls.Config, opts ...ClientOption) (*
 	return newClientWithConfig(conn, cfg), nil
 }
 
-// DialTLS connects to addr over PQ-secured TLS (MLKEM1024 / X25519MLKEM768)
-// using adaptive striped multi-lane connections and verifies the negotiated PQ curve.
+// DialTLS delegates unconditionally to DialPurePQ (TLS 1.3 + MLKEM1024 + ML-DSA-65 mTLS).
 func DialTLS(network, addr string, conf *tls.Config, opts ...ClientOption) (*Client, error) {
-	cfg := resolveClientConfig(opts...)
-	pqConf := transport.PQTLSConfig(conf)
-	conn, err := dialAdaptiveStriped(cfg.lanes, func() (transport.Conn, error) {
-		return transport.DialTLS(network, addr, pqConf)
-	})
-	if err != nil {
-		return nil, err
-	}
-	if err := transport.VerifyPQTLSState(conn.TLS()); err != nil {
-		_ = conn.Close()
-		return nil, err
-	}
-	return newClientWithConfig(conn, cfg), nil
+	return DialPurePQ(network, addr, conf, opts...)
 }
 
 // Dial connects to addr over plaintext TCP (loopback/test path only).

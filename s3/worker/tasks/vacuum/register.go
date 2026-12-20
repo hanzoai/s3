@@ -29,9 +29,6 @@ func RegisterVacuumTask() {
 	// Create configuration instance
 	config := NewDefaultConfig()
 
-	// Create shared gRPC dial option using TLS configuration
-	dialOpt := security.LoadClientTLS(util.GetViper(), "grpc.worker")
-
 	// Create complete task definition
 	taskDef := &base.TaskDefinition{
 		Type:         types.TaskTypeVacuum,
@@ -56,6 +53,7 @@ func RegisterVacuumTask() {
 					servers = append(servers, src.Node)
 				}
 			}
+			dialOpt := security.LoadClientTLS(util.GetViper(), "grpc.worker")
 			return NewVacuumTask(
 				fmt.Sprintf("vacuum-%d", params.VolumeId),
 				servers,

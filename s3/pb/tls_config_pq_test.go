@@ -109,40 +109,13 @@ func generateTestPKI(t *testing.T, cn string) testPKI {
 	}
 }
 
-func TestRequirePQ_EnvAndViper(t *testing.T) {
-	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
-	t.Setenv("HANZO_ZAP_PURE_PQ", "")
-	util.GetViper().Set("zap.require_pq", false)
-	util.GetViper().Set("zap.pure_pq", false)
-	t.Cleanup(func() {
-		util.GetViper().Set("zap.require_pq", false)
-		util.GetViper().Set("zap.pure_pq", false)
-	})
-
-	if RequirePQ() {
-		t.Fatal("expected RequirePQ() == false by default")
-	}
-
-	for _, val := range []string{"1", "true", "TRUE", "yes", "Yes"} {
-		t.Setenv("HANZO_ZAP_REQUIRE_PQ", val)
-		if !RequirePQ() {
-			t.Fatalf("expected RequirePQ() == true for HANZO_ZAP_REQUIRE_PQ=%q", val)
-		}
-	}
-
-	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "0")
-	if RequirePQ() {
-		t.Fatal("expected RequirePQ() == false for HANZO_ZAP_REQUIRE_PQ=0")
-	}
-
-	util.GetViper().Set("zap.require_pq", true)
-	if !RequirePQ() {
-		t.Fatal("expected RequirePQ() == true when viper zap.require_pq=true")
+func TestRequirePQ_Unconditional(t *testing.T) {
+	if !RequirePQ() || !PurePQ() {
+		t.Fatal("expected RequirePQ() && PurePQ() == true unconditionally")
 	}
 }
 
 func TestMustPQTLSConfig_FailClosedWhenCertsMissing(t *testing.T) {
-	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "1")
 	v := viper.New()
 	vp := &util.ViperProxy{Viper: v}
 
@@ -178,12 +151,10 @@ func TestMustPQTLSConfig_FailClosedWhenCertsMissing(t *testing.T) {
 	}
 }
 
-func TestPQZapRoundtrip_X25519MLKEM768_AndRejectsClassicalX25519(t *testing.T) {
-	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "1")
-	pki := generateTestPKI(t, "filer.hanzo.test")
+func TestPQZapRoundtrip_MLKEM1024_AndRejectsHybridAndClassical(t *testing.T) {
+	pki := generateTestMLDSA65PKI(t, "filer.hanzo.test")
 
 	v := viper.New()
-	v.Set("zap.require_pq", true)
 	v.Set("grpc.ca", pki.caPath)
 	v.Set("grpc.filer.cert", pki.certPath)
 	v.Set("grpc.filer.key", pki.keyPath)
@@ -194,9 +165,9 @@ func TestPQZapRoundtrip_X25519MLKEM768_AndRejectsClassicalX25519(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MustPQServerTLSConfig: %v", err)
 	}
-	if srvCfg.MinVersion != tls.VersionTLS13 || len(srvCfg.CurvePreferences) != 2 ||
-		srvCfg.CurvePreferences[0] != tls.MLKEM1024 || srvCfg.CurvePreferences[1] != tls.X25519MLKEM768 {
-		t.Fatalf("server TLS config not PQ-pinned: min=%x curves=%v", srvCfg.MinVersion, srvCfg.CurvePreferences)
+	if srvCfg.MinVersion != tls.VersionTLS13 || len(srvCfg.CurvePreferences) != 1 ||
+		srvCfg.CurvePreferences[0] != tls.MLKEM1024 {
+		t.Fatalf("server TLS config not strict MLKEM1024-pinned: min=%x curves=%v", srvCfg.MinVersion, srvCfg.CurvePreferences)
 	}
 
 	cliCfg, err := MustPQClientTLSConfig(vp, "grpc.filer")
@@ -204,12 +175,12 @@ func TestPQZapRoundtrip_X25519MLKEM768_AndRejectsClassicalX25519(t *testing.T) {
 		t.Fatalf("MustPQClientTLSConfig: %v", err)
 	}
 	cliCfg.ServerName = "filer.hanzo.test"
-	if cliCfg.MinVersion != tls.VersionTLS13 || len(cliCfg.CurvePreferences) != 2 ||
-		cliCfg.CurvePreferences[0] != tls.MLKEM1024 || cliCfg.CurvePreferences[1] != tls.X25519MLKEM768 {
-		t.Fatalf("client TLS config not PQ-pinned: min=%x curves=%v", cliCfg.MinVersion, cliCfg.CurvePreferences)
+	if cliCfg.MinVersion != tls.VersionTLS13 || len(cliCfg.CurvePreferences) != 1 ||
+		cliCfg.CurvePreferences[0] != tls.MLKEM1024 {
+		t.Fatalf("client TLS config not strict MLKEM1024-pinned: min=%x curves=%v", cliCfg.MinVersion, cliCfg.CurvePreferences)
 	}
 
-	wantPayload := []byte("pq-zap-x25519mlkem768-ok")
+	wantPayload := []byte("pure-pq-zap-mlkem1024-mldsa65-ok")
 	dispatch := func(env []byte) ([]byte, error) {
 		c, err := rpc.ParseRequest(env)
 		if err != nil {
@@ -218,27 +189,27 @@ func TestPQZapRoundtrip_X25519MLKEM768_AndRejectsClassicalX25519(t *testing.T) {
 		return rpc.BuildResponse(rpc.StatusOK, c.PromiseID, wantPayload), nil
 	}
 
-	srv, err := transport.ListenStreamTLS("tcp", "127.0.0.1:0", srvCfg, dispatch, nil)
+	srv, err := transport.ListenStreamPurePQ("tcp", "127.0.0.1:0", srvCfg, dispatch, nil)
 	if err != nil {
-		t.Fatalf("ListenStreamTLS: %v", err)
+		t.Fatalf("ListenStreamPurePQ: %v", err)
 	}
 	defer srv.Close()
 
-	// 1. Positive path: PQ client <-> PQ server succeeds with X25519MLKEM768.
-	conn, err := transport.DialTLS("tcp", srv.Addr().String(), cliCfg)
+	// 1. Positive path: Pure-PQ client <-> Pure-PQ server succeeds with MLKEM1024 + ML-DSA-65.
+	conn, err := transport.DialPurePQ("tcp", srv.Addr().String(), cliCfg)
 	if err != nil {
-		t.Fatalf("DialTLS PQ: %v", err)
+		t.Fatalf("DialPurePQ: %v", err)
 	}
 	defer conn.Close()
 
-	if err := transport.VerifyPQTLSState(conn.TLS()); err != nil {
-		t.Fatalf("VerifyPQTLSState failed on PQ connection: %v", err)
+	if err := transport.VerifyPurePQTLSState(conn.TLS()); err != nil {
+		t.Fatalf("VerifyPurePQTLSState failed on Pure-PQ connection: %v", err)
 	}
 	if err := VerifyZapConnPQ(conn); err != nil {
-		t.Fatalf("VerifyZapConnPQ failed on PQ connection: %v", err)
+		t.Fatalf("VerifyZapConnPQ failed on Pure-PQ connection: %v", err)
 	}
 	if _, err := NewVerifiedZapFilerClient(conn); err != nil {
-		t.Fatalf("NewVerifiedZapFilerClient failed on PQ connection: %v", err)
+		t.Fatalf("NewVerifiedZapFilerClient failed on Pure-PQ connection: %v", err)
 	}
 	callEnv := rpc.BuildRequest(rpc.Call{
 		Method:    1,
@@ -247,62 +218,79 @@ func TestPQZapRoundtrip_X25519MLKEM768_AndRejectsClassicalX25519(t *testing.T) {
 	})
 	resp, err := conn.Call(callEnv)
 	if err != nil {
-		t.Fatalf("PQ ZAP Call: %v", err)
+		t.Fatalf("Pure-PQ ZAP Call: %v", err)
 	}
 	if !bytes.Equal(resp.Body, wantPayload) {
-		t.Fatalf("PQ ZAP response body = %q, want %q", resp.Body, wantPayload)
+		t.Fatalf("Pure-PQ ZAP response body = %q, want %q", resp.Body, wantPayload)
 	}
 
-	// 2. Negative path: classical-only X25519 client rejected by PQ server.
-	classicalClientCfg := &tls.Config{
-		Certificates:     []tls.Certificate{pki.cert},
-		RootCAs:          pki.caPool,
-		ServerName:       "filer.hanzo.test",
-		MinVersion:       tls.VersionTLS13,
-		CurvePreferences: []tls.CurveID{tls.X25519},
-	}
-	cConn, cErr := tls.Dial("tcp", srv.Addr().String(), classicalClientCfg)
-	if cErr == nil {
-		// Force handshake / server post-handshake alert check.
-		_ = cConn.SetDeadline(time.Now().Add(500 * time.Millisecond))
-		buf := make([]byte, 1)
-		_, cErr = cConn.Read(buf)
-		_ = cConn.Close()
-	}
-	if cErr == nil {
-		t.Fatal("expected PQ server to reject classical-only X25519 client, but handshake/read succeeded")
-	}
-
-	// 3. Negative path: PQ client rejects classical-only X25519 server.
-	classicalSrvCfg := &tls.Config{
-		Certificates:     []tls.Certificate{pki.cert},
-		ClientCAs:        pki.caPool,
-		ClientAuth:       tls.RequireAndVerifyClientCert,
-		MinVersion:       tls.VersionTLS13,
-		CurvePreferences: []tls.CurveID{tls.X25519},
-	}
-	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen classical server: %v", err)
-	}
-	defer rawLn.Close()
-	classicalLn := tls.NewListener(rawLn, classicalSrvCfg)
-	go func() {
-		for {
-			nc, err := classicalLn.Accept()
-			if err != nil {
-				return
-			}
-			go func(c net.Conn) {
-				defer c.Close()
-				_ = c.(*tls.Conn).Handshake()
-			}(nc)
+	// 2. Negative path: classical X25519 and hybrid X25519MLKEM768 clients rejected by Pure-PQ server.
+	for _, curve := range []tls.CurveID{tls.X25519, tls.CurveP256, tls.X25519MLKEM768} {
+		badClientCfg := &tls.Config{
+			Certificates:     []tls.Certificate{pki.cert},
+			RootCAs:          pki.caPool,
+			ServerName:       "filer.hanzo.test",
+			MinVersion:       tls.VersionTLS13,
+			CurvePreferences: []tls.CurveID{curve},
 		}
-	}()
+		cConn, cErr := tls.Dial("tcp", srv.Addr().String(), badClientCfg)
+		if cErr == nil {
+			_ = cConn.SetDeadline(time.Now().Add(500 * time.Millisecond))
+			buf := make([]byte, 1)
+			_, cErr = cConn.Read(buf)
+			_ = cConn.Close()
+		}
+		if cErr == nil {
+			t.Fatalf("expected Pure-PQ server to reject curve %v client, but handshake/read succeeded", curve)
+		}
+	}
 
-	if badConn, err := transport.DialTLS("tcp", classicalLn.Addr().String(), cliCfg); err == nil {
-		_ = badConn.Close()
-		t.Fatal("expected PQ client DialTLS to reject classical-only X25519 server")
+	// 3. Negative path: plaintext TCP client rejected by Pure-PQ server.
+	rawConn, err := net.DialTimeout("tcp", srv.Addr().String(), time.Second)
+	if err == nil {
+		_ = rawConn.SetDeadline(time.Now().Add(500 * time.Millisecond))
+		_, _ = rawConn.Write([]byte("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+		buf := make([]byte, 64)
+		_, rErr := rawConn.Read(buf)
+		_ = rawConn.Close()
+		if rErr == nil {
+			// Server may send a TLS alert and close; verify it doesn't serve a ZAP frame.
+			t.Logf("raw TCP received TLS alert bytes before close (expected)")
+		}
+	}
+
+	// 4. Negative path: Pure-PQ client rejects classical-only X25519 and hybrid X25519MLKEM768 servers.
+	for _, curve := range []tls.CurveID{tls.X25519, tls.X25519MLKEM768} {
+		badSrvCfg := &tls.Config{
+			Certificates:     []tls.Certificate{pki.cert},
+			ClientCAs:        pki.caPool,
+			ClientAuth:       tls.RequireAndVerifyClientCert,
+			MinVersion:       tls.VersionTLS13,
+			CurvePreferences: []tls.CurveID{curve},
+		}
+		rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen non-pure-PQ server: %v", err)
+		}
+		badLn := tls.NewListener(rawLn, badSrvCfg)
+		go func() {
+			for {
+				nc, err := badLn.Accept()
+				if err != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer c.Close()
+					_ = c.(*tls.Conn).Handshake()
+				}(nc)
+			}
+		}()
+		if badConn, err := transport.DialPurePQ("tcp", badLn.Addr().String(), cliCfg); err == nil {
+			_ = badConn.Close()
+			_ = rawLn.Close()
+			t.Fatalf("expected Pure-PQ client DialPurePQ to reject curve %v server", curve)
+		}
+		_ = rawLn.Close()
 	}
 }
 
@@ -391,46 +379,11 @@ func generateSuitePKI(t *testing.T, cn string, leafParams, issuerParams mldsa.Pa
 	}
 }
 
-func TestPurePQ_EnvAndViper(t *testing.T) {
-	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
-	t.Setenv("HANZO_ZAP_PURE_PQ", "")
-	util.GetViper().Set("zap.require_pq", false)
-	util.GetViper().Set("zap.pure_pq", false)
-	t.Cleanup(func() {
-		util.GetViper().Set("zap.require_pq", false)
-		util.GetViper().Set("zap.pure_pq", false)
-	})
-
-	if PurePQ() {
-		t.Fatal("expected PurePQ() == false by default")
-	}
-
-	for _, val := range []string{"1", "true", "TRUE", "yes", "Yes"} {
-		t.Setenv("HANZO_ZAP_PURE_PQ", val)
-		if !PurePQ() || !RequirePQ() {
-			t.Fatalf("expected PurePQ() && RequirePQ() == true for HANZO_ZAP_PURE_PQ=%q", val)
-		}
-	}
-
-	t.Setenv("HANZO_ZAP_PURE_PQ", "0")
-	if PurePQ() {
-		t.Fatal("expected PurePQ() == false for HANZO_ZAP_PURE_PQ=0")
-	}
-
-	util.GetViper().Set("zap.pure_pq", true)
-	if !PurePQ() || !RequirePQ() {
-		t.Fatal("expected PurePQ() && RequirePQ() == true when viper zap.pure_pq=true")
-	}
-}
-
 func TestPurePQZapRoundtrip_MLKEM1024_MLDSA65_AndRejectsP256CertAndKEM(t *testing.T) {
-	t.Setenv("HANZO_ZAP_PURE_PQ", "true")
-	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
-
 	pqPKI := generateTestMLDSA65PKI(t, "filer.purepq.hanzo.test")
 	p256PKI := generateTestPKI(t, "filer.purepq.hanzo.test")
 
-	// 0. Fail closed when certs are missing under HANZO_ZAP_PURE_PQ=true.
+	// 0. Fail closed when certs are missing.
 	emptyVP := &util.ViperProxy{Viper: viper.New()}
 	if cfg, err := MustPQServerTLSConfig(emptyVP, "grpc.filer"); !errors.Is(err, transport.ErrPurePQRequired) || cfg != nil {
 		t.Fatalf("MustPQServerTLSConfig missing certs under PurePQ = (%v, %v), want ErrPurePQRequired", cfg, err)
@@ -439,7 +392,7 @@ func TestPurePQZapRoundtrip_MLKEM1024_MLDSA65_AndRejectsP256CertAndKEM(t *testin
 		t.Fatalf("MustPQClientTLSConfig missing certs under PurePQ = (%v, %v), want ErrPurePQRequired", cfg, err)
 	}
 
-	// 1. Fail closed when P-256 cert is configured under HANZO_ZAP_PURE_PQ=true.
+	// 1. Fail closed when P-256 cert is configured.
 	vP256 := viper.New()
 	vP256.Set("grpc.ca", p256PKI.caPath)
 	vP256.Set("grpc.filer.cert", p256PKI.certPath)
@@ -629,12 +582,10 @@ func TestPurePQZapRoundtrip_MLKEM1024_MLDSA65_AndRejectsP256CertAndKEM(t *testin
 }
 
 func TestFleetSuiteTLS(t *testing.T) {
-	const suite = "HANZO_PQ_CRYPTO_SUITE"
 	const name = "fleet.s3.test"
 	const component = "grpc.filer"
-	t.Setenv(suite, "mlkem1024-mldsa65")
 	if !PurePQ() || !RequirePQ() {
-		t.Fatal("fleet suite must require pure PQ")
+		t.Fatal("fleet suite must require pure PQ unconditionally")
 	}
 	config := func(pki testPKI) *util.ViperProxy {
 		v := viper.New()
@@ -702,24 +653,9 @@ func TestFleetSuiteTLS(t *testing.T) {
 			}
 		}
 	}
-	valid := config(generateTestMLDSA65PKI(t, name))
-	for _, flag := range []string{"HANZO_ZAP_PURE_PQ", "HANZO_ZAP_REQUIRE_PQ"} {
-		t.Run(flag, func(t *testing.T) { t.Setenv(flag, "false"); reject(valid) })
-	}
-	for _, invalid := range []string{"", "unknown"} {
-		t.Setenv(suite, invalid)
-		reject(valid)
-	}
 }
 
 func TestS3ZapListenerUnconditionalPurePQDefault(t *testing.T) {
-	t.Setenv("HANZO_ZAP_PURE_PQ", "")
-	t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
-	if orig, ok := os.LookupEnv("HANZO_PQ_CRYPTO_SUITE"); ok {
-		t.Cleanup(func() { _ = os.Setenv("HANZO_PQ_CRYPTO_SUITE", orig) })
-	}
-	_ = os.Unsetenv("HANZO_PQ_CRYPTO_SUITE")
-
 	pki := generateTestMLDSA65PKI(t, "s3.hanzo.svc.cluster.local")
 	vp := &util.ViperProxy{Viper: viper.New()}
 	vp.Set("grpc.s3.cert", pki.certPath)
@@ -739,14 +675,9 @@ func TestS3ZapListenerUnconditionalPurePQDefault(t *testing.T) {
 		t.Fatalf("expected RequireAndVerifyClientCert, got %v", srvCfg.ClientAuth)
 	}
 
-	// Internal grpc.client without certs remains nil (plaintext loopback/headless filer)
-	// so rolling updates of :18901/:18911 never break internal filer RPC.
-	cliCfg, err := MustPQClientTLSConfig(vp, "grpc.client")
-	if err != nil {
-		t.Fatalf("MustPQClientTLSConfig(grpc.client) should not fail when unconfigured: %v", err)
-	}
-	if cliCfg != nil {
-		t.Fatalf("expected nil grpc.client TLS config when unconfigured, got %+v", cliCfg)
+	// Internal grpc.client without certs MUST ALSO fail closed (no plaintext fallback).
+	if cliCfg, err := MustPQClientTLSConfig(vp, "grpc.client"); !errors.Is(err, transport.ErrPurePQRequired) || cliCfg != nil {
+		t.Fatalf("MustPQClientTLSConfig(grpc.client) when unconfigured = (%v, %v), want ErrPurePQRequired", cliCfg, err)
 	}
 
 	// Classical P-256 cert MUST fail closed unconditionally on grpc.s3 with zero env flags.

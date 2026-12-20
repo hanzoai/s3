@@ -906,18 +906,15 @@ func TestQuasarCoordinator_KineRequirePQ_FailClosedAndPQTLS(t *testing.T) {
 		t.Fatalf("NewQuasarCoordinator(KineRequirePQ=true, TLS=nil) = %v, want kine.ErrPQConfigRequired", err)
 	}
 
-	// 2. LoadKinePQTLSConfigFromEnv fails closed when HANZO_HA_REQUIRE_PQ=1 and no cert/CA set.
+	// 2. LoadKinePQTLSConfigFromEnv unconditionally fails closed when no cert/CA set.
 	t.Setenv("HANZO_HA_TLS_CERT", "")
 	t.Setenv("HANZO_HA_TLS_KEY", "")
 	t.Setenv("HANZO_HA_TLS_CA", "")
-	t.Setenv("HANZO_HA_REQUIRE_PQ", "1")
-	t.Setenv("HANZO_HA_PURE_PQ", "")
-	t.Setenv("HANZO_ZAP_PURE_PQ", "")
 	if cfg, req, envErr := LoadKinePQTLSConfigFromEnv(); !errors.Is(envErr, kine.ErrPQConfigRequired) || !req || cfg != nil {
-		t.Fatalf("LoadKinePQTLSConfigFromEnv(REQUIRE_PQ=1, no TLS) = (%v, %v, %v), want kine.ErrPQConfigRequired", cfg, req, envErr)
+		t.Fatalf("LoadKinePQTLSConfigFromEnv(no TLS) = (%v, %v, %v), want kine.ErrPQConfigRequired", cfg, req, envErr)
 	}
 
-	// 3. With a TLS config provided, kine.Store pins TLS 1.3 + [MLKEM1024, X25519MLKEM768].
+	// 3. With a TLS config provided, kine.Store unconditionally pins TLS 1.3 + MLKEM1024 only.
 	c, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
 		Topo:          newQuasarTestTopology(),
 		Self:          "127.0.0.1:9333",
@@ -934,11 +931,11 @@ func TestQuasarCoordinator_KineRequirePQ_FailClosedAndPQTLS(t *testing.T) {
 	}
 	pqCfg := c.KineTLSConfig()
 	if pqCfg == nil {
-		t.Fatal("expected non-nil PQ-pinned KineTLSConfig()")
+		t.Fatal("expected non-nil Pure-PQ-pinned KineTLSConfig()")
 	}
-	if pqCfg.MinVersion != tls.VersionTLS13 || len(pqCfg.CurvePreferences) != 2 ||
-		pqCfg.CurvePreferences[0] != tls.MLKEM1024 || pqCfg.CurvePreferences[1] != tls.X25519MLKEM768 {
-		t.Fatalf("KineTLSConfig not PQ-pinned: min=%x curves=%v", pqCfg.MinVersion, pqCfg.CurvePreferences)
+	if pqCfg.MinVersion != tls.VersionTLS13 || len(pqCfg.CurvePreferences) != 1 ||
+		pqCfg.CurvePreferences[0] != tls.MLKEM1024 {
+		t.Fatalf("KineTLSConfig not strict MLKEM1024-pinned: min=%x curves=%v", pqCfg.MinVersion, pqCfg.CurvePreferences)
 	}
 
 	// 4. Pure-PQ mode via KinePurePQ=true pins exclusively TLS 1.3 + MLKEM1024.
@@ -961,11 +958,9 @@ func TestQuasarCoordinator_KineRequirePQ_FailClosedAndPQTLS(t *testing.T) {
 		t.Fatalf("KineTLSConfig not Pure-PQ MLKEM1024-pinned: min=%x curves=%v", pureCfg.MinVersion, pureCfg.CurvePreferences)
 	}
 
-	// 5. HANZO_HA_PURE_PQ=true fails closed when no TLS material is configured.
-	t.Setenv("HANZO_HA_REQUIRE_PQ", "")
-	t.Setenv("HANZO_HA_PURE_PQ", "true")
-	if cfg, req, envErr := LoadKinePQTLSConfigFromEnv(); !errors.Is(envErr, kine.ErrPQConfigRequired) || !req || cfg != nil {
-		t.Fatalf("LoadKinePQTLSConfigFromEnv(PURE_PQ=true, no TLS) = (%v, %v, %v), want kine.ErrPQConfigRequired", cfg, req, envErr)
+	// 5. KinePurePQFromEnv is unconditionally true.
+	if !KinePurePQFromEnv() {
+		t.Fatal("expected KinePurePQFromEnv() == true unconditionally")
 	}
 }
 

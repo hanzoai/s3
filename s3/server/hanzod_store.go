@@ -102,12 +102,10 @@ func NewHanzodStore(cfg HanzodStoreConfig) (*HanzodStore, error) {
 	if len(eps) == 0 {
 		return nil, fmt.Errorf("%w: hanzod endpoints are required", lease.ErrInvalidConfig)
 	}
-	purePQ := cfg.PurePQ || isPurePQTLSConfig(cfg.TLSConfig)
-	requirePQ := cfg.RequirePQ || purePQ
-	if requirePQ && cfg.TLSConfig == nil && cfg.HTTPClient == nil {
+	if cfg.TLSConfig == nil && cfg.HTTPClient == nil {
 		return nil, kine.ErrPQConfigRequired
 	}
-	if purePQ && cfg.TLSConfig != nil {
+	if cfg.TLSConfig != nil {
 		for _, cert := range cfg.TLSConfig.Certificates {
 			if err := validateMLDSATLSCert(cert); err != nil {
 				return nil, err
@@ -126,11 +124,7 @@ func NewHanzodStore(cfg HanzodStoreConfig) (*HanzodStore, error) {
 			IdleConnTimeout:     60 * time.Second,
 		}
 		if cfg.TLSConfig != nil {
-			if purePQ {
-				tr.TLSClientConfig = kine.PurePQTLSConfig(cfg.TLSConfig)
-			} else {
-				tr.TLSClientConfig = kine.PQTLSConfig(cfg.TLSConfig)
-			}
+			tr.TLSClientConfig = kine.PurePQTLSConfig(cfg.TLSConfig)
 		}
 		client = &http.Client{
 			Transport: tr,

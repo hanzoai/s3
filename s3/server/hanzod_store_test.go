@@ -2,7 +2,9 @@ package s3server
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"hanzo.ai/ha/kine"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/sequence"
 	"hanzo.ai/s3/s3/topology"
@@ -28,7 +31,9 @@ type fakeS3Hanzod struct {
 	services  []string
 }
 
-func newFakeS3Hanzod(wantToken string) (*fakeS3Hanzod, *httptest.Server) {
+func newFakeS3Hanzod(t *testing.T, wantToken string) (*fakeS3Hanzod, *httptest.Server, *tls.Config) {
+	t.Helper()
+	pki := mintServerTestMLDSA65PKI(t, "hanzod.hanzo.test")
 	f := &fakeS3Hanzod{
 		records: make(map[string]struct {
 			modRev int64
@@ -36,8 +41,27 @@ func newFakeS3Hanzod(wantToken string) (*fakeS3Hanzod, *httptest.Server) {
 		}),
 		wantToken: wantToken,
 	}
-	srv := httptest.NewServer(http.HandlerFunc(f.handle))
-	return f, srv
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(f.handle))
+	srv.TLS = &tls.Config{
+		MinVersion:             tls.VersionTLS13,
+		MaxVersion:             tls.VersionTLS13,
+		CurvePreferences:       []tls.CurveID{tls.MLKEM1024},
+		Certificates:           []tls.Certificate{pki.serverCert},
+		ClientCAs:              pki.caPool,
+		ClientAuth:             tls.RequireAndVerifyClientCert,
+		SessionTicketsDisabled: true,
+	}
+	srv.StartTLS()
+	cliTLS := &tls.Config{
+		MinVersion:             tls.VersionTLS13,
+		MaxVersion:             tls.VersionTLS13,
+		CurvePreferences:       []tls.CurveID{tls.MLKEM1024},
+		Certificates:           []tls.Certificate{pki.clientCert},
+		RootCAs:                pki.caPool,
+		ServerName:             "127.0.0.1",
+		SessionTicketsDisabled: true,
+	}
+	return f, srv, cliTLS
 }
 
 func (f *fakeS3Hanzod) handle(w http.ResponseWriter, r *http.Request) {
@@ -110,8 +134,18 @@ func TestS3HanzodStoreQuasarCoordinatorFailoverAndWriterProbe(t *testing.T) {
 	if err := os.WriteFile(tokFile, []byte("s3-ha-tok\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fake, srv := newFakeS3Hanzod("s3-ha-tok")
+	fake, srv, cliTLS := newFakeS3Hanzod(t, "s3-ha-tok")
 	defer srv.Close()
+
+	// Unconfigured TLS must fail closed unconditionally.
+	if _, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
+		Topo:            topology.NewTopology("topo", sequence.NewMemorySequencer(), 30000, 5, false),
+		Self:            pb.ServerAddress("s3-0:9333.19333"),
+		HanzodEndpoints: []string{srv.URL},
+		HanzodTokenFile: tokFile,
+	}); !errors.Is(err, kine.ErrPQConfigRequired) {
+		t.Fatalf("NewQuasarCoordinator without KineTLSConfig = %v, want kine.ErrPQConfigRequired", err)
+	}
 
 	now := time.Date(2026, 12, 20, 4, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
@@ -139,6 +173,7 @@ func TestS3HanzodStoreQuasarCoordinatorFailoverAndWriterProbe(t *testing.T) {
 		Peers:           peers,
 		HanzodEndpoints: []string{srv.URL},
 		HanzodTokenFile: tokFile,
+		KineTLSConfig:   cliTLS,
 		LeaseTTL:        10 * time.Second,
 		RenewInterval:   3 * time.Second,
 		Now:             nowFn,
@@ -155,6 +190,7 @@ func TestS3HanzodStoreQuasarCoordinatorFailoverAndWriterProbe(t *testing.T) {
 		Peers:           peers,
 		HanzodEndpoints: []string{srv.URL},
 		HanzodTokenFile: tokFile,
+		KineTLSConfig:   cliTLS,
 		LeaseTTL:        10 * time.Second,
 		RenewInterval:   3 * time.Second,
 		Now:             nowFn,

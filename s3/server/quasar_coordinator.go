@@ -2,9 +2,11 @@ package s3server
 
 import (
 	"context"
+	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -54,24 +56,29 @@ func CanonicalS3DataPlane() adapters.DataPlaneSpec {
 	return spec
 }
 
-func parseHAEnvBool(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "1", "true", "yes":
-		return true
-	default:
-		return false
-	}
-}
-
-// KinePurePQFromEnv reports whether 100% pure post-quantum TLS 1.3
-// (MLKEM1024 + FIPS 204 ML-DSA certificates) is enabled for Quasar kine
-// connections via HANZO_HA_PURE_PQ or HANZO_ZAP_PURE_PQ ("1"/"true"/"yes").
+// KinePurePQFromEnv reports whether 100% pure post-quantum mTLS 1.3
+// (MLKEM1024 + FIPS 204 ML-DSA-65) is enabled for Quasar kine connections.
+// Always true; Pure-PQ mTLS 1.3 is unconditional.
 func KinePurePQFromEnv() bool {
-	return parseHAEnvBool(os.Getenv("HANZO_HA_PURE_PQ")) || parseHAEnvBool(os.Getenv("HANZO_ZAP_PURE_PQ"))
+	return true
 }
 
 func isPurePQTLSConfig(cfg *tls.Config) bool {
 	return cfg != nil && len(cfg.CurvePreferences) == 1 && cfg.CurvePreferences[0] == tls.MLKEM1024
+}
+
+func validateMLDSACertEntry(parsed *x509.Certificate, isCA bool) error {
+	if parsed == nil || parsed.PublicKeyAlgorithm != x509.MLDSA || parsed.IsCA != isCA {
+		return fmt.Errorf("%w: certificate must be FIPS 204 ML-DSA-65 leaf / ML-DSA-65/87 CA", kine.ErrNonPQCertificate)
+	}
+	pub, ok := parsed.PublicKey.(*mldsa.PublicKey)
+	if !ok || pub == nil || (pub.Parameters() != mldsa.MLDSA65() && !(isCA && pub.Parameters() == mldsa.MLDSA87())) {
+		return fmt.Errorf("%w: certificate uses unsupported ML-DSA parameters (want ML-DSA-65 leaf / ML-DSA-65/87 CA)", kine.ErrNonPQCertificate)
+	}
+	if parsed.SignatureAlgorithm != x509.MLDSA65 && parsed.SignatureAlgorithm != x509.MLDSA87 {
+		return fmt.Errorf("%w: certificate uses signature algorithm %v, want ML-DSA-65/87", kine.ErrNonPQCertificate, parsed.SignatureAlgorithm)
+	}
+	return nil
 }
 
 func validateMLDSATLSCert(cert tls.Certificate) error {
@@ -83,74 +90,76 @@ func validateMLDSATLSCert(cert tls.Certificate) error {
 		if err != nil {
 			return fmt.Errorf("%w: parse certificate[%d]: %v", kine.ErrNonPQCertificate, i, err)
 		}
-		if parsed.PublicKeyAlgorithm != x509.MLDSA {
-			return fmt.Errorf("%w: certificate[%d] uses public key algorithm %v, want ML-DSA",
-				kine.ErrNonPQCertificate, i, parsed.PublicKeyAlgorithm)
-		}
-		switch parsed.SignatureAlgorithm {
-		case x509.MLDSA44, x509.MLDSA65, x509.MLDSA87:
-		default:
-			return fmt.Errorf("%w: certificate[%d] uses signature algorithm %v, want ML-DSA-44/65/87",
-				kine.ErrNonPQCertificate, i, parsed.SignatureAlgorithm)
+		if err := validateMLDSACertEntry(parsed, i > 0); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// LoadKinePQTLSConfigFromEnv builds a PQ-pinned *tls.Config for Quasar kine
-// (:2379) connections from:
-//   - HANZO_HA_TLS_CERT / HANZO_HA_TLS_KEY (optional mTLS client cert/key)
-//   - HANZO_HA_TLS_CA (optional CA bundle)
-//   - HANZO_HA_REQUIRE_PQ ("1"/"true"/"yes" — fail closed with kine.ErrPQConfigRequired
-//     when no TLS material is configured)
-//   - HANZO_HA_PURE_PQ / HANZO_ZAP_PURE_PQ ("1"/"true"/"yes" — enforce 100%
-//     Pure-PQ TLS 1.3 via kine.PurePQTLSConfig: MLKEM1024 + FIPS 204 ML-DSA
-//     certs only, rejecting P-256/RSA/ECDSA/Ed25519/X25519 certs and curves)
+// LoadKinePQTLSConfigFromEnv unconditionally builds a strict Pure-PQ mTLS 1.3
+// *tls.Config (MLKEM1024 + ML-DSA-65 leaf / ML-DSA-65/87 CA) for Quasar kine
+// (:2379) connections. Fails closed if TLS materials are missing or non-ML-DSA-65.
 func LoadKinePQTLSConfigFromEnv() (*tls.Config, bool, error) {
 	certFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CERT"))
 	keyFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_KEY"))
 	caFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CA"))
-	purePQ := KinePurePQFromEnv()
-	requirePQ := parseHAEnvBool(os.Getenv("HANZO_HA_REQUIRE_PQ")) || purePQ
 
 	if certFile == "" && keyFile == "" && caFile == "" {
-		if requirePQ {
-			return nil, true, kine.ErrPQConfigRequired
-		}
-		return nil, false, nil
+		return nil, true, kine.ErrPQConfigRequired
 	}
 	if (certFile == "") != (keyFile == "") {
-		return nil, requirePQ, fmt.Errorf("quasar kine TLS: HANZO_HA_TLS_CERT and HANZO_HA_TLS_KEY must both be set")
+		return nil, true, fmt.Errorf("quasar kine TLS: HANZO_HA_TLS_CERT and HANZO_HA_TLS_KEY must both be set")
 	}
 
-	cfg := &tls.Config{MinVersion: tls.VersionTLS13}
+	cfg := &tls.Config{
+		MinVersion:             tls.VersionTLS13,
+		MaxVersion:             tls.VersionTLS13,
+		SessionTicketsDisabled: true,
+	}
 	if certFile != "" {
 		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
-			return nil, requirePQ, fmt.Errorf("quasar kine TLS: load keypair: %w", err)
+			return nil, true, fmt.Errorf("quasar kine TLS: load keypair: %w", err)
 		}
-		if purePQ {
-			if err := validateMLDSATLSCert(cert); err != nil {
-				return nil, true, fmt.Errorf("quasar kine pure-PQ TLS: %w", err)
-			}
+		if err := validateMLDSATLSCert(cert); err != nil {
+			return nil, true, fmt.Errorf("quasar kine pure-PQ TLS: %w", err)
 		}
 		cfg.Certificates = []tls.Certificate{cert}
 	}
 	if caFile != "" {
 		pemBytes, err := os.ReadFile(caFile)
 		if err != nil {
-			return nil, requirePQ, fmt.Errorf("quasar kine TLS: read CA %q: %w", caFile, err)
+			return nil, true, fmt.Errorf("quasar kine TLS: read CA %q: %w", caFile, err)
 		}
 		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pemBytes) {
-			return nil, requirePQ, fmt.Errorf("quasar kine TLS: no certificates parsed from %q", caFile)
+		rest := pemBytes
+		found := 0
+		for len(rest) > 0 {
+			var block *pem.Block
+			block, rest = pem.Decode(rest)
+			if block == nil {
+				break
+			}
+			if block.Type != "CERTIFICATE" {
+				continue
+			}
+			parsed, err := x509.ParseCertificate(block.Bytes)
+			if err != nil {
+				return nil, true, fmt.Errorf("quasar kine TLS: parse CA %q: %w", caFile, err)
+			}
+			if err := validateMLDSACertEntry(parsed, true); err != nil {
+				return nil, true, fmt.Errorf("quasar kine pure-PQ TLS: CA %q: %w", caFile, err)
+			}
+			pool.AddCert(parsed)
+			found++
+		}
+		if found == 0 {
+			return nil, true, fmt.Errorf("quasar kine TLS: no certificates parsed from %q", caFile)
 		}
 		cfg.RootCAs = pool
 	}
-	if purePQ {
-		return kine.PurePQTLSConfig(cfg), true, nil
-	}
-	return kine.PQTLSConfig(cfg), requirePQ, nil
+	return kine.PurePQTLSConfig(cfg), true, nil
 }
 
 var (
@@ -217,11 +226,7 @@ func newKineStateStore(
 		initErr error
 	)
 	if tlsCfg != nil {
-		if purePQ {
-			pqTLS = kine.PurePQTLSConfig(tlsCfg)
-		} else {
-			pqTLS = kine.PQTLSConfig(tlsCfg)
-		}
+		pqTLS = kine.PurePQTLSConfig(tlsCfg)
 	}
 	if dialFn == nil {
 		if (requirePQ || purePQ) && pqTLS == nil {
@@ -643,12 +648,10 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 			ownsState = false
 		}
 	} else if len(cfg.Endpoints) > 0 {
-		purePQ := cfg.KinePurePQ || isPurePQTLSConfig(cfg.KineTLSConfig)
-		requirePQ := cfg.KineRequirePQ || purePQ
-		if requirePQ && cfg.KineTLSConfig == nil && cfg.KineDial == nil {
+		if cfg.KineTLSConfig == nil && cfg.KineDial == nil {
 			return nil, fmt.Errorf("quasar coordinator: %w", kine.ErrPQConfigRequired)
 		}
-		if purePQ && cfg.KineTLSConfig != nil {
+		if cfg.KineTLSConfig != nil {
 			for _, cert := range cfg.KineTLSConfig.Certificates {
 				if err := validateMLDSATLSCert(cert); err != nil {
 					return nil, fmt.Errorf("quasar coordinator: %w", err)
@@ -658,13 +661,13 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 		ownedKine = kine.NewStore(kine.Config{
 			Endpoints: cfg.Endpoints,
 			TLSConfig: cfg.KineTLSConfig,
-			RequirePQ: requirePQ,
-			PurePQ:    purePQ,
+			RequirePQ: true,
+			PurePQ:    true,
 			Dial:      cfg.KineDial,
 		})
 		store = ownedKine
 		if stateStore == nil {
-			stateStore = newKineStateStore(cfg.Endpoints, cfg.KineDial, cfg.KineTLSConfig, requirePQ, purePQ, cfg.Authority)
+			stateStore = newKineStateStore(cfg.Endpoints, cfg.KineDial, cfg.KineTLSConfig, true, true, cfg.Authority)
 			ownsState = true
 		}
 	} else {

@@ -30,9 +30,6 @@ func RegisterErasureCodingTask() {
 	// Create configuration instance
 	config := NewDefaultConfig()
 
-	// Create shared gRPC dial option using TLS configuration
-	dialOpt := security.LoadClientTLS(util.GetViper(), "grpc.worker")
-
 	// Create complete task definition
 	taskDef := &base.TaskDefinition{
 		Type:         types.TaskTypeErasureCoding,
@@ -51,6 +48,7 @@ func RegisterErasureCodingTask() {
 			if len(params.Sources) == 0 {
 				return nil, fmt.Errorf("at least one source is required for erasure coding task")
 			}
+			dialOpt := security.LoadClientTLS(util.GetViper(), "grpc.worker")
 			return NewErasureCodingTask(
 				fmt.Sprintf("erasure_coding-%d", params.VolumeId),
 				params.Sources[0].Node, // Use first source node

@@ -29,9 +29,6 @@ func init() {
 func RegisterECBalanceTask() {
 	cfg := NewDefaultConfig()
 
-	// Create shared gRPC dial option using TLS configuration
-	dialOpt := security.LoadClientTLS(util.GetViper(), "grpc.worker")
-
 	// Create complete task definition
 	taskDef := &base.TaskDefinition{
 		Type:         types.TaskTypeECBalance,
@@ -47,6 +44,7 @@ func RegisterECBalanceTask() {
 			if params == nil {
 				return nil, fmt.Errorf("task parameters are required")
 			}
+			dialOpt := security.LoadClientTLS(util.GetViper(), "grpc.worker")
 			return NewECBalanceTask(
 				fmt.Sprintf("ec_balance-%d", params.VolumeId),
 				params.VolumeId,
