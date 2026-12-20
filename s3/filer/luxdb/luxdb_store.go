@@ -41,6 +41,7 @@ func init() {
 // LuxDBStore is a filer.FilerStore backed by a luxfi/database.Database.
 type LuxDBStore struct {
 	db database.Database
+	gc groupCommitter
 }
 
 func (store *LuxDBStore) GetName() string {
@@ -132,7 +133,7 @@ func (store *LuxDBStore) InsertEntry(ctx context.Context, entry *filer.Entry) (e
 		value = s3_util.MaybeGzipData(value)
 	}
 
-	if err = store.db.Put(key, value); err != nil {
+	if err = store.gc.submit(store.db, gcOp{key: key, value: value}); err != nil {
 		return fmt.Errorf("persisting %s : %v", entry.FullPath, err)
 	}
 
@@ -203,7 +204,7 @@ func (store *LuxDBStore) FindEntry(ctx context.Context, fullpath s3_util.FullPat
 func (store *LuxDBStore) DeleteEntry(ctx context.Context, fullpath s3_util.FullPath) (err error) {
 	key := genKey(fullpath.DirAndName())
 
-	if err = store.db.Delete(key); err != nil {
+	if err = store.gc.submit(store.db, gcOp{key: key, del: true}); err != nil {
 		return fmt.Errorf("delete %s : %v", fullpath, err)
 	}
 
@@ -301,10 +302,11 @@ func (store *LuxDBStore) ListDirectoryPrefixedEntries(ctx context.Context, dirPa
 	return lastFileName, err
 }
 
-func genKey(dirPath, fileName string) (key []byte) {
-	key = []byte(dirPath)
-	key = append(key, DIR_FILE_SEPARATOR)
-	key = append(key, []byte(fileName)...)
+func genKey(dirPath, fileName string) []byte {
+	key := make([]byte, len(dirPath)+1+len(fileName))
+	copy(key, dirPath)
+	key[len(dirPath)] = DIR_FILE_SEPARATOR
+	copy(key[len(dirPath)+1:], fileName)
 	return key
 }
 

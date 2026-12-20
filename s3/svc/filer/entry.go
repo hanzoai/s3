@@ -17,6 +17,9 @@
 package filer
 
 import (
+	"bytes"
+	"strings"
+
 	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 )
@@ -75,7 +78,7 @@ func fuseAttrToWire(a *filer_pb.FuseAttributes) []byte {
 func fuseAttrFromWire(v filerwire.FuseAttributes) *filer_pb.FuseAttributes {
 	groups := make([]string, v.GroupNameLen())
 	for i := range groups {
-		groups[i] = v.GroupName(i)
+		groups[i] = strings.Clone(v.GroupName(i))
 	}
 	return &filer_pb.FuseAttributes{
 		FileSize:      v.FileSize(),
@@ -84,12 +87,12 @@ func fuseAttrFromWire(v filerwire.FuseAttributes) *filer_pb.FuseAttributes {
 		Uid:           v.Uid(),
 		Gid:           v.Gid(),
 		Crtime:        v.Crtime(),
-		Mime:          v.Mime(),
+		Mime:          strings.Clone(v.Mime()),
 		TtlSec:        v.TtlSec(),
-		UserName:      v.UserName(),
+		UserName:      strings.Clone(v.UserName()),
 		GroupName:     groups,
-		SymlinkTarget: v.SymlinkTarget(),
-		Md5:           v.Md5(),
+		SymlinkTarget: strings.Clone(v.SymlinkTarget()),
+		Md5:           bytes.Clone(v.Md5()),
 		Rdev:          v.Rdev(),
 		Inode:         v.Inode(),
 		Ctime:         v.Ctime(),
@@ -126,17 +129,17 @@ func fileChunkToWire(c *filer_pb.FileChunk) []byte {
 
 func fileChunkFromWire(v filerwire.FileChunk) *filer_pb.FileChunk {
 	c := &filer_pb.FileChunk{
-		FileId:          v.FileID(),
+		FileId:          strings.Clone(v.FileID()),
 		Offset:          v.Offset(),
 		Size:            v.Size(),
 		ModifiedTsNs:    v.ModifiedTsNs(),
-		ETag:            v.ETag(),
-		SourceFileId:    v.SourceFileID(),
-		CipherKey:       v.CipherKey(),
+		ETag:            strings.Clone(v.ETag()),
+		SourceFileId:    strings.Clone(v.SourceFileID()),
+		CipherKey:       bytes.Clone(v.CipherKey()),
 		IsCompressed:    v.IsCompressed(),
 		IsChunkManifest: v.IsChunkManifest(),
 		SseType:         filer_pb.SSEType(v.SseType()),
-		SseMetadata:     v.SseMetadata(),
+		SseMetadata:     bytes.Clone(v.SseMetadata()),
 	}
 	if v.HasFid() {
 		c.Fid = fileIDFromWire(v.Fid())
@@ -164,9 +167,9 @@ func remoteEntryToWire(r *filer_pb.RemoteEntry) []byte {
 
 func remoteEntryFromWire(v filerwire.RemoteEntry) *filer_pb.RemoteEntry {
 	return &filer_pb.RemoteEntry{
-		StorageName:       v.StorageName(),
+		StorageName:       strings.Clone(v.StorageName()),
 		LastLocalSyncTsNs: v.LastLocalSyncTsNs(),
-		RemoteETag:        v.RemoteETag(),
+		RemoteETag:        strings.Clone(v.RemoteETag()),
 		RemoteMtime:       v.RemoteMtime(),
 		RemoteSize:        v.RemoteSize(),
 	}
@@ -221,11 +224,11 @@ func EntryFromWire(buf []byte) (*filer_pb.Entry, error) {
 // view — shared by EntryFromWire and any response converter carrying an Entry.
 func entryFromView(v filerwire.Entry) *filer_pb.Entry {
 	e := &filer_pb.Entry{
-		Name:               v.Name(),
+		Name:               strings.Clone(v.Name()),
 		IsDirectory:        v.IsDirectory(),
-		HardLinkId:         v.HardLinkID(),
+		HardLinkId:         bytes.Clone(v.HardLinkID()),
 		HardLinkCounter:    v.HardLinkCounter(),
-		Content:            v.Content(),
+		Content:            bytes.Clone(v.Content()),
 		Quota:              v.Quota(),
 		WormEnforcedAtTsNs: v.WormEnforcedAtTsNs(),
 	}
@@ -242,7 +245,7 @@ func entryFromView(v filerwire.Entry) *filer_pb.Entry {
 		e.Extended = make(map[string][]byte, n)
 		for i := 0; i < n; i++ {
 			kv := v.Extended(i)
-			e.Extended[kv.Key()] = kv.Value()
+			e.Extended[strings.Clone(kv.Key())] = bytes.Clone(kv.Value())
 		}
 	}
 	if v.HasRemoteEntry() {

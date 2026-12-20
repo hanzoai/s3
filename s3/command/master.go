@@ -308,7 +308,11 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 	} else {
 		glog.V(0).Infof("Start Hanzo S3 Master %s ZAP transport (unary+streaming; plaintext, set grpc.master.cert/.key for PQ-TLS) at %s", version.Version(), masterZapAddr)
 	}
-	grace.OnInterrupt(func() { masterZapSrv.Close() })
+	pb.RegisterLocalMasterClient(grpcPort, s3server.NewLocalMasterClient(ms, myMasterAddress), *masterOption.ip, *masterOption.ipBind)
+	grace.OnInterrupt(func() {
+		pb.UnregisterLocalMasterClient(grpcPort)
+		masterZapSrv.Close()
+	})
 
 	go ms.MasterClient.KeepConnectedToMaster(context.Background())
 
@@ -367,6 +371,7 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 	grace.OnReload(ms.Reload)
 	if masterOption.shutdownCtx != nil {
 		<-masterOption.shutdownCtx.Done()
+		pb.UnregisterLocalMasterClient(grpcPort)
 		ms.Shutdown()
 	} else {
 		select {}

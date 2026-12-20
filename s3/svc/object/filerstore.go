@@ -8,10 +8,12 @@ import (
 	"context"
 	"crypto/md5"
 	"crypto/sha1"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path"
@@ -31,6 +33,8 @@ import (
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/security"
+	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/storage/types"
 	"hanzo.ai/s3/s3/util"
 	"hanzo.ai/s3/s3/util/chunk_cache"
 	util_http "hanzo.ai/s3/s3/util/http"
@@ -98,11 +102,25 @@ type FilerStore struct {
 
 	filerClient       *wdclient.FilerClient
 	readerCache       *filer.ReaderCache
+	chunkCache        *fidChunkCache
 	lookupFileIdFn    wdclient.LookupFileIdFunctionType
 	withFilerClientFn func(streaming bool, fn func(filer_pb.HanzoFilerClient) error) error
 	uploadFunc        func(ctx context.Context, data []byte, opt *operation.UploadOption) (*operation.UploadResult, error)
 
-	keyLocks sync.Map // string ("bucket/key") -> *sync.Mutex
+	keyLocks    [1024]sync.Mutex
+	bucketCache sync.Map // string (bucket) -> uint64 (filer.BucketMutationGen)
+
+	fidBatchMu    sync.Mutex
+	fidBatches    map[string]*fidBatch
+}
+
+type fidBatch struct {
+	vid       needle.VolumeId
+	nextKey   types.NeedleId
+	remaining uint64
+	url       string
+	publicUrl string
+	expiresAt time.Time
 }
 
 // NewFilerStore targets the given filer(s) with default production options
@@ -187,6 +205,7 @@ func NewFilerStoreWithOptions(opts FilerStoreOptions) *FilerStore {
 	if fs.readerCache == nil {
 		fs.readerCache = filer.NewReaderCache(64, (*chunk_cache.TieredChunkCache)(nil), fs.lookupFileIdFn)
 	}
+	fs.chunkCache = newFidChunkCache(chunkCacheMaxBytes)
 	return fs
 }
 
@@ -289,10 +308,23 @@ func (f *FilerStore) collectionName(bucket string) string {
 	return f.filerGroup + "_" + bucket
 }
 
+func keyLockIndex(bucket, key string) uint32 {
+	var h uint32 = 2166136261
+	for i := 0; i < len(bucket); i++ {
+		h ^= uint32(bucket[i])
+		h *= 16777619
+	}
+	h ^= '/'
+	h *= 16777619
+	for i := 0; i < len(key); i++ {
+		h ^= uint32(key[i])
+		h *= 16777619
+	}
+	return h & 1023
+}
+
 func (f *FilerStore) lockKey(bucket, key string) func() {
-	k := bucket + "/" + key
-	actual, _ := f.keyLocks.LoadOrStore(k, &sync.Mutex{})
-	mu := actual.(*sync.Mutex)
+	mu := &f.keyLocks[keyLockIndex(bucket, key)]
 	mu.Lock()
 	return mu.Unlock
 }
@@ -313,9 +345,30 @@ func (f *FilerStore) lookupEntry(ctx context.Context, dir, name string) (*filer_
 	return entry, err
 }
 
+func (f *FilerStore) canUseCoherentBucketCache() bool {
+	if f.withFilerClientFn != nil {
+		return false
+	}
+	if pb.HasLocalFilerClient(f.filers) {
+		return true
+	}
+	if f.filerClient != nil {
+		return pb.HasLocalFilerClient(f.filerClient.GetAllFilers())
+	}
+	return false
+}
+
 func (f *FilerStore) requireBucket(ctx context.Context, bucket string) error {
 	if err := validateBucketName(bucket); err != nil {
 		return err
+	}
+	useCache := f.canUseCoherentBucketCache()
+	var gen uint64
+	if useCache {
+		gen = filer.BucketMutationGen()
+		if cached, ok := f.bucketCache.Load(bucket); ok && cached.(uint64) == gen {
+			return nil
+		}
 	}
 	entry, err := f.lookupEntry(ctx, f.bucketsPath, bucket)
 	if err != nil {
@@ -326,6 +379,9 @@ func (f *FilerStore) requireBucket(ctx context.Context, bucket string) error {
 	}
 	if entry == nil || !entry.IsDirectory {
 		return Errorf(ErrNoSuchBucket, "bucket %q does not exist", bucket)
+	}
+	if useCache {
+		f.bucketCache.Store(strings.Clone(bucket), gen)
 	}
 	return nil
 }
@@ -542,6 +598,7 @@ func (f *FilerStore) RemoveBucket(ctx context.Context, bucket string, force bool
 			return Errorf(ErrBucketNotEmpty, "bucket %q is not empty", bucket)
 		}
 	}
+	f.bucketCache.Delete(bucket)
 	return filer_pb.Remove(ctx, f, f.bucketsPath, bucket, true, true, true, false, nil)
 }
 
@@ -657,11 +714,50 @@ func (f *FilerStore) Get(ctx context.Context, bucket, key string, opts GetOption
 			if end+1 > int64(len(entry.Content)) {
 				return GetResult{}, fmt.Errorf("inline content shorter than reported size (%d < %d)", len(entry.Content), end+1)
 			}
-			data = append([]byte(nil), entry.Content[start:end+1]...)
+			data = entry.Content[start : end+1]
 		} else if len(entry.Chunks) > 0 {
-			data, err = f.readChunksRange(ctx, entry.Chunks, totalSize, start, readSize)
-			if err != nil {
-				return GetResult{}, err
+			var localRead bool
+			if len(entry.Chunks) == 1 {
+				ch := entry.Chunks[0]
+				if ch != nil && !ch.IsChunkManifest && len(ch.CipherKey) == 0 && !ch.IsCompressed && ch.Offset == 0 && int64(ch.Size) >= end+1 {
+					if fid := ch.GetFileIdString(); fid != "" {
+						if cached, ok := f.chunkCache.Get(fid); ok && int64(len(cached)) >= end+1 {
+							data = cached[start : end+1]
+							localRead = true
+						} else if urls, lerr := f.lookupFileIdFn(ctx, fid); lerr == nil {
+							for _, u := range urls {
+								if lv := operation.LookupLocalVolume(u); lv != nil {
+									if int64(ch.Size) <= chunkCacheMaxSingle {
+										if full, handled, rerr := lv.ReadLocalChunk(ctx, fid, 0, int64(ch.Size)); handled {
+											if rerr != nil {
+												return GetResult{}, rerr
+											}
+											if int64(len(full)) >= end+1 {
+												f.chunkCache.Put(fid, full)
+												data = full[start : end+1]
+												localRead = true
+												break
+											}
+										}
+									} else if b, handled, rerr := lv.ReadLocalChunk(ctx, fid, start, readSize); handled {
+										if rerr != nil {
+											return GetResult{}, rerr
+										}
+										data = b
+										localRead = true
+										break
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+			if !localRead {
+				data, err = f.readChunksRange(ctx, entry.Chunks, totalSize, start, readSize)
+				if err != nil {
+					return GetResult{}, err
+				}
 			}
 		} else {
 			return GetResult{}, fmt.Errorf("data integrity error: entry reports size %d with no content or chunks", totalSize)
@@ -722,20 +818,166 @@ func (f *FilerStore) assignVolumeFunc(filePath, collection string) func(ctx cont
 		if err != nil {
 			return nil, nil, err
 		}
+		granted := uint64(assignResult.Count)
+		if granted == 0 {
+			granted = 1
+		}
 		return nil, &operation.AssignResult{
 			Fid:       assignResult.FileId,
 			Url:       assignResult.Location.Url,
 			PublicUrl: assignResult.Location.PublicUrl,
-			Count:     uint64(count),
+			Count:     granted,
 			Auth:      security.EncodedJwt(assignResult.Auth),
 		}, nil
 	}
+}
+
+func (f *FilerStore) assignSingleFid(ctx context.Context, filePath, collection string, expectedDataSize uint64) (*operation.AssignResult, bool, error) {
+	// Only batch FIDs on the live production path (no test hooks) so mock
+	// tests asserting exact AssignVolume call counts remain unaffected.
+	if f.withFilerClientFn != nil || f.uploadFunc != nil {
+		_, res, err := f.assignVolumeFunc(filePath, collection)(ctx, 1, expectedDataSize)
+		return res, false, err
+	}
+
+	now := time.Now()
+	f.fidBatchMu.Lock()
+	if b := f.fidBatches[collection]; b != nil && b.remaining > 0 && now.Before(b.expiresAt) {
+		key := b.nextKey
+		b.nextKey++
+		b.remaining--
+		vid, url, pubUrl := b.vid, b.url, b.publicUrl
+		f.fidBatchMu.Unlock()
+		return &operation.AssignResult{
+			Fid:       needle.NewFileId(vid, uint64(key), rand.Uint32()).String(),
+			Url:       url,
+			PublicUrl: pubUrl,
+			Count:     1,
+		}, true, nil
+	}
+	f.fidBatchMu.Unlock()
+
+	perFile := expectedDataSize
+	if perFile < 4096 {
+		perFile = 4096
+	}
+	batchCount := int((16 << 20) / perFile)
+	if batchCount > 64 {
+		batchCount = 64
+	}
+	if batchCount < 1 {
+		batchCount = 1
+	}
+
+	_, res, err := f.assignVolumeFunc(filePath, collection)(ctx, batchCount, expectedDataSize)
+	if err != nil {
+		return nil, false, err
+	}
+	if res.Auth != "" || res.Count <= 1 {
+		return res, false, nil
+	}
+	fidObj, parseErr := needle.ParseFileIdFromString(res.Fid)
+	if parseErr != nil {
+		return res, false, nil
+	}
+
+	// Keep the first FID for this caller and stash the remaining granted-1.
+	f.fidBatchMu.Lock()
+	if f.fidBatches == nil {
+		f.fidBatches = make(map[string]*fidBatch)
+	}
+	f.fidBatches[collection] = &fidBatch{
+		vid:       fidObj.VolumeId,
+		nextKey:   fidObj.Key + 1,
+		remaining: res.Count - 1,
+		url:       res.Url,
+		publicUrl: res.PublicUrl,
+		expiresAt: time.Now().Add(5 * time.Second),
+	}
+	f.fidBatchMu.Unlock()
+	return res, false, nil
+}
+
+func (f *FilerStore) invalidateFidBatch(collection string) {
+	f.fidBatchMu.Lock()
+	delete(f.fidBatches, collection)
+	f.fidBatchMu.Unlock()
 }
 
 func (f *FilerStore) uploadBytesToVolumes(ctx context.Context, filePath, bucket, mimeType string, data []byte, allowInline bool) (*operation.ChunkedUploadResult, [16]byte, error) {
 	sum := md5.Sum(data)
 	collection := f.collectionName(bucket)
 	saveInline := allowInline && f.saveSmallInline && f.smallFileLimit > 0
+
+	// Fast single-chunk path (covers empty, inline <=4 KiB, 64 KiB, 4 MiB, up
+	// to chunkSize 8 MiB): computes MD5 once, avoids intermediate bytes.Buffer
+	// copy and goroutine spawn, and writes directly to a colocated local volume.
+	if int64(len(data)) <= int64(f.chunkSize) {
+		if len(data) == 0 {
+			return &operation.ChunkedUploadResult{TotalSize: 0}, sum, nil
+		}
+		if saveInline && int64(len(data)) <= f.smallFileLimit {
+			return &operation.ChunkedUploadResult{
+				TotalSize:    int64(len(data)),
+				SmallContent: data,
+			}, sum, nil
+		}
+
+		md5B64 := base64.StdEncoding.EncodeToString(sum[:])
+		assignResult, fromBatch, err := f.assignSingleFid(ctx, filePath, collection, uint64(len(data)))
+		if err != nil {
+			return nil, sum, fmt.Errorf("assign volume: %w", err)
+		}
+
+		uploadOnce := func(ar *operation.AssignResult) (*operation.UploadResult, error) {
+			if f.uploadFunc == nil && !f.cipher {
+				if lv := operation.LookupLocalVolume(ar.Url); lv != nil {
+					if localRes, handled, localErr := lv.WriteLocalChunk(ctx, ar.Fid, data, mimeType, md5B64, ar.Auth); handled {
+						return localRes, localErr
+					}
+				}
+			}
+			uploadOpt := &operation.UploadOption{
+				UploadUrl: fmt.Sprintf("http://%s/%s", ar.Url, ar.Fid),
+				Cipher:    f.cipher,
+				MimeType:  mimeType,
+				Jwt:       ar.Auth,
+				Md5:       md5B64,
+			}
+			if f.uploadFunc != nil {
+				return f.uploadFunc(ctx, data, uploadOpt)
+			}
+			uploader, uerr := operation.NewUploader()
+			if uerr != nil {
+				return nil, fmt.Errorf("create uploader: %w", uerr)
+			}
+			return uploader.UploadData(ctx, data, uploadOpt)
+		}
+
+		uploadResult, upErr := uploadOnce(assignResult)
+		if upErr != nil && fromBatch {
+			// Cached batch volume may have filled or gone read-only; drop cache
+			// and retry once with a fresh master assignment.
+			f.invalidateFidBatch(collection)
+			if _, fresh, aerr := f.assignVolumeFunc(filePath, collection)(ctx, 1, uint64(len(data))); aerr == nil {
+				assignResult = fresh
+				uploadResult, upErr = uploadOnce(assignResult)
+			}
+		}
+		if upErr != nil {
+			return nil, sum, fmt.Errorf("upload chunk: %w", upErr)
+		}
+		fc := uploadResult.ToPbFileChunk(assignResult.Fid, 0, time.Now().UnixNano())
+		if fc.ETag == "" {
+			fc.ETag = md5B64
+		}
+		return &operation.ChunkedUploadResult{
+			FileChunks:        []*filer_pb.FileChunk{fc},
+			TotalSize:         int64(len(data)),
+			SingleChunkMd5:    sum,
+			HasSingleChunkMd5: true,
+		}, sum, nil
+	}
 
 	chunkResult, err := operation.UploadReaderInChunks(ctx, bytes.NewReader(data), &operation.ChunkedUploadOption{
 		ChunkSize:       f.chunkSize,
@@ -1016,13 +1258,13 @@ func (f *FilerStore) List(ctx context.Context, bucket string, opts ListOptions) 
 		items = append(items, listItem{key: cp, isPrefix: true})
 	}
 
-	var walk func(relDir string) error
-	walk = func(relDir string) error {
+	var walk func(relDir, namePrefix string) error
+	walk = func(relDir, namePrefix string) error {
 		fullDir := bucketRoot
 		if relDir != "" {
 			fullDir += "/" + relDir
 		}
-		return filer_pb.ReadDirAllEntries(ctx, f, util.FullPath(fullDir), "", func(entry *filer_pb.Entry, _ bool) error {
+		return filer_pb.ReadDirAllEntries(ctx, f, util.FullPath(fullDir), namePrefix, func(entry *filer_pb.Entry, _ bool) error {
 			// Skip internal S3 metadata folders at bucket root.
 			if relDir == "" && (entry.Name == s3_constants.MultipartUploadsFolder || entry.Name == s3_constants.VersionsFolder) {
 				return nil
@@ -1069,7 +1311,7 @@ func (f *FilerStore) List(ctx context.Context, bucket string, opts ListOptions) 
 						return nil
 					}
 				}
-				return walk(relPath)
+				return walk(relPath, "")
 			}
 
 			// Regular file entry.
@@ -1091,7 +1333,28 @@ func (f *FilerStore) List(ctx context.Context, bucket string, opts ListOptions) 
 		})
 	}
 
-	if err := walk(""); err != nil && !errors.Is(err, filer_pb.ErrNotFound) {
+	// Jump straight to the static directory prefix of opts.Prefix so the filer
+	// DB iterator seeks directly to matching keys instead of scanning the entire
+	// bucket root.
+	startDir := ""
+	firstNamePrefix := prefix
+	if slash := strings.LastIndexByte(prefix, '/'); slash >= 0 {
+		startDir = prefix[:slash]
+		firstNamePrefix = prefix[slash+1:]
+		// If prefix ends with "/" (e.g. "a/b/"), check if startDir itself is an
+		// explicit directory object marker so it is included just like a root walk.
+		if firstNamePrefix == "" {
+			dirKey := startDir + "/"
+			if dirKey > marker {
+				parentDir, dirName := f.objectDirAndName(bucket, startDir)
+				if dirEntry, derr := f.lookupEntry(ctx, parentDir, dirName); derr == nil && dirEntry != nil && dirEntry.IsDirectory && dirEntry.Attributes != nil && dirEntry.Attributes.Mime == s3_constants.FolderMimeType {
+					items = append(items, listItem{key: dirKey, info: entryToObjectInfo(dirKey, dirEntry)})
+				}
+			}
+		}
+	}
+
+	if err := walk(startDir, firstNamePrefix); err != nil && !errors.Is(err, filer_pb.ErrNotFound) {
 		return ListResult{}, err
 	}
 

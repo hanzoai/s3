@@ -196,7 +196,12 @@ var masterPool = transport.NewPool(DialMasterZapAddr)
 // option, and the pool already (re)dials lazily. ctx is honored by the per-RPC
 // calls fn issues. This is the master analogue of WithGrpcFilerClient.
 func WithMasterClient(ctx context.Context, streamingMode bool, masterAddr ServerAddress, grpcDialOption DialOption, waitForReady bool, fn func(client master_pb.HanzoClient) error) error {
-	_, _, _, _ = ctx, streamingMode, grpcDialOption, waitForReady
+	_, _, _ = ctx, grpcDialOption, waitForReady
+	if !streamingMode {
+		if local := resolveLocalMasterClient(masterAddr); local != nil {
+			return fn(local)
+		}
+	}
 	return masterPool.With(masterAddr.ToMasterZapAddress(), func(conn transport.Conn) error {
 		return fn(master.New(conn, nil))
 	})
@@ -233,8 +238,17 @@ func WithVolumeServerClient(streamingMode bool, volumeServer ServerAddress, grpc
 // WithOneOfGrpcMasterClients tries each master address in turn over the ZAP
 // transport, returning on the first that runs fn without error.
 func WithOneOfGrpcMasterClients(streamingMode bool, masterGrpcAddresses map[string]ServerAddress, grpcDialOption DialOption, fn func(client master_pb.HanzoClient) error) (err error) {
-	_, _ = streamingMode, grpcDialOption
+	_ = grpcDialOption
 	for _, masterAddress := range masterGrpcAddresses {
+		if !streamingMode {
+			if local := resolveLocalMasterClient(masterAddress); local != nil {
+				err = fn(local)
+				if err == nil {
+					return nil
+				}
+				continue
+			}
+		}
 		err = masterPool.With(masterAddress.ToMasterZapAddress(), func(conn transport.Conn) error {
 			return fn(master.New(conn, nil))
 		})
@@ -303,7 +317,12 @@ var filerPool = transport.NewPool(dialFilerZapAddr)
 // compatibility; the ZAP path needs neither a streaming flag (every stream is a
 // transport stream) nor a dial option. The connection is closed when fn returns.
 func WithGrpcFilerClient(streamingMode bool, signature int32, filerAddress ServerAddress, grpcDialOption DialOption, fn func(client filer_pb.HanzoFilerClient) error) error {
-	_, _, _ = streamingMode, signature, grpcDialOption
+	_, _ = signature, grpcDialOption
+	if !streamingMode {
+		if local := resolveLocalFilerClient(filerAddress); local != nil {
+			return fn(local)
+		}
+	}
 	return filerPool.With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
 		client, err := NewVerifiedZapFilerClient(conn)
 		if err != nil {
@@ -316,8 +335,17 @@ func WithGrpcFilerClient(streamingMode bool, signature int32, filerAddress Serve
 // WithOneOfGrpcFilerClients tries each filer address in turn over the ZAP
 // transport, returning on the first that runs fn without error.
 func WithOneOfGrpcFilerClients(streamingMode bool, filerAddresses []ServerAddress, grpcDialOption DialOption, fn func(client filer_pb.HanzoFilerClient) error) (err error) {
-	_, _ = streamingMode, grpcDialOption
+	_ = grpcDialOption
 	for _, filerAddress := range filerAddresses {
+		if !streamingMode {
+			if local := resolveLocalFilerClient(filerAddress); local != nil {
+				err = fn(local)
+				if err == nil {
+					return nil
+				}
+				continue
+			}
+		}
 		err = filerPool.With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
 			client, verr := NewVerifiedZapFilerClient(conn)
 			if verr != nil {

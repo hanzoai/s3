@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -453,7 +454,7 @@ func (fo *FilerOptions) startFiler() {
 			glog.Fatalf("failed to listen on IAM ZAP port %d: %v", iamPort, iamErr)
 		}
 		iamDispatch := func(env []byte) ([]byte, error) {
-			return iamwire.DispatchHanzoIdentityAccessManagement(iamServer, env)
+			return iamwire.DispatchHanzoIdentityAccessManagement(iamServer, bytes.Clone(env))
 		}
 		// transport.Serve starts its own accept loop and returns the *Server
 		// handle; keep it so Close() can stop the listener on shutdown.
@@ -488,10 +489,12 @@ func (fo *FilerOptions) startFiler() {
 		glog.V(0).Infof("Serving HanzoFiler over native ZAP transport (plaintext; set grpc.filer.cert/.key for PQ-TLS) on port %d", grpcPort)
 	}
 	zapServers = append(zapServers, filerZapSrv)
+	pb.RegisterLocalFilerClient(grpcPort, s3server.NewLocalFilerClient(fs, filerAddress), *fo.ip, *fo.bindIp)
 
 	// stopZapServers closes every ZAP listener (filer + IAM). Server.Close is
 	// idempotent, so the multiple shutdown paths below may all call it safely.
 	stopZapServers := func() {
+		pb.UnregisterLocalFilerClient(grpcPort)
 		glog.V(0).Infof("Stopping filer/IAM ZAP transport servers")
 		for _, s := range zapServers {
 			_ = s.Close()

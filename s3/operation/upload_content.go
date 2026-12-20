@@ -488,6 +488,19 @@ func (uploader *Uploader) doUploadData(ctx context.Context, data []byte, option 
 			MaxAttempts:       option.MaxAttempts,
 		}
 		if option.BytesBuffer == nil {
+			if !contentIsGzipped && !option.IsReplication && len(option.PairMap) == 0 && option.UploadUrl != "" {
+				if lv := LookupLocalVolume(option.UploadUrl); lv != nil {
+					if idx := strings.LastIndexByte(option.UploadUrl, '/'); idx >= 0 && idx+1 < len(option.UploadUrl) {
+						fid := option.UploadUrl[idx+1:]
+						if q := strings.IndexByte(fid, '?'); q >= 0 {
+							fid = fid[:q]
+						}
+						if localRes, handled, localErr := lv.WriteLocalChunk(ctx, fid, data, option.MimeType, option.Md5, option.Jwt); handled {
+							return localRes, localErr
+						}
+					}
+				}
+			}
 			uploadResult, err = uploader.upload_bytes(ctx, data, uploadOpt)
 		} else {
 			uploadResult, err = uploader.upload_content(ctx, func(w io.Writer) (err error) {

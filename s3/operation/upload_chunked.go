@@ -154,7 +154,7 @@ uploadLoop:
 		}
 
 		// For small files at offset 0, store inline instead of uploading
-		if chunkOffset == 0 && opt.SaveSmallInline && dataSize < opt.SmallFileLimit {
+		if chunkOffset == 0 && opt.SaveSmallInline && dataSize <= opt.SmallFileLimit {
 			smallContent := make([]byte, dataSize)
 			n, readErr := io.ReadFull(bytesBuffer, smallContent)
 			chunkBufferPool.Put(bytesBuffer)

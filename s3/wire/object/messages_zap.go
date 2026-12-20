@@ -389,7 +389,7 @@ type GetObjectResponseInput struct {
 
 // NewGetObjectResponse builds a ZAP-encoded GetObjectResponse and returns the bytes.
 func NewGetObjectResponse(in GetObjectResponseInput) []byte {
-	b := zap.NewBuilder(len(in.Data) + 256)
+	b := zap.NewBuilder(len(in.Data) + len(in.ContentType) + len(in.Etag) + len(in.CacheControl) + 512)
 	ob := b.StartObject(getObjectResponseSize)
 	ob.SetBytes(getObjectResponseDataOff, in.Data)
 	ob.SetText(getObjectResponseContentTypeOff, in.ContentType)
@@ -454,7 +454,7 @@ type PutObjectRequestInput struct {
 
 // NewPutObjectRequest builds a ZAP-encoded PutObjectRequest and returns the bytes.
 func NewPutObjectRequest(in PutObjectRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Data) + 256)
+	b := zap.NewBuilder(len(in.Data) + len(in.Bucket) + len(in.Key) + len(in.ContentType) + len(in.CacheControl) + len(in.IfMatch) + len(in.IfNoneMatch) + 512)
 	ob := b.StartObject(putObjectRequestSize)
 	ob.SetText(putObjectRequestBucketOff, in.Bucket)
 	ob.SetText(putObjectRequestKeyOff, in.Key)

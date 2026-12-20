@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"sort"
 	"strings"
 	"time"
@@ -247,7 +248,7 @@ func readMetaList(n int, at func(int) objectwire.MetadataEntry) map[string]strin
 		e := at(i)
 		k := strings.ToLower(strings.TrimSpace(e.Key()))
 		if k != "" {
-			out[k] = e.Value()
+			out[strings.Clone(k)] = strings.Clone(e.Value())
 		}
 	}
 	return out
@@ -319,9 +320,9 @@ func (h handler) PutObject(capBytes, req []byte) ([]byte, error) {
 	meta := readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
 		return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
 	})
-	res, err := h.store.Put(ctx, v.Bucket(), v.Key(), v.Data(), PutOptions{
-		ContentType:  v.ContentType(),
-		CacheControl: v.CacheControl(),
+	res, err := h.store.Put(ctx, strings.Clone(v.Bucket()), strings.Clone(v.Key()), v.Data(), PutOptions{
+		ContentType:  strings.Clone(v.ContentType()),
+		CacheControl: strings.Clone(v.CacheControl()),
 		Metadata:     meta,
 		IfMatch:      v.IfMatch(),
 		IfNoneMatch:  v.IfNoneMatch(),
@@ -365,7 +366,7 @@ func (h handler) MakeBucket(capBytes, req []byte) ([]byte, error) {
 	if _, err := h.authorize(ctx, capBytes, ActionAdmin, v.Bucket(), ""); err != nil {
 		return nil, err
 	}
-	if err := h.store.MakeBucket(ctx, v.Bucket(), v.Region()); err != nil {
+	if err := h.store.MakeBucket(ctx, strings.Clone(v.Bucket()), strings.Clone(v.Region())); err != nil {
 		return nil, err
 	}
 	return objectwire.NewMakeBucketResponse(objectwire.MakeBucketResponseInput{Created: true}), nil
@@ -489,9 +490,9 @@ func (h handler) CreateMultipartUpload(capBytes, req []byte) ([]byte, error) {
 	meta := readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
 		return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
 	})
-	id, err := h.store.CreateMultipartUpload(ctx, v.Bucket(), v.Key(), PutOptions{
-		ContentType:  v.ContentType(),
-		CacheControl: v.CacheControl(),
+	id, err := h.store.CreateMultipartUpload(ctx, strings.Clone(v.Bucket()), strings.Clone(v.Key()), PutOptions{
+		ContentType:  strings.Clone(v.ContentType()),
+		CacheControl: strings.Clone(v.CacheControl()),
 		Metadata:     meta,
 	})
 	if err != nil {
@@ -599,16 +600,25 @@ func (h handler) ListParts(capBytes, req []byte) ([]byte, error) {
 
 // Dispatch returns the HanzoS3Object server dispatch bound to store.
 func Dispatch(store ObjectStore, opts ...ServerOption) transport.Dispatch {
+	h := newHandler(store, opts...)
+	return func(envelope []byte) ([]byte, error) {
+		return objectwire.DispatchHanzoS3Object(h, envelope)
+	}
+}
+
+// CallHandler returns a zero-copy transport.CallHandler bound to store.
+func CallHandler(store ObjectStore, opts ...ServerOption) transport.CallHandler {
+	return objectwire.CallHandlerHanzoS3Object(newHandler(store, opts...))
+}
+
+func newHandler(store ObjectStore, opts ...ServerOption) handler {
 	var cfg serverConfig
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&cfg)
 		}
 	}
-	h := handler{store: store, auth: cfg.authorizer}
-	return func(envelope []byte) ([]byte, error) {
-		return objectwire.DispatchHanzoS3Object(h, envelope)
-	}
+	return handler{store: store, auth: cfg.authorizer}
 }
 
 // validatePurePQServerConfig fails closed unless conf carries FIPS 204 ML-DSA
@@ -675,7 +685,7 @@ func ServePurePQ(network, addr string, store ObjectStore, conf *tls.Config, opts
 	if err != nil {
 		return nil, err
 	}
-	return transport.ListenPurePQ(network, addr, checked, Dispatch(store, opts...))
+	return transport.ListenCallPurePQ(network, addr, checked, CallHandler(store, opts...))
 }
 
 // ServeTLS starts the native ZAP S3 service over PQ-secured TLS (TLS 1.3
@@ -684,13 +694,21 @@ func ServeTLS(network, addr string, store ObjectStore, conf *tls.Config, opts ..
 	if conf == nil {
 		return nil, fmt.Errorf("%w: nil server TLS config", transport.ErrPQRequired)
 	}
-	return transport.ListenTLS(network, addr, conf, Dispatch(store, opts...))
+	ln, err := net.Listen(network, addr)
+	if err != nil {
+		return nil, err
+	}
+	return transport.ServeCall(transport.WrapPQListener(ln, conf), CallHandler(store, opts...)), nil
 }
 
 // Serve starts the native ZAP S3 service over plaintext on network/addr.
 // Loopback/test path only; production mesh uses ServePurePQ / ServeTLS.
 func Serve(network, addr string, store ObjectStore, opts ...ServerOption) (*transport.Server, error) {
-	return transport.Listen(network, addr, Dispatch(store, opts...))
+	ln, err := net.Listen(network, addr)
+	if err != nil {
+		return nil, err
+	}
+	return transport.ServeCall(ln, CallHandler(store, opts...)), nil
 }
 
 // ClientInterface is the typed S3 ZAP client surface that in-cloud drivers
@@ -724,11 +742,37 @@ type ClientInterface interface {
 
 var _ ClientInterface = (*Client)(nil)
 
+// defaultClientLanes is the default adaptive striped TCP/TLS lane count for
+// ZAP object clients. Single-stream C=1 traffic stays pinned to lane 0 for a
+// warm TCP congestion window; concurrent C>=2 traffic stripes across all lanes
+// to saturate multi-core AES-GCM and NIC RSS queues with frame coalescing.
+const defaultClientLanes = 4
+
 // ClientOption configures a ZAP S3 Client.
 type ClientOption func(*clientConfig)
 
 type clientConfig struct {
-	cap []byte
+	cap   []byte
+	lanes int
+}
+
+// WithLanes sets the number of striped TCP/TLS connection lanes used by
+// DialPurePQ, DialTLS, and Dial. Values <= 0 use defaultClientLanes.
+func WithLanes(n int) ClientOption {
+	return func(c *clientConfig) { c.lanes = n }
+}
+
+func resolveClientConfig(opts ...ClientOption) clientConfig {
+	cfg := clientConfig{lanes: defaultClientLanes}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	if cfg.lanes <= 0 {
+		cfg.lanes = defaultClientLanes
+	}
+	return cfg
 }
 
 // WithCredentials attaches S3 AccessKey/SecretKey credentials to every RPC via
@@ -754,23 +798,22 @@ type Client struct {
 	rpc  *objectwire.HanzoS3ObjectClient
 }
 
-func newClientWithOptions(conn transport.Conn, opts ...ClientOption) *Client {
-	var cfg clientConfig
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&cfg)
-		}
-	}
+func newClientWithConfig(conn transport.Conn, cfg clientConfig) *Client {
 	return &Client{conn: conn, rpc: objectwire.NewHanzoS3ObjectClient(conn, cfg.cap)}
 }
 
 // DialPurePQ connects to addr over fail-closed Pure-PQ mTLS (TLS 1.3 +
-// MLKEM1024 + FIPS 204 ML-DSA certificates) and verifies the negotiated state.
+// MLKEM1024 + FIPS 204 ML-DSA certificates) using striped multi-lane
+// connections and verifies the negotiated state.
 func DialPurePQ(network, addr string, conf *tls.Config, opts ...ClientOption) (*Client, error) {
 	if err := validatePurePQClientConfig(conf); err != nil {
 		return nil, err
 	}
-	conn, err := transport.DialPurePQ(network, addr, conf)
+	cfg := resolveClientConfig(opts...)
+	pqConf := transport.PurePQTLSConfig(conf)
+	conn, err := dialAdaptiveStriped(cfg.lanes, func() (transport.Conn, error) {
+		return transport.DialPurePQ(network, addr, pqConf)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -778,13 +821,17 @@ func DialPurePQ(network, addr string, conf *tls.Config, opts ...ClientOption) (*
 		_ = conn.Close()
 		return nil, err
 	}
-	return newClientWithOptions(conn, opts...), nil
+	return newClientWithConfig(conn, cfg), nil
 }
 
 // DialTLS connects to addr over PQ-secured TLS (MLKEM1024 / X25519MLKEM768)
-// and verifies the negotiated PQ curve.
+// using adaptive striped multi-lane connections and verifies the negotiated PQ curve.
 func DialTLS(network, addr string, conf *tls.Config, opts ...ClientOption) (*Client, error) {
-	conn, err := transport.DialTLS(network, addr, conf)
+	cfg := resolveClientConfig(opts...)
+	pqConf := transport.PQTLSConfig(conf)
+	conn, err := dialAdaptiveStriped(cfg.lanes, func() (transport.Conn, error) {
+		return transport.DialTLS(network, addr, pqConf)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -792,21 +839,24 @@ func DialTLS(network, addr string, conf *tls.Config, opts ...ClientOption) (*Cli
 		_ = conn.Close()
 		return nil, err
 	}
-	return newClientWithOptions(conn, opts...), nil
+	return newClientWithConfig(conn, cfg), nil
 }
 
 // Dial connects to addr over plaintext TCP (loopback/test path only).
 func Dial(network, addr string, opts ...ClientOption) (*Client, error) {
-	conn, err := transport.Dial(network, addr)
+	cfg := resolveClientConfig(opts...)
+	conn, err := dialAdaptiveStriped(cfg.lanes, func() (transport.Conn, error) {
+		return transport.Dial(network, addr)
+	})
 	if err != nil {
 		return nil, err
 	}
-	return newClientWithOptions(conn, opts...), nil
+	return newClientWithConfig(conn, cfg), nil
 }
 
 // NewClient wraps an already-established transport.Conn.
 func NewClient(conn transport.Conn, opts ...ClientOption) *Client {
-	return newClientWithOptions(conn, opts...)
+	return newClientWithConfig(conn, resolveClientConfig(opts...))
 }
 
 // Close releases the underlying connection.

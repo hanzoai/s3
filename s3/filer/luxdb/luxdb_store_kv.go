@@ -11,7 +11,7 @@ import (
 
 func (store *LuxDBStore) KvPut(ctx context.Context, key []byte, value []byte) (err error) {
 
-	if err = store.db.Put(key, value); err != nil {
+	if err = store.gc.submit(store.db, gcOp{key: key, value: value}); err != nil {
 		return fmt.Errorf("kv put: %w", err)
 	}
 
@@ -35,7 +35,7 @@ func (store *LuxDBStore) KvGet(ctx context.Context, key []byte) (value []byte, e
 
 func (store *LuxDBStore) KvDelete(ctx context.Context, key []byte) (err error) {
 
-	if err = store.db.Delete(key); err != nil {
+	if err = store.gc.submit(store.db, gcOp{key: key, del: true}); err != nil {
 		return fmt.Errorf("kv delete: %w", err)
 	}
 
