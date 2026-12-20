@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"hanzo.ai/authz"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/iam/providers"
 )
@@ -302,10 +303,11 @@ type JWKS struct {
 
 // JWK represents a JSON Web Key
 type JWK struct {
-	Kty string `json:"kty"` // Key Type (RSA, EC, etc.)
+	Kty string `json:"kty"` // Key Type (AKP, RSA, EC, etc.)
 	Kid string `json:"kid"` // Key ID
 	Use string `json:"use"` // Usage (sig for signature)
-	Alg string `json:"alg"` // Algorithm (RS256, etc.)
+	Alg string `json:"alg"` // Algorithm (ML-DSA-65, RS256, etc.)
+	Pub string `json:"pub"` // AKP public key (base64url, ML-DSA-65)
 	N   string `json:"n"`   // RSA public key modulus
 	E   string `json:"e"`   // RSA public key exponent
 	X   string `json:"x"`   // EC public key x coordinate
@@ -649,7 +651,7 @@ func (p *OIDCProvider) ValidateToken(ctx context.Context, token string) (*provid
 
 	// Get key ID from header
 	kid, ok := parsedToken.Header["kid"].(string)
-	if !ok {
+	if !ok || kid == "" {
 		return nil, fmt.Errorf("missing key ID in JWT header")
 	}
 
@@ -663,6 +665,12 @@ func (p *OIDCProvider) ValidateToken(ctx context.Context, token string) (*provid
 	claims := jwt.MapClaims{}
 	validatedToken, err := jwt.ParseWithClaims(token, claims, func(token *jwt.Token) (interface{}, error) {
 		// Verify signing method
+		// ML-DSA-65 (draft-ietf-cose-dilithium) is what Hanzo IAM signs with;
+		// the key must be the AKP key its own kid names, and the signing method
+		// refuses any other key type.
+		if token.Method == authz.SigningMethodMLDSA65 {
+			return publicKey, nil
+		}
 		switch token.Method.(type) {
 		case *jwt.SigningMethodRSA, *jwt.SigningMethodECDSA:
 			return publicKey, nil
@@ -1023,6 +1031,8 @@ func (p *OIDCProvider) fetchJWKSLocked(ctx context.Context) error {
 // parseJWK converts a JWK to a public key
 func (p *OIDCProvider) parseJWK(key *JWK) (interface{}, error) {
 	switch key.Kty {
+	case authz.KtyAKP:
+		return authz.JWK{Kty: key.Kty, Alg: key.Alg, Use: key.Use, Kid: key.Kid, Pub: key.Pub}.PublicKey()
 	case "RSA":
 		return p.parseRSAKey(key)
 	case "EC":
