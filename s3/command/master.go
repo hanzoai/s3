@@ -234,15 +234,17 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 			glog.Fatalf("quasar kine PQ-TLS config: %v", tlsErr)
 		}
 		qc, err := s3server.NewQuasarCoordinator(s3server.QuasarCoordinatorConfig{
-			Topo:          ms.Topo,
-			Self:          myMasterAddress,
-			Peers:         peers,
-			Endpoints:     qEndpoints,
-			KineTLSConfig: kineTLS,
-			KineRequirePQ: kineRequirePQ,
-			KinePurePQ:    s3server.KinePurePQFromEnv(),
-			LeaseKey:      leaseKey,
-			LeaseTTL:      leaseTTL,
+			Topo:            ms.Topo,
+			Self:            myMasterAddress,
+			Peers:           peers,
+			Endpoints:       qEndpoints,
+			HanzodDomain:    strings.TrimSpace(os.Getenv("HANZO_HA_DOMAIN")),
+			HanzodTokenFile: strings.TrimSpace(os.Getenv("HANZO_HA_TOKEN_FILE")),
+			KineTLSConfig:   kineTLS,
+			KineRequirePQ:   kineRequirePQ,
+			KinePurePQ:      s3server.KinePurePQFromEnv(),
+			LeaseKey:        leaseKey,
+			LeaseTTL:        leaseTTL,
 		})
 		if err != nil {
 			glog.Fatalf("quasar master coordinator init: %v", err)
@@ -269,6 +271,7 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 	}
 	r.HandleFunc("/cluster/status", ms.ClusterStatusHandler).Methods(http.MethodGet, http.MethodHead)
 	r.HandleFunc("/cluster/healthz", ms.ClusterHealthzHandler).Methods(http.MethodGet, http.MethodHead)
+	r.HandleFunc("/cluster/writer", ms.ClusterWriterHandler).Methods(http.MethodGet, http.MethodHead)
 
 	// grpcPort derives the master's ZAP listen port (pb.ZapPort offset); the
 	// master serves its whole service over ZAP — no gRPC listener is opened. The
@@ -383,15 +386,19 @@ func schainEndpoint() string {
 	return strings.TrimSpace(util.GetViper().GetString("master.coordinator.schain_endpoint"))
 }
 
-// resolveQuasarEndpoints returns configured hanzod Quasar (:2379) endpoints from
-// CLI flag, Viper (master.coordinator.quasar_endpoints), or environment
-// (HANZO_QUASAR_ENDPOINTS, HANZO_HA_KINE_ENDPOINTS).
+// resolveQuasarEndpoints returns configured hanzod Quasar endpoints from CLI
+// flag, Viper (master.coordinator.quasar_endpoints), or environment
+// (HANZO_HA_ENDPOINTS, HANZO_HA_URL, HANZO_QUASAR_ENDPOINTS, HANZO_HA_KINE_ENDPOINTS).
 func resolveQuasarEndpoints(flagVal *string) []string {
 	var raw string
 	if flagVal != nil && strings.TrimSpace(*flagVal) != "" {
 		raw = *flagVal
 	} else if v := strings.TrimSpace(util.GetViper().GetString("master.coordinator.quasar_endpoints")); v != "" {
 		raw = v
+	} else if env := strings.TrimSpace(os.Getenv("HANZO_HA_ENDPOINTS")); env != "" {
+		raw = env
+	} else if env := strings.TrimSpace(os.Getenv("HANZO_HA_URL")); env != "" {
+		raw = env
 	} else if env := strings.TrimSpace(os.Getenv("HANZO_QUASAR_ENDPOINTS")); env != "" {
 		raw = env
 	} else if env := strings.TrimSpace(os.Getenv("HANZO_HA_KINE_ENDPOINTS")); env != "" {

@@ -512,10 +512,14 @@ func (m *MemoryQuasarStateStore) Commit(ctx context.Context, key string, expecte
 // over hanzoai/ha (kine.Store -> lease.Elector -> adapters.S3Coordinator).
 type QuasarCoordinatorConfig struct {
 	Topo           *topology.Topology
-	Self           pb.ServerAddress
-	Peers          []pb.ServerAddress
-	Endpoints      []string
-	Store          lease.Store
+	Self            pb.ServerAddress
+	Peers           []pb.ServerAddress
+	Endpoints       []string
+	HanzodEndpoints []string
+	HanzodDomain    string
+	HanzodToken     string
+	HanzodTokenFile string
+	Store           lease.Store
 	StateStore     QuasarStateStore
 	KineDial       func(endpoints []string, dialTimeout time.Duration) (kine.KVClient, error)
 	KineTLSConfig  *tls.Config
@@ -545,6 +549,7 @@ type QuasarCoordinator struct {
 	s3Coord       *adapters.S3Coordinator
 	authority     *quasarha.Authority
 	ownedKine     *kine.Store
+	ownedHanzod   *HanzodStore
 	renewInterval time.Duration
 	now           func() time.Time
 
@@ -606,13 +611,38 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 	}
 
 	var (
-		store      lease.Store
-		ownedKine  *kine.Store
-		stateStore = cfg.StateStore
-		ownsState  bool
+		store       lease.Store
+		ownedKine   *kine.Store
+		ownedHanzod *HanzodStore
+		stateStore  = cfg.StateStore
+		ownsState   bool
 	)
+	hanzodEps := cfg.HanzodEndpoints
+	if len(hanzodEps) == 0 && len(cfg.Endpoints) > 0 && IsHanzodEndpoint(cfg.Endpoints[0]) {
+		hanzodEps = cfg.Endpoints
+	}
 	if cfg.Store != nil {
 		store = cfg.Store
+	} else if len(hanzodEps) > 0 {
+		hs, err := NewHanzodStore(HanzodStoreConfig{
+			Endpoints: hanzodEps,
+			Domain:    cfg.HanzodDomain,
+			Token:     cfg.HanzodToken,
+			TokenFile: cfg.HanzodTokenFile,
+			TLSConfig: cfg.KineTLSConfig,
+			RequirePQ: cfg.KineRequirePQ,
+			PurePQ:    cfg.KinePurePQ,
+			Authority: cfg.Authority,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("quasar coordinator: %w", err)
+		}
+		ownedHanzod = hs
+		store = hs
+		if stateStore == nil {
+			stateStore = hs
+			ownsState = false
+		}
 	} else if len(cfg.Endpoints) > 0 {
 		purePQ := cfg.KinePurePQ || isPurePQTLSConfig(cfg.KineTLSConfig)
 		requirePQ := cfg.KineRequirePQ || purePQ
@@ -661,6 +691,9 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 		if ownedKine != nil {
 			ownedKine.Close()
 		}
+		if ownedHanzod != nil {
+			ownedHanzod.Close()
+		}
 		if ownsState && stateStore != nil {
 			stateStore.Close()
 		}
@@ -671,6 +704,9 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 	if err != nil {
 		if ownedKine != nil {
 			ownedKine.Close()
+		}
+		if ownedHanzod != nil {
+			ownedHanzod.Close()
 		}
 		if ownsState && stateStore != nil {
 			stateStore.Close()
@@ -692,6 +728,7 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 		s3Coord:       s3Coord,
 		authority:     cfg.Authority,
 		ownedKine:     ownedKine,
+		ownedHanzod:   ownedHanzod,
 		renewInterval: renew,
 		now:           nowFn,
 		self:          cfg.Self,
@@ -795,6 +832,9 @@ func (c *QuasarCoordinator) Stop() {
 	c.wg.Wait()
 	if c.ownedKine != nil {
 		c.ownedKine.Close()
+	}
+	if c.ownedHanzod != nil {
+		c.ownedHanzod.Close()
 	}
 	if c.ownsState && c.stateStore != nil {
 		c.stateStore.Close()
