@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -462,7 +463,9 @@ func (s3opt *S3Options) startS3Server() bool {
 	if err != nil {
 		glog.Fatalf("s3 failed to listen on grpc port %d: %v", grpcPort, err)
 	}
-	lifecycleDispatch := s3_lifecyclewire.Dispatch(s3ApiServer)
+	lifecycleDispatch := func(env []byte) ([]byte, error) {
+		return s3_lifecyclewire.Dispatch(s3ApiServer)(bytes.Clone(env))
+	}
 	lifecycleSrv := transport.Serve(grpcL, lifecycleDispatch)
 	if grpcLocalL != nil {
 		_ = transport.Serve(grpcLocalL, lifecycleDispatch)
@@ -477,7 +480,7 @@ func (s3opt *S3Options) startS3Server() bool {
 		glog.Errorf("s3 IAM cache ZAP listener on %s failed to start (S3 unaffected): %v", iamCacheAddr, iamCacheErr)
 	} else {
 		_ = transport.Serve(iamCacheL, func(env []byte) ([]byte, error) {
-			return s3wire.DispatchHanzoS3IamCache(s3ApiServer, env)
+			return s3wire.DispatchHanzoS3IamCache(s3ApiServer, bytes.Clone(env))
 		})
 		glog.V(0).Infof("HanzoS3IamCache ZAP service listening on %s", iamCacheAddr)
 	}

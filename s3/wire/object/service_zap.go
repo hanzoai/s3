@@ -9,9 +9,11 @@
 package objectwire
 
 import (
+	"context"
 	"fmt"
 
 	"zap-proto.io/go/rpc"
+	"zap-proto.io/go/transport"
 )
 
 // Method ordinals for the HanzoS3Object service (stable 1-based wire ids).
@@ -98,13 +100,26 @@ func (c *HanzoS3ObjectClient) SetCapability(capability []byte) {
 
 func (c *HanzoS3ObjectClient) invoke(method uint32, name string, target uint32, payload []byte) (rpc.Promise, []byte, error) {
 	p := rpc.Promise{ID: c.ch.NextPromiseID()}
-	resp, err := c.ch.Call(rpc.BuildRequest(rpc.Call{
+	call := rpc.Call{
 		Method:    method,
 		PromiseID: p.ID,
 		Target:    target,
 		Cap:       c.cap,
 		Payload:   payload,
-	}))
+	}
+	var (
+		resp rpc.Response
+		err  error
+	)
+	if dc, ok := c.ch.(interface {
+		CallDirect(context.Context, rpc.Call) (rpc.Response, error)
+	}); ok {
+		resp, err = dc.CallDirect(context.Background(), call)
+	} else if conn, ok := c.ch.(transport.Conn); ok {
+		resp, err = transport.CallDirect(context.Background(), conn, call)
+	} else {
+		resp, err = c.ch.Call(rpc.BuildRequest(call))
+	}
 	if err != nil {
 		return p, nil, err
 	}
@@ -199,25 +214,11 @@ type HanzoS3ObjectHandler interface {
 	ListParts(cap, req []byte) ([]byte, error)
 }
 
-func respond(promiseID uint32, body []byte, err error) []byte {
-	if err != nil {
-		status := uint32(rpc.StatusInternal)
-		if se, ok := err.(StatusError); ok {
-			status = se.RPCStatus()
-		}
-		return rpc.BuildResponse(status, promiseID, []byte(err.Error()))
-	}
-	return rpc.BuildResponse(rpc.StatusOK, promiseID, body)
-}
-
-// DispatchHanzoS3Object decodes a Call envelope, routes it by method ordinal to
-// h, and returns the response envelope. An unknown ordinal yields StatusNotFound.
-func DispatchHanzoS3Object(h HanzoS3ObjectHandler, envelope []byte) ([]byte, error) {
-	call, err := rpc.ParseRequest(envelope)
-	if err != nil {
-		return nil, err
-	}
-	var body []byte
+func dispatchCall(h HanzoS3ObjectHandler, call rpc.Call) (uint32, []byte) {
+	var (
+		body []byte
+		err  error
+	)
 	switch call.Method {
 	case HanzoS3ObjectGetObjectOrdinal:
 		body, err = h.GetObject(call.Cap, call.Payload)
@@ -248,7 +249,33 @@ func DispatchHanzoS3Object(h HanzoS3ObjectHandler, envelope []byte) ([]byte, err
 	case HanzoS3ObjectListPartsOrdinal:
 		body, err = h.ListParts(call.Cap, call.Payload)
 	default:
-		return rpc.BuildResponse(rpc.StatusNotFound, call.PromiseID, nil), nil
+		return rpc.StatusNotFound, nil
 	}
-	return respond(call.PromiseID, body, err), nil
+	if err != nil {
+		status := uint32(rpc.StatusInternal)
+		if se, ok := err.(StatusError); ok {
+			status = se.RPCStatus()
+		}
+		return status, []byte(err.Error())
+	}
+	return rpc.StatusOK, body
+}
+
+// CallHandlerHanzoS3Object returns a zero-copy transport.CallHandler that
+// dispatches directly to h without intermediate request/response envelope copies.
+func CallHandlerHanzoS3Object(h HanzoS3ObjectHandler) transport.CallHandler {
+	return func(call rpc.Call) (uint32, []byte) {
+		return dispatchCall(h, call)
+	}
+}
+
+// DispatchHanzoS3Object decodes a Call envelope, routes it by method ordinal to
+// h, and returns the response envelope. An unknown ordinal yields StatusNotFound.
+func DispatchHanzoS3Object(h HanzoS3ObjectHandler, envelope []byte) ([]byte, error) {
+	call, err := rpc.ParseRequest(envelope)
+	if err != nil {
+		return nil, err
+	}
+	status, body := dispatchCall(h, call)
+	return rpc.BuildResponse(status, call.PromiseID, body), nil
 }

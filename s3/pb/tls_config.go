@@ -1,6 +1,7 @@
 package pb
 
 import (
+	"bytes"
 	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
@@ -413,6 +414,17 @@ func DialZap(addr, component string) (transport.Conn, error) {
 // X25519MLKEM768 via transport.ListenStreamTLS) otherwise. When RequirePQ() or
 // PurePQ() is active and certs are missing or invalid, it fails closed.
 func ListenStreamZap(addr, component string, dispatch transport.Dispatch, stream transport.StreamHandler) (srv *transport.Server, pqTLS bool, err error) {
+	// zap-proto v1.9.10 recycles inbound request frame buffers as soon as
+	// dispatch returns, while generated wire views return unsafe.String slices
+	// into the frame. Clone the envelope once for internal control-plane
+	// services (master, filer, volume) so decoded strings that outlive the RPC
+	// (e.g. Volume.Collection, Filer Entry metadata) never alias recycled memory.
+	if dispatch != nil {
+		orig := dispatch
+		dispatch = func(env []byte) ([]byte, error) {
+			return orig(bytes.Clone(env))
+		}
+	}
 	pure := PurePQ()
 	tlsCfg, err := MustPQServerTLSConfig(util.GetViper(), component)
 	if err != nil {

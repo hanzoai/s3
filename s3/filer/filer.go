@@ -7,6 +7,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"hanzo.ai/s3/s3/s3api/s3bucket"
@@ -37,7 +39,23 @@ const (
 var (
 	OS_UID = uint32(os.Getuid())
 	OS_GID = uint32(os.Getgid())
+
+	// bucketMutationGen increments whenever any bucket directory is created,
+	// deleted, or renamed in any Filer in this process. Colocated gateways use
+	// this generation counter for 100%-coherent zero-RPC bucket existence checks.
+	bucketMutationGen atomic.Uint64
 )
+
+// BucketMutationGen returns the monotonic generation counter for bucket
+// directory mutations in this process.
+func BucketMutationGen() uint64 {
+	return bucketMutationGen.Load()
+}
+
+// BumpBucketMutationGen advances the bucket mutation generation counter.
+func BumpBucketMutationGen() {
+	bucketMutationGen.Add(1)
+}
 
 type Filer struct {
 	UniqueFilerId           int32
@@ -64,6 +82,8 @@ type Filer struct {
 	EmptyFolderCleaner      *empty_folder_cleanup.EmptyFolderCleaner
 	EmptyFolderCleanupDelay time.Duration
 	persistedLogCache       *persistedLogCache
+	knownDirs               atomic.Pointer[sync.Map]
+	entryCache              *coherentEntryCache
 }
 
 func NewFiler(masters pb.ServerDiscovery, grpcDialOption pb.DialOption, filerHost pb.ServerAddress, filerGroup string, collection string, replication string, dataCenter string, maxFilenameLength uint32, notifyFn func()) *Filer {
@@ -93,6 +113,8 @@ func NewFiler(masters pb.ServerDiscovery, grpcDialOption pb.DialOption, filerHos
 	f.LocalMetaLogBuffer = log_buffer.NewLogBuffer("local", LogFlushInterval, f.logFlushFunc, nil, notifyFn)
 	f.metaLogCollection = collection
 	f.metaLogReplication = replication
+	f.knownDirs.Store(&sync.Map{})
+	f.entryCache = newCoherentEntryCache()
 
 	go f.loopProcessingDeletion()
 
@@ -162,8 +184,23 @@ func (f *Filer) ListExistingPeerUpdates(ctx context.Context) (existingNodes []*m
 	return cluster.ListExistingPeerUpdates(f.GetMaster(ctx), f.GrpcDialOption, f.MasterClient.FilerGroup, cluster.FilerType)
 }
 
+func (f *Filer) invalidateKnownDirs() {
+	f.knownDirs.Store(&sync.Map{})
+	if f.entryCache != nil {
+		f.entryCache.Clear()
+	}
+	bucketMutationGen.Add(1)
+}
+
+func (f *Filer) markKnownDir(dirPath string) {
+	if m := f.knownDirs.Load(); m != nil {
+		m.Store(dirPath, struct{}{})
+	}
+}
+
 func (f *Filer) SetStore(store FilerStore) (isFresh bool) {
 	f.Store = NewFilerStoreWrapper(store)
+	f.invalidateKnownDirs()
 
 	return f.setOrLoadFilerStoreSignature(store)
 }
@@ -273,6 +310,16 @@ func (f *Filer) CreateEntry(ctx context.Context, entry *Entry, existing *Entry, 
 		}
 	}
 
+	if entry.IsDirectory() {
+		f.markKnownDir(string(entry.FullPath))
+		if f.IsBucket(entry) {
+			bucketMutationGen.Add(1)
+		}
+	}
+	if f.entryCache != nil {
+		f.entryCache.Put(entry.FullPath, entry)
+	}
+
 	f.NotifyUpdateEvent(ctx, oldEntry, entry, true, isFromOtherCluster, signatures)
 
 	f.deleteChunksIfNotNew(ctx, oldEntry, entry)
@@ -289,6 +336,12 @@ func (f *Filer) ensureParentDirectoryEntry(ctx context.Context, entry *Entry, di
 	}
 
 	dirPath := "/" + util.Join(dirParts[:level]...)
+	// Fast path: parent directory is already known to exist as a directory.
+	if m := f.knownDirs.Load(); m != nil {
+		if _, ok := m.Load(dirPath); ok {
+			return nil
+		}
+	}
 	// fmt.Printf("%d dirPath: %+v\n", level, dirPath)
 
 	// check the store directly
@@ -363,6 +416,7 @@ func (f *Filer) ensureParentDirectoryEntry(ctx context.Context, entry *Entry, di
 		f.NotifyUpdateEvent(ctx, nil, dirEntry, false, isFromOtherCluster, nil)
 	}
 
+	f.markKnownDir(dirPath)
 	return nil
 }
 
@@ -387,7 +441,16 @@ func (f *Filer) UpdateEntry(ctx context.Context, oldEntry, entry *Entry) (err er
 	if entry.Attr.Atime.IsZero() {
 		entry.Attr.Atime = entryInitialAtime(entry.Attr)
 	}
-	return f.Store.UpdateEntry(ctx, entry)
+	if err := f.Store.UpdateEntry(ctx, entry); err != nil {
+		if f.entryCache != nil {
+			f.entryCache.Delete(entry.FullPath)
+		}
+		return err
+	}
+	if f.entryCache != nil {
+		f.entryCache.Put(entry.FullPath, entry)
+	}
+	return nil
 }
 
 func entryInitialAtime(attr Attr) time.Time {
@@ -415,7 +478,15 @@ func (f *Filer) FindEntry(ctx context.Context, p util.FullPath) (entry *Entry, e
 	if string(p) == "/" {
 		return Root, nil
 	}
+	if f.entryCache != nil {
+		if cached, ok := f.entryCache.Get(p); ok {
+			return cached, nil
+		}
+	}
 	entry, err = f.Store.FindEntry(ctx, p)
+	if err == nil && entry != nil && entry.TtlSec == 0 && f.entryCache != nil {
+		f.entryCache.Put(p, entry)
+	}
 	if entry != nil && entry.TtlSec > 0 {
 		if entry.IsExpireS3Enabled() {
 			if entry.GetS3ExpireTime().Before(time.Now()) && !entry.IsS3Versioning() {
@@ -426,6 +497,9 @@ func (f *Filer) FindEntry(ctx context.Context, p util.FullPath) (entry *Entry, e
 			}
 		} else if entry.Crtime.Add(time.Duration(entry.TtlSec) * time.Second).Before(time.Now()) {
 			f.Store.DeleteOneEntry(ctx, entry)
+			if f.entryCache != nil {
+				f.entryCache.Delete(entry.FullPath)
+			}
 			return nil, filer_pb.ErrNotFound
 		}
 	}

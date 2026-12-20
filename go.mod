@@ -82,7 +82,7 @@ require (
 	lux.network/database v1.21.7
 	lux.network/kms v1.12.29
 	lux.network/log v1.6.5
-	zap-proto.io/go v1.9.7
+	zap-proto.io/go v1.9.10
 )
 
 require (

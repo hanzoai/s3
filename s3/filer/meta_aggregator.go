@@ -463,6 +463,9 @@ func (ma *MetaAggregator) traversePeerMetadata(parentCtx context.Context, f *Fil
 					glog.V(1).Infof("skip older peer entry %s (peer mtime %v <= local mtime %v)", fullpath, entry.Attr.Mtime, existing.Attr.Mtime)
 				}
 			}
+			if f.entryCache != nil {
+				f.entryCache.Delete(entry.FullPath)
+			}
 			count++
 			if count%10000 == 0 {
 				glog.V(0).Infof("synced %d entries from peer %s", count, peer)

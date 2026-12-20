@@ -12,6 +12,8 @@
 package filer
 
 import (
+	"strings"
+
 	filer_pb "hanzo.ai/s3/s3/pb/filer_pb"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 )
@@ -321,7 +323,7 @@ func (b serverBackend) MountList(v filerwire.MountListRequest) ([]byte, error) {
 
 func createEntryReqFromView(v filerwire.CreateEntryRequest) *filer_pb.CreateEntryRequest {
 	req := &filer_pb.CreateEntryRequest{
-		Directory:                v.Directory(),
+		Directory:                strings.Clone(v.Directory()),
 		OExcl:                    v.OExcl(),
 		IsFromOtherCluster:       v.IsFromOtherCluster(),
 		SkipCheckParentDirectory: v.SkipCheckParentDirectory(),
@@ -336,7 +338,7 @@ func createEntryReqFromView(v filerwire.CreateEntryRequest) *filer_pb.CreateEntr
 
 func updateEntryReqFromView(v filerwire.UpdateEntryRequest) *filer_pb.UpdateEntryRequest {
 	req := &filer_pb.UpdateEntryRequest{
-		Directory:          v.Directory(),
+		Directory:          strings.Clone(v.Directory()),
 		IsFromOtherCluster: v.IsFromOtherCluster(),
 		Signatures:         signaturesFromView(v.SignaturesLen(), v.Signature),
 		ExpectedExtended:   extendedFromView(v.ExpectedExtendedLen(), v.ExpectedExtended),

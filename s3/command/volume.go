@@ -16,6 +16,7 @@ import (
 	"zap-proto.io/go/transport"
 
 	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/operation"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/security"
@@ -454,6 +455,7 @@ func (v VolumeServerOptions) startVolumeServer(volumeFolders, maxVolumeCounts, v
 	)
 	// starting grpc server
 	grpcS := v.startGrpcService(volumeServer)
+	operation.RegisterLocalVolume(*v.port, volumeServer, *v.ip, *v.bindIp)
 
 	// starting public http server
 	var publicHttpDown httpdown.Server
@@ -481,6 +483,7 @@ func (v VolumeServerOptions) startVolumeServer(volumeFolders, maxVolumeCounts, v
 			time.Sleep(time.Duration(*v.preStopSeconds) * time.Second)
 		}
 
+		operation.UnregisterLocalVolume(*v.port)
 		shutdown(publicHttpDown, clusterHttpServer, grpcS, volumeServer)
 		if closeCert != nil {
 			closeCert()
@@ -492,7 +495,8 @@ func (v VolumeServerOptions) startVolumeServer(volumeFolders, maxVolumeCounts, v
 		select {
 		case <-stopChan:
 		case <-v.shutdownCtx.Done():
-			shutdown(publicHttpDown, clusterHttpServer, grpcS, volumeServer)
+			operation.UnregisterLocalVolume(*v.port)
+		shutdown(publicHttpDown, clusterHttpServer, grpcS, volumeServer)
 			if closeCert != nil {
 				closeCert()
 			}

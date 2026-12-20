@@ -54,6 +54,11 @@ func (f *Filer) notifyUpdateEvent(ctx context.Context, oldEntry, newEntry *Entry
 		signatures = append(signatures, f.Signature)
 	}
 
+	if (oldEntry != nil && oldEntry.IsDirectory() && newEntry == nil) ||
+		(oldEntry != nil && newEntry != nil && oldEntry.IsDirectory() && oldEntry.FullPath != newEntry.FullPath) {
+		f.invalidateKnownDirs()
+	}
+
 	event := f.newMetadataEvent(oldEntry, newEntry, deleteChunks, isFromOtherCluster, signatures)
 	eventNotification := event.EventNotification
 

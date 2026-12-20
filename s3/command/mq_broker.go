@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"crypto/tls"
 
 	"zap-proto.io/go/transport"
@@ -161,6 +162,12 @@ func (mqBrokerOpt *MessageQueueBrokerOptions) startQueueServer() bool {
 // listen-side security gate lives. The returned *Server runs its accept loop on
 // its own goroutine; Close stops it.
 func serveBrokerZap(addr string, tlsCfg *tls.Config, dispatch transport.Dispatch, stream transport.StreamHandler) (*transport.Server, error) {
+	if dispatch != nil {
+		orig := dispatch
+		dispatch = func(env []byte) ([]byte, error) {
+			return orig(bytes.Clone(env))
+		}
+	}
 	if tlsCfg != nil {
 		if pb.PurePQ() {
 			return transport.ListenStreamPurePQ("tcp", addr, tlsCfg, dispatch, stream)
