@@ -344,6 +344,18 @@ func (ms *MasterServer) KeepConnected(stream master_pb.Hanzo_KeepConnectedServer
 		}
 	}
 
+	// Send initial add-node notifications for all peers already connected in the
+	// same (filerGroup, clientType). Without this snapshot, peers reconnecting
+	// after a transient master lease blip only learn about peers joining AFTER
+	// them, permanently leaving half the filer replication mesh disconnected.
+	// Because ms.addClient and ms.Cluster.AddClusterNode already ran above, any
+	// peer joining after this snapshot arrives on messageChan, so there is no gap.
+	for _, peerUpdate := range ms.initialClusterPeerUpdates(req.ClientType, req.FilerGroup, peerAddress) {
+		if sendErr := stream.Send(peerUpdate); sendErr != nil {
+			return sendErr
+		}
+	}
+
 	go func() {
 		for {
 			_, err := stream.Recv()
@@ -405,6 +417,35 @@ func (ms *MasterServer) initialLockRingUpdate(clientType string, filerGroup stri
 	return &master_pb.KeepConnectedResponse{
 		LockRingUpdate: update,
 	}
+}
+
+func (ms *MasterServer) initialClusterPeerUpdates(clientType string, filerGroup string, self pb.ServerAddress) []*master_pb.KeepConnectedResponse {
+	if ms.Cluster == nil {
+		return nil
+	}
+	nodes := ms.Cluster.ListClusterNode(cluster.FilerGroupName(filerGroup), clientType)
+	if len(nodes) == 0 {
+		return nil
+	}
+	sort.Slice(nodes, func(i, j int) bool {
+		return nodes[i].Address < nodes[j].Address
+	})
+	updates := make([]*master_pb.KeepConnectedResponse, 0, len(nodes))
+	for _, node := range nodes {
+		if node.Address.Equals(self) {
+			continue
+		}
+		updates = append(updates, &master_pb.KeepConnectedResponse{
+			ClusterNodeUpdate: &master_pb.ClusterNodeUpdate{
+				FilerGroup:  filerGroup,
+				NodeType:    clientType,
+				Address:     string(node.Address),
+				IsAdd:       true,
+				CreatedAtNs: node.CreatedTs.UnixNano(),
+			},
+		})
+	}
+	return updates
 }
 
 func (ms *MasterServer) broadcastToClients(message *master_pb.KeepConnectedResponse) {

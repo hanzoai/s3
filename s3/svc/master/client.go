@@ -274,6 +274,7 @@ func (x *zapHeartbeatClientStream) Send(in *master_pb.Heartbeat) error {
 func (x *zapHeartbeatClientStream) Recv() (*master_pb.HeartbeatResponse, error) {
 	b, err := x.s.RecvBytes()
 	if err != nil {
+		_ = x.s.CloseSend()
 		return nil, err
 	}
 	return HeartbeatRespFromWire(b)
@@ -291,6 +292,7 @@ func (x *zapKeepConnectedClientStream) Send(in *master_pb.KeepConnectedRequest) 
 func (x *zapKeepConnectedClientStream) Recv() (*master_pb.KeepConnectedResponse, error) {
 	b, err := x.s.RecvBytes()
 	if err != nil {
+		_ = x.s.CloseSend()
 		return nil, err
 	}
 	return KeepConnectedRespFromWire(b)
@@ -308,6 +310,7 @@ func (x *zapAssignClientStream) Send(in *master_pb.AssignRequest) error {
 func (x *zapAssignClientStream) Recv() (*master_pb.AssignResponse, error) {
 	b, err := x.s.RecvBytes()
 	if err != nil {
+		_ = x.s.CloseSend()
 		return nil, err
 	}
 	return AssignRespFromWire(b)

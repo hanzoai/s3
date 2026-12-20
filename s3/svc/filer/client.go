@@ -387,6 +387,7 @@ func (x *zapListEntriesClientStream) Recv() (*filer_pb.ListEntriesResponse, erro
 	b, err := x.s.RecvBytes()
 	if err != nil {
 		x.stop()
+		_ = x.s.Close()
 		if x.ctx != nil && x.ctx.Err() != nil {
 			return nil, x.ctx.Err()
 		}
@@ -410,6 +411,7 @@ func (x *zapStreamRenameClientStream) Recv() (*filer_pb.StreamRenameEntryRespons
 	b, err := x.s.RecvBytes()
 	if err != nil {
 		x.stop()
+		_ = x.s.Close()
 		if x.ctx != nil && x.ctx.Err() != nil {
 			return nil, x.ctx.Err()
 		}
@@ -435,6 +437,7 @@ type zapTraverseBfsClientStream struct {
 func (x *zapTraverseBfsClientStream) Recv() (*filer_pb.TraverseBfsMetadataResponse, error) {
 	if _, err := x.s.RecvBytes(); err != nil {
 		x.stop()
+		_ = x.s.Close()
 		if x.ctx != nil && x.ctx.Err() != nil {
 			return nil, x.ctx.Err()
 		}
@@ -459,6 +462,7 @@ func (x *zapSubscribeMetadataClientStream) Recv() (*filer_pb.SubscribeMetadataRe
 	b, err := x.s.RecvBytes()
 	if err != nil {
 		x.stop()
+		_ = x.s.Close()
 		if x.ctx != nil && x.ctx.Err() != nil {
 			return nil, x.ctx.Err()
 		}
@@ -485,6 +489,7 @@ func (x *zapStreamMutateClientStream) Recv() (*filer_pb.StreamMutateEntryRespons
 	b, err := x.s.RecvBytes()
 	if err != nil {
 		x.stop()
+		_ = x.s.CloseSend()
 		if x.ctx != nil && x.ctx.Err() != nil {
 			return nil, x.ctx.Err()
 		}

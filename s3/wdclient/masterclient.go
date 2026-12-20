@@ -185,19 +185,21 @@ func (p *masterVolumeProvider) LookupVolumeIds(ctx context.Context, volumeIds []
 type MasterClient struct {
 	*vidMapClient // Embedded cache with shared logic
 
-	FilerGroup           string
-	clientType           string
-	clientHost           pb.ServerAddress
-	rack                 string
-	currentMaster        pb.ServerAddress
-	currentMasterLock    sync.RWMutex
-	masters              pb.ServerDiscovery
-	grpcDialOption       pb.DialOption
-	grpcTimeout          time.Duration // Timeout for gRPC calls to master
-	OnPeerUpdate         func(update *master_pb.ClusterNodeUpdate, startFrom time.Time)
-	OnPeerUpdateLock     sync.RWMutex
-	OnLockRingUpdate     func(update *master_pb.LockRingUpdate)
-	OnLockRingUpdateLock sync.RWMutex
+	FilerGroup            string
+	clientType            string
+	clientHost            pb.ServerAddress
+	rack                  string
+	currentMaster         pb.ServerAddress
+	currentMasterLock     sync.RWMutex
+	masters               pb.ServerDiscovery
+	grpcDialOption        pb.DialOption
+	grpcTimeout           time.Duration // Timeout for gRPC calls to master
+	OnPeerUpdate          func(update *master_pb.ClusterNodeUpdate, startFrom time.Time)
+	OnPeerUpdateLock      sync.RWMutex
+	OnLockRingUpdate      func(update *master_pb.LockRingUpdate)
+	OnLockRingUpdateLock  sync.RWMutex
+	OnMasterReconnect     func(master pb.ServerAddress)
+	OnMasterReconnectLock sync.RWMutex
 }
 
 func NewMasterClient(grpcDialOption pb.DialOption, filerGroup string, clientType string, clientHost pb.ServerAddress, clientDataCenter string, rack string, masters pb.ServerDiscovery) *MasterClient {
@@ -230,6 +232,14 @@ func (mc *MasterClient) SetOnLockRingUpdateFn(fn func(update *master_pb.LockRing
 	mc.OnLockRingUpdateLock.Lock()
 	mc.OnLockRingUpdate = fn
 	mc.OnLockRingUpdateLock.Unlock()
+}
+
+// SetOnMasterReconnectFn registers a callback invoked asynchronously whenever
+// KeepConnected establishes (or re-establishes) a stream with the master leader.
+func (mc *MasterClient) SetOnMasterReconnectFn(fn func(master pb.ServerAddress)) {
+	mc.OnMasterReconnectLock.Lock()
+	mc.OnMasterReconnect = fn
+	mc.OnMasterReconnectLock.Unlock()
 }
 
 func (mc *MasterClient) tryAllMasters(ctx context.Context) {
@@ -327,6 +337,12 @@ func (mc *MasterClient) tryConnectToMaster(ctx context.Context, master pb.Server
 			mc.resetVidMap()
 		}
 		mc.setCurrentMaster(master)
+		mc.OnMasterReconnectLock.RLock()
+		reconnectFn := mc.OnMasterReconnect
+		mc.OnMasterReconnectLock.RUnlock()
+		if reconnectFn != nil {
+			go reconnectFn(master)
+		}
 
 		for {
 			resp, err := stream.Recv()

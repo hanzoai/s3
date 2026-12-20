@@ -7,6 +7,7 @@ package luxdb
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -84,18 +85,50 @@ func (store *LuxDBStore) initialize(backend, dir, syncWrites string) (err error)
 	//
 	// Passing nil config here is what made it unreachable, so an operator could
 	// set filer.toml's syncWrites and nothing happened.
+	var syncWritesVal *bool
+	switch strings.ToLower(strings.TrimSpace(syncWrites)) {
+	case "false", "0", "off", "no":
+		v := false
+		syncWritesVal = &v
+		glog.V(0).Infof("filer luxdb store: syncWrites=false (durability relaxed by config)")
+	case "true", "1", "on", "yes":
+		v := true
+		syncWritesVal = &v
+	case "":
+		// unset: keep the backend default
+	default:
+		return fmt.Errorf("filer luxdb: invalid syncWrites %q (want true or false)", syncWrites)
+	}
+
 	var cfgJSON []byte
-	{
-		switch strings.ToLower(strings.TrimSpace(syncWrites)) {
-		case "false", "0", "off", "no":
-			cfgJSON = []byte(`{"syncWrites": false}`)
-			glog.V(0).Infof("filer luxdb store: syncWrites=false (durability relaxed by config)")
-		case "true", "1", "on", "yes":
+	if backend == "zapdb" {
+		// Bound zapdb's blockchain-sized defaults (5×64 MiB memtables, 256 MiB
+		// block cache, 100 MiB index cache, 1 GiB vlog) to filer-appropriate
+		// ceilings while leaving syncWrites untouched unless explicitly configured.
+		cfg := struct {
+			SyncWrites       *bool `json:"syncWrites,omitempty"`
+			NumMemtables     int   `json:"numMemtables"`
+			MemTableSize     int64 `json:"memTableSize"`
+			BlockCacheSize   int64 `json:"blockCacheSize"`
+			IndexCacheSize   int64 `json:"indexCacheSize"`
+			ValueLogFileSize int64 `json:"valueLogFileSize"`
+		}{
+			SyncWrites:       syncWritesVal,
+			NumMemtables:     3,
+			MemTableSize:     32 << 20,
+			BlockCacheSize:   128 << 20,
+			IndexCacheSize:   64 << 20,
+			ValueLogFileSize: 256 << 20,
+		}
+		cfgJSON, err = json.Marshal(cfg)
+		if err != nil {
+			return fmt.Errorf("marshal zapdb config: %w", err)
+		}
+	} else if syncWritesVal != nil {
+		if *syncWritesVal {
 			cfgJSON = []byte(`{"syncWrites": true}`)
-		case "":
-			// unset: keep the backend default
-		default:
-			return fmt.Errorf("filer luxdb: invalid syncWrites %q (want true or false)", syncWrites)
+		} else {
+			cfgJSON = []byte(`{"syncWrites": false}`)
 		}
 	}
 
@@ -212,12 +245,23 @@ func (store *LuxDBStore) DeleteEntry(ctx context.Context, fullpath s3_util.FullP
 }
 
 func (store *LuxDBStore) DeleteFolderChildren(ctx context.Context, fullpath s3_util.FullPath) (err error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 
 	batch := store.db.NewBatch()
 
 	directoryPrefix := genDirectoryKeyPrefix(fullpath, "")
 	iter := store.db.NewIteratorWithStart(directoryPrefix)
+	defer iter.Release()
 	for iter.Next() {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 		key := iter.Key()
 		if !bytes.HasPrefix(key, directoryPrefix) {
 			break
@@ -227,11 +271,9 @@ func (store *LuxDBStore) DeleteFolderChildren(ctx context.Context, fullpath s3_u
 			continue
 		}
 		if err := batch.Delete(genKey(string(fullpath), fileName)); err != nil {
-			iter.Release()
 			return fmt.Errorf("batch delete %s : %v", fullpath, err)
 		}
 	}
-	iter.Release()
 	if err := iter.Error(); err != nil {
 		return fmt.Errorf("iterate %s : %v", fullpath, err)
 	}
@@ -248,6 +290,11 @@ func (store *LuxDBStore) ListDirectoryEntries(ctx context.Context, dirPath s3_ut
 }
 
 func (store *LuxDBStore) ListDirectoryPrefixedEntries(ctx context.Context, dirPath s3_util.FullPath, startFileName string, includeStartFile bool, limit int64, prefix string, eachEntryFunc filer.ListEachEntryFunc) (lastFileName string, err error) {
+	if ctx != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
+	}
 
 	directoryPrefix := genDirectoryKeyPrefix(dirPath, prefix)
 	lastFileStart := directoryPrefix
@@ -256,7 +303,14 @@ func (store *LuxDBStore) ListDirectoryPrefixedEntries(ctx context.Context, dirPa
 	}
 
 	iter := store.db.NewIteratorWithStart(lastFileStart)
+	defer iter.Release()
 	for iter.Next() {
+		if ctx != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				err = ctxErr
+				break
+			}
+		}
 		key := iter.Key()
 		if !bytes.HasPrefix(key, directoryPrefix) {
 			break
@@ -292,7 +346,6 @@ func (store *LuxDBStore) ListDirectoryPrefixedEntries(ctx context.Context, dirPa
 			break
 		}
 	}
-	iter.Release()
 	if err == nil {
 		if iterErr := iter.Error(); iterErr != nil {
 			err = fmt.Errorf("iterate %s : %v", dirPath, iterErr)

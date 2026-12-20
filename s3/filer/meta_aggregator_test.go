@@ -107,21 +107,23 @@ func (s *fakePeerFilerServer) SubscribeLocalMetadata(req *filer_pb.SubscribeMeta
 // is re-announced or dropped, and each reconnect must get a strictly higher
 // ClientEpoch with zero abandoned server-side readers.
 func TestOnPeerUpdate_CancelsActiveSubscriptionAndAdvancesEpoch(t *testing.T) {
+	srvTLS := installMetaAggPurePQTestPKI(t)
 	peerSrv := &fakePeerFilerServer{
 		signature: 777,
 		subStart:  make(chan int32, 8),
 		subEnd:    make(chan int32, 8),
 	}
-	srv, err := transport.ListenStream("tcp", "127.0.0.1:0",
+	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen: %v", err)
+	}
+	srv := transport.ServeStream(transport.WrapPurePQListener(rawLn, srvTLS),
 		filerwire.Dispatch(filersvc.NewServerBackend(peerSrv)),
 		filerstream.Handler(filersvc.NewStreamServer(peerSrv)),
 	)
-	if err != nil {
-		t.Fatalf("ListenStream: %v", err)
-	}
 	defer srv.Close()
 
-	_, portStr, err := net.SplitHostPort(srv.Addr().String())
+	_, portStr, err := net.SplitHostPort(rawLn.Addr().String())
 	if err != nil {
 		t.Fatalf("SplitHostPort: %v", err)
 	}
