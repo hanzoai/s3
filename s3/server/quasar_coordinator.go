@@ -516,7 +516,6 @@ type QuasarCoordinatorConfig struct {
 	Peers           []pb.ServerAddress
 	Endpoints       []string
 	HanzodEndpoints []string
-	HanzodDomain    string
 	HanzodToken     string
 	HanzodTokenFile string
 	Store           lease.Store
@@ -626,7 +625,7 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 	} else if len(hanzodEps) > 0 {
 		hs, err := NewHanzodStore(HanzodStoreConfig{
 			Endpoints: hanzodEps,
-			Domain:    cfg.HanzodDomain,
+			Service:   defaultHanzodService,
 			Token:     cfg.HanzodToken,
 			TokenFile: cfg.HanzodTokenFile,
 			TLSConfig: cfg.KineTLSConfig,

@@ -238,8 +238,7 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 			Self:            myMasterAddress,
 			Peers:           peers,
 			Endpoints:       qEndpoints,
-			HanzodDomain:    strings.TrimSpace(os.Getenv("HANZO_HA_DOMAIN")),
-			HanzodTokenFile: strings.TrimSpace(os.Getenv("HANZO_HA_TOKEN_FILE")),
+			HanzodTokenFile: resolveHATokenFile(),
 			KineTLSConfig:   kineTLS,
 			KineRequirePQ:   kineRequirePQ,
 			KinePurePQ:      s3server.KinePurePQFromEnv(),
@@ -386,15 +385,25 @@ func schainEndpoint() string {
 	return strings.TrimSpace(util.GetViper().GetString("master.coordinator.schain_endpoint"))
 }
 
+// resolveHATokenFile returns the bearer token file path for hanzod `/v1/ha/leases`.
+func resolveHATokenFile() string {
+	if v := strings.TrimSpace(os.Getenv("HA_TOKEN_FILE")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv("HANZO_HA_TOKEN_FILE"))
+}
+
 // resolveQuasarEndpoints returns configured hanzod Quasar endpoints from CLI
 // flag, Viper (master.coordinator.quasar_endpoints), or environment
-// (HANZO_HA_ENDPOINTS, HANZO_HA_URL, HANZO_QUASAR_ENDPOINTS, HANZO_HA_KINE_ENDPOINTS).
+// (HA_ENDPOINTS, HANZO_HA_ENDPOINTS, HANZO_HA_URL, HANZO_QUASAR_ENDPOINTS, HANZO_HA_KINE_ENDPOINTS).
 func resolveQuasarEndpoints(flagVal *string) []string {
 	var raw string
 	if flagVal != nil && strings.TrimSpace(*flagVal) != "" {
 		raw = *flagVal
 	} else if v := strings.TrimSpace(util.GetViper().GetString("master.coordinator.quasar_endpoints")); v != "" {
 		raw = v
+	} else if env := strings.TrimSpace(os.Getenv("HA_ENDPOINTS")); env != "" {
+		raw = env
 	} else if env := strings.TrimSpace(os.Getenv("HANZO_HA_ENDPOINTS")); env != "" {
 		raw = env
 	} else if env := strings.TrimSpace(os.Getenv("HANZO_HA_URL")); env != "" {
