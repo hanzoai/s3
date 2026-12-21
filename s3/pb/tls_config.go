@@ -257,6 +257,11 @@ func MustPQClientTLSConfig(config *util.ViperProxy, component string) (*tls.Conf
 		RootCAs:      pool,
 		MinVersion:   tls.VersionTLS13,
 	}
+	if sn := strings.TrimSpace(config.GetString("grpc.server_name")); sn != "" {
+		cfg.ServerName = sn
+	} else if sn := strings.TrimSpace(os.Getenv("HANZO_ZAP_TLS_SERVER_NAME")); sn != "" {
+		cfg.ServerName = sn
+	}
 	return pureServiceConfig(cfg), nil
 }
 

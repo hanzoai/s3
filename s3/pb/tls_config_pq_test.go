@@ -115,6 +115,37 @@ func TestRequirePQ_Unconditional(t *testing.T) {
 	}
 }
 
+func TestMustPQClientTLSConfig_ServerName(t *testing.T) {
+	pki := generateTestMLDSA65PKI(t, "hanzo-pq-zap.internal")
+	v := viper.New()
+	v.Set("grpc.ca", pki.caPath)
+	v.Set("grpc.master.cert", pki.certPath)
+	v.Set("grpc.master.key", pki.keyPath)
+	v.Set("grpc.server_name", "hanzo-pq-zap.internal")
+	vp := &util.ViperProxy{Viper: v}
+
+	cfg, err := MustPQClientTLSConfig(vp, "grpc.master")
+	if err != nil {
+		t.Fatalf("MustPQClientTLSConfig: %v", err)
+	}
+	if cfg.ServerName != "hanzo-pq-zap.internal" {
+		t.Fatalf("ServerName = %q, want %q", cfg.ServerName, "hanzo-pq-zap.internal")
+	}
+
+	v2 := viper.New()
+	v2.Set("grpc.ca", pki.caPath)
+	v2.Set("grpc.master.cert", pki.certPath)
+	v2.Set("grpc.master.key", pki.keyPath)
+	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "hanzo-pq-zap.internal")
+	cfg2, err := MustPQClientTLSConfig(&util.ViperProxy{Viper: v2}, "grpc.master")
+	if err != nil {
+		t.Fatalf("MustPQClientTLSConfig env fallback: %v", err)
+	}
+	if cfg2.ServerName != "hanzo-pq-zap.internal" {
+		t.Fatalf("ServerName env fallback = %q, want %q", cfg2.ServerName, "hanzo-pq-zap.internal")
+	}
+}
+
 func TestMustPQTLSConfig_FailClosedWhenCertsMissing(t *testing.T) {
 	v := viper.New()
 	vp := &util.ViperProxy{Viper: v}
