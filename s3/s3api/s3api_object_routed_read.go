@@ -8,6 +8,7 @@ import (
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util"
+	"hanzo.ai/ttl"
 )
 
 // unreachableOwnerTTL is how long a route-by-key owner that just failed a read is
@@ -68,15 +69,20 @@ func (s3a *S3ApiServer) priorWriteOwner(bucket, object string) pb.ServerAddress 
 	return s3a.objectWriteLockClient.PriorOwnerForKey(s3a.objectRouteKey(bucket, object))
 }
 
+func (s3a *S3ApiServer) unreachableOwnerCache() *ttl.Cache[pb.ServerAddress, struct{}] {
+	s3a.unreachableOwnersOnce.Do(func() {
+		s3a.unreachableOwners = ttl.New[pb.ServerAddress, struct{}](512, unreachableOwnerTTL)
+	})
+	return s3a.unreachableOwners
+}
+
 func (s3a *S3ApiServer) markOwnerUnreachable(owner pb.ServerAddress) {
-	s3a.unreachableOwners.Store(owner, time.Now().Add(unreachableOwnerTTL))
+	s3a.unreachableOwnerCache().Set(owner, struct{}{})
 }
 
 func (s3a *S3ApiServer) ownerRecentlyUnreachable(owner pb.ServerAddress) bool {
-	if v, ok := s3a.unreachableOwners.Load(owner); ok {
-		return time.Now().Before(v.(time.Time))
-	}
-	return false
+	_, ok := s3a.unreachableOwnerCache().Get(owner)
+	return ok
 }
 
 // lookupEntryOnFiler resolves dir/name against a single filer, without failover.

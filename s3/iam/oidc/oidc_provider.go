@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/tls"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"hanzo.ai/authz"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/iam/providers"
 )
@@ -302,15 +304,16 @@ type JWKS struct {
 
 // JWK represents a JSON Web Key
 type JWK struct {
-	Kty string `json:"kty"` // Key Type (RSA, EC, etc.)
-	Kid string `json:"kid"` // Key ID
-	Use string `json:"use"` // Usage (sig for signature)
-	Alg string `json:"alg"` // Algorithm (RS256, etc.)
-	N   string `json:"n"`   // RSA public key modulus
-	E   string `json:"e"`   // RSA public key exponent
-	X   string `json:"x"`   // EC public key x coordinate
-	Y   string `json:"y"`   // EC public key y coordinate
-	Crv string `json:"crv"` // EC curve
+	Kty string `json:"kty"`           // Key Type (AKP, MLDSA, RSA, EC)
+	Kid string `json:"kid"`           // Key ID
+	Use string `json:"use"`           // Usage (sig for signature)
+	Alg string `json:"alg"`           // Algorithm (MLDSA65, RS256, ES256, etc.)
+	Pub string `json:"pub,omitempty"` // RFC 9864 AKP public key bytes (base64url)
+	N   string `json:"n"`             // RSA public key modulus
+	E   string `json:"e"`             // RSA public key exponent
+	X   string `json:"x"`             // EC public key x coordinate (or legacy MLDSA pub)
+	Y   string `json:"y"`             // EC public key y coordinate
+	Crv string `json:"crv"`           // EC curve
 }
 
 // NewOIDCProvider creates a new OIDC provider
@@ -662,7 +665,10 @@ func (p *OIDCProvider) ValidateToken(ctx context.Context, token string) (*provid
 	// Parse and validate token with proper signature verification
 	claims := jwt.MapClaims{}
 	validatedToken, err := jwt.ParseWithClaims(token, claims, func(token *jwt.Token) (interface{}, error) {
-		// Verify signing method
+		// Verify signing method: Pure-PQ FIPS-204 ML-DSA-65 plus legacy external RSA/ECDSA.
+		if token.Method != nil && token.Method.Alg() == authz.AlgMLDSA65 {
+			return publicKey, nil
+		}
 		switch token.Method.(type) {
 		case *jwt.SigningMethodRSA, *jwt.SigningMethodECDSA:
 			return publicKey, nil
@@ -1023,6 +1029,8 @@ func (p *OIDCProvider) fetchJWKSLocked(ctx context.Context) error {
 // parseJWK converts a JWK to a public key
 func (p *OIDCProvider) parseJWK(key *JWK) (interface{}, error) {
 	switch key.Kty {
+	case authz.KtyAKP, "MLDSA":
+		return p.parseMLDSA65Key(key)
 	case "RSA":
 		return p.parseRSAKey(key)
 	case "EC":
@@ -1030,6 +1038,30 @@ func (p *OIDCProvider) parseJWK(key *JWK) (interface{}, error) {
 	default:
 		return nil, fmt.Errorf("unsupported key type: %s", key.Kty)
 	}
+}
+
+// parseMLDSA65Key parses a FIPS-204 ML-DSA-65 public key from an RFC 9864 AKP
+// ("pub") or legacy MLDSA ("x") JWK.
+func (p *OIDCProvider) parseMLDSA65Key(key *JWK) (*mldsa.PublicKey, error) {
+	if key.Alg != "" && key.Alg != authz.AlgMLDSA65 {
+		return nil, fmt.Errorf("unsupported ML-DSA algorithm: %s", key.Alg)
+	}
+	encoded := key.Pub
+	if encoded == "" {
+		encoded = key.X
+	}
+	if encoded == "" {
+		return nil, fmt.Errorf("incomplete ML-DSA-65 key: missing pub parameter")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode ML-DSA-65 public key: %w", err)
+	}
+	pub, err := mldsa.NewPublicKey(mldsa.MLDSA65(), raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid ML-DSA-65 public key: %w", err)
+	}
+	return pub, nil
 }
 
 // parseRSAKey parses an RSA key from JWK
