@@ -134,6 +134,7 @@ func init() {
 	filerOptions.diskType = cmdServer.Flag.String("filer.disk", "", "[hdd|ssd|<tag>] hard drive or solid state drive or any tag")
 	filerOptions.exposeDirectoryData = cmdServer.Flag.Bool("filer.exposeDirectoryData", true, "expose directory data via filer. If false, filer UI will be innaccessible.")
 	filerOptions.tusBasePath = cmdServer.Flag.String("filer.tusBasePath", "/.tus", "TUS resumable upload endpoint base path (e.g., /.tus)")
+	filerOptions.defaultLevelDbDirectory = cmdServer.Flag.String("filer.defaultStoreDir", "", "if filer.toml is empty, use an embedded filer store in the directory (defaults to -master.dir)")
 
 	serverOptions.v.port = cmdServer.Flag.Int("volume.port", 8080, "volume server http listen port")
 	serverOptions.v.portGrpc = cmdServer.Flag.Int("volume.port.grpc", 0, "volume server grpc listen port")
@@ -348,10 +349,13 @@ func runServer(cmd *Command, args []string) bool {
 	if *masterOptions.metaFolder == "" {
 		*masterOptions.metaFolder = folders[0]
 	}
+	*filerOptions.defaultLevelDbDirectory = resolveServerFilerStoreDir(*filerOptions.defaultLevelDbDirectory, *masterOptions.metaFolder)
+	if err := ensureServerDirs(*masterOptions.metaFolder, folders, *filerOptions.defaultLevelDbDirectory, *isStartingMasterServer, *isStartingVolumeServer, *isStartingFiler); err != nil {
+		glog.Fatalf("Prepare Server Data Folders: %s", err)
+	}
 	if err := util.TestFolderWritable(*masterOptions.metaFolder); err != nil {
 		glog.Fatalf("Check Meta Folder (-mdir=\"%s\") Writable: %s", *masterOptions.metaFolder, err)
 	}
-	filerOptions.defaultLevelDbDirectory = masterOptions.metaFolder
 
 	// Register Unix socket paths for gRPC services running in this process
 	// so local inter-service communication uses Unix sockets instead of TCP.
@@ -451,6 +455,41 @@ func runServer(cmd *Command, args []string) bool {
 	}
 
 	select {}
+}
+
+func resolveServerFilerStoreDir(configured, masterDir string) string {
+	if strings.TrimSpace(configured) == "" {
+		return masterDir
+	}
+	return util.ResolvePath(configured)
+}
+
+func ensureServerDirs(masterDir string, volumeDirs []string, filerStoreDir string, startMaster, startVolume, startFiler bool) error {
+	var dirs []string
+	if startMaster || masterDir != "" {
+		dirs = append(dirs, masterDir)
+	}
+	if startVolume {
+		dirs = append(dirs, volumeDirs...)
+	}
+	if startFiler && filerStoreDir != "" {
+		dirs = append(dirs, filerStoreDir)
+	}
+	seen := make(map[string]struct{}, len(dirs))
+	for _, d := range dirs {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
+		}
+		if _, ok := seen[d]; ok {
+			continue
+		}
+		seen[d] = struct{}{}
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return fmt.Errorf("create dir %q: %w", d, err)
+		}
+	}
+	return nil
 }
 
 func newHttpServer(h http.Handler, tlsConfig *tls.Config) *http.Server {
