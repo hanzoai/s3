@@ -92,7 +92,7 @@ require (
 	github.com/ALTree/bigfloat v0.2.0 // indirect
 	github.com/Azure/go-ntlmssp v0.1.1 // indirect
 	github.com/DataDog/zstd v1.5.7 // indirect
-	github.com/andybalholm/brotli v1.2.0 // indirect
+	github.com/andybalholm/brotli v1.2.1 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.11 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.18.29 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.4.29 // indirect
@@ -243,8 +243,11 @@ require (
 	google.golang.org/grpc v1.59.0 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
+	hanzo.ai/authz v1.10.59 // indirect
+	hanzo.ai/backoff v0.1.0 // indirect
 	hanzo.ai/csqlite v0.1.4 // indirect
 	hanzo.ai/sqlcipher v0.1.2 // indirect
+	hanzo.ai/ttl v0.1.0 // indirect
 	hanzo.ai/vfs v0.7.3 // indirect
 	lux.network/accel v1.3.4 // indirect
 	lux.network/age v1.6.1 // indirect

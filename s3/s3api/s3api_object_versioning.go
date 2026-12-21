@@ -17,13 +17,13 @@ import (
 	"strings"
 	"time"
 
+	"hanzo.ai/backoff"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/operation"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	s3_constants "hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/s3api/s3err"
-	"hanzo.ai/s3/s3/util"
 )
 
 // ErrDeleteMarker is returned when the latest version is a delete marker (expected condition)
@@ -1365,42 +1365,32 @@ func isRetryableFilerErr(err error) bool {
 }
 
 func retryFilerOp(ctx context.Context, name string, fn func() error) error {
-	var lastErr error
-	backoff := updateLatestRetryStep
-	for attempt := 1; attempt <= updateLatestRetryAttempts; attempt++ {
+	p := backoff.Policy{
+		Initial:     updateLatestRetryStep,
+		Max:         updateLatestRetryCap,
+		Factor:      2,
+		Jitter:      0.25,
+		MaxAttempts: updateLatestRetryAttempts,
+	}
+	var terminal bool
+	err := backoff.Do(ctx, p, func(attempt int) error {
 		err := fn()
 		if err == nil {
-			if attempt > 1 {
-				glog.V(1).Infof("retryFilerOp: %s succeeded on attempt %d", name, attempt)
+			if attempt > 0 {
+				glog.V(1).Infof("retryFilerOp: %s succeeded on attempt %d", name, attempt+1)
 			}
 			return nil
 		}
 		if !isRetryableFilerErr(err) {
-			// Terminal — return raw so callers can errors.Is /
-			// match the code name on the unwrapped error and avoid the
-			// retry-budget delay.
-			return err
+			terminal = true
+			return backoff.Permanent(err)
 		}
-		lastErr = err
-		if attempt == updateLatestRetryAttempts {
-			break
-		}
-		// Context-aware jittered backoff so a server shutdown / client
-		// disconnect cancels the worst-case retry budget immediately
-		// instead of blocking the goroutine.
-		timer := time.NewTimer(min(util.JitteredDelay(backoff), updateLatestRetryCap))
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
-		backoff *= 2
-		if backoff > updateLatestRetryCap {
-			backoff = updateLatestRetryCap
-		}
+		return err
+	})
+	if err == nil || terminal || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
 	}
-	return fmt.Errorf("%s exhausted %d retries: %w", name, updateLatestRetryAttempts, lastErr)
+	return fmt.Errorf("%s exhausted %d retries: %w", name, updateLatestRetryAttempts, err)
 }
 
 // updateLatestVersionAfterDeletion finds the new latest version after deleting

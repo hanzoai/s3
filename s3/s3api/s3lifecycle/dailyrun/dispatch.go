@@ -3,9 +3,9 @@ package dailyrun
 import (
 	"context"
 	"errors"
-	"math/rand"
 	"time"
 
+	"hanzo.ai/backoff"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/router"
 	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
@@ -34,9 +34,14 @@ const (
 // halt-on-failure semantics handles them.
 func dispatchWithRetry(ctx context.Context, client LifecycleClient, m router.Match) (uint32, error) {
 	in := buildDeleteRequest(m)
-	backoff := transportRetryInitial
+	p := backoff.Policy{
+		Initial: transportRetryInitial,
+		Max:     transportRetryMax,
+		Factor:  2,
+		Jitter:  0.25,
+	}
 	var lastErr error
-	for attempt := 1; attempt <= transportRetryAttempts; attempt++ {
+	for attempt := 0; attempt < transportRetryAttempts; attempt++ {
 		res, err := client.LifecycleDelete(ctx, in)
 		if err == nil {
 			return res.Outcome, nil
@@ -48,24 +53,17 @@ func dispatchWithRetry(ctx context.Context, client LifecycleClient, m router.Mat
 			return s3_lifecyclewire.LifecycleDeleteOutcomeUnspecified, err
 		}
 		lastErr = err
-		if attempt == transportRetryAttempts {
+		if attempt+1 == transportRetryAttempts {
 			break
 		}
-		select {
-		case <-ctx.Done():
-			return s3_lifecyclewire.LifecycleDeleteOutcomeUnspecified, ctx.Err()
-		case <-time.After(jitter(backoff)):
-		}
-		backoff *= 2
-		if backoff > transportRetryMax {
-			backoff = transportRetryMax
+		if serr := p.Sleep(ctx, attempt); serr != nil {
+			return s3_lifecyclewire.LifecycleDeleteOutcomeUnspecified, serr
 		}
 	}
 	return s3_lifecyclewire.LifecycleDeleteOutcomeUnspecified, lastErr
 }
 
-// jitter returns a duration in the range [d/2, d) using equal jitter.
-// Prevents thundering herds when many daily-run workers retry simultaneously.
+// jitter returns a duration in [d/2, d) using hanzo.ai/backoff.
 func jitter(d time.Duration) time.Duration {
 	if d <= 0 {
 		return 0
@@ -74,7 +72,15 @@ func jitter(d time.Duration) time.Duration {
 	if half <= 0 {
 		return d
 	}
-	return half + time.Duration(rand.Int63n(int64(half)))
+	mid := half + half/2
+	j := (backoff.Policy{Initial: mid, Max: d, Jitter: 1.0 / 3.0}).Delay(0)
+	if j < half {
+		return half
+	}
+	if j >= d {
+		return d - 1
+	}
+	return j
 }
 
 // buildDeleteRequest constructs the LifecycleDelete RPC payload for a
