@@ -45,7 +45,7 @@ Cargo.lock
 
 # Docker
 Dockerfile*
-docker-compose*.yml
+compose*.yml
 .dockerignore
 
 # Test files (tests/ needed for integration test container)

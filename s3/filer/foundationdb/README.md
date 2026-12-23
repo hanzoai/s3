@@ -103,7 +103,7 @@ fdbcli --exec 'configure new single ssd'
 
 ### Docker Setup
 
-Use the provided docker-compose.yml in `test/foundationdb/`:
+Use the provided compose.yml in `test/foundationdb/`:
 
 ```bash
 cd test/foundationdb

@@ -5,7 +5,7 @@
 .DEFAULT_GOAL := help
 
 # Docker Compose configuration
-COMPOSE_FILE := docker-compose.yml
+COMPOSE_FILE := compose.yml
 PROJECT_NAME := s3-iam-test
 
 help: ## Show this help message

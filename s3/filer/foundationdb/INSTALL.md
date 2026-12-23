@@ -203,7 +203,7 @@ timeout = "60s"
 
 ### Docker Deployment
 
-**docker-compose.yml:**
+**compose.yml:**
 ```yaml
 version: '3.9'
 services:

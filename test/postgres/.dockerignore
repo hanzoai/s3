@@ -2,7 +2,7 @@
 .git
 .gitignore
 README.md
-docker-compose.yml
+compose.yml
 run-tests.sh
 Makefile
 *.md
@@ -28,4 +28,4 @@ Thumbs.db
 
 # Ignore other Docker files
 Dockerfile*
-docker-compose*
+compose*

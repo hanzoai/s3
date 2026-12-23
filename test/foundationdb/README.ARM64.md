@@ -25,7 +25,7 @@ This approach:
 - Downloads the official FoundationDB 7.4.5 ARM64 packages
 - Takes ~2-3 minutes on first run (no source compilation)
 - Provides native performance
-- Uses `docker-compose.arm64.yml`
+- Uses `compose.arm64.yml`
 
 ### 2. 🐳 x86 Emulation (Quick Setup)
 
@@ -42,7 +42,7 @@ This approach:
 - Uses Docker's x86 emulation
 - Quick setup with official images  
 - May have performance overhead
-- Uses standard `docker-compose.yml` with platform specification
+- Uses standard `compose.yml` with platform specification
 
 ### 3. 📝 Mock Testing (Fastest)
 
@@ -59,8 +59,8 @@ make test-reliable
 
 | File | Purpose |
 |------|---------|
-| `docker-compose.yml` | Standard setup with platform specification |
-| `docker-compose.arm64.yml` | ARM64-native setup with source builds |
+| `compose.yml` | Standard setup with platform specification |
+| `compose.arm64.yml` | ARM64-native setup with source builds |
 | `Dockerfile.fdb-arm64` | Multi-stage build for ARM64 FoundationDB |
 | `README.ARM64.md` | This documentation |
 

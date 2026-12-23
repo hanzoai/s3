@@ -186,7 +186,7 @@ main() {
     # Check if sidecar is ready
     if ! check_sidecar; then
         echo -e "${RED}❌ RDMA sidecar is not ready. Please start the Docker environment first.${NC}"
-        echo "Run: cd /path/to/s3-rdma-sidecar && docker compose -f docker-compose.mount-rdma.yml up -d"
+        echo "Run: cd /path/to/s3-rdma-sidecar && docker compose -f compose.mount-rdma.yml up -d"
         exit 1
     fi
     

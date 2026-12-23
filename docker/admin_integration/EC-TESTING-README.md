@@ -9,7 +9,7 @@ The testing environment is located in `docker/admin_integration/` and includes:
 ```
 docker/admin_integration/
 ├── Makefile                     # Main management interface
-├── docker-compose-ec-test.yml   # Docker compose configuration
+├── compose.ec-test.yml   # Docker compose configuration
 ├── EC-TESTING-README.md         # This documentation
 └── run-ec-test.sh              # Quick start script
 ```

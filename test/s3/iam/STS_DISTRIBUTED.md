@@ -192,7 +192,7 @@ s3 s3 -filer=prod-filer:8888 -port=833N -iam.config=/shared/sts_distributed.json
 ### High Availability Setup
 
 ```yaml
-# docker-compose.yml for production deployment
+# compose.yml for production deployment
 services:
   filer:
     image: hanzo/hanzo:latest

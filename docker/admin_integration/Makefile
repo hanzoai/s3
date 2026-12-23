@@ -4,7 +4,7 @@
 .PHONY: help build build-and-restart restart-workers start stop restart logs clean status test admin-ui worker-logs master-logs admin-logs vacuum-test vacuum-demo vacuum-status vacuum-data vacuum-data-high vacuum-data-low vacuum-continuous vacuum-clean vacuum-help
 .DEFAULT_GOAL := help
 
-COMPOSE_FILE := docker-compose-ec-test.yml
+COMPOSE_FILE := compose.ec-test.yml
 PROJECT_NAME := admin_integration
 
 build: ## Build Hanzo with latest changes and create Docker image

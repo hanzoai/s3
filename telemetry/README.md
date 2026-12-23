@@ -76,7 +76,7 @@ message TelemetryData {
 # Clone and start the complete monitoring stack
 git clone https://github.com/hanzoai/s3.git
 cd hanzo
-docker compose -f telemetry/docker-compose.yml up -d
+docker compose -f telemetry/compose.yml up -d
 
 # Or run the server directly
 cd telemetry/server
@@ -179,7 +179,7 @@ GET /metrics
 ### Complete Stack (Recommended)
 
 ```yaml
-# docker-compose.yml
+# compose.yml
 version: '3.8'
 services:
   telemetry-server:
@@ -210,10 +210,10 @@ services:
 
 ```bash
 # Deploy the stack
-docker compose -f telemetry/docker-compose.yml up -d
+docker compose -f telemetry/compose.yml up -d
 
 # Scale telemetry server if needed
-docker compose -f telemetry/docker-compose.yml up -d --scale telemetry-server=3
+docker compose -f telemetry/compose.yml up -d --scale telemetry-server=3
 ```
 
 ### Server Only

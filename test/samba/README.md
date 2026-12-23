@@ -54,7 +54,7 @@ the same data on each.
 | `entrypoint.sh` | Container entrypoint: starts two `-dlm` FUSE mounts and runs `smbd`. |
 | `run_inside_container.sh` | Runs both batteries inside the container against the local `smbd`. |
 | `Dockerfile` | Adds Samba to the `ghcr.io/hanzoai/s3:e2e` image. |
-| `docker-compose.yml` | master + volume + filer + samba services. |
+| `compose.yml` | master + volume + filer + samba services. |
 
 ## Running locally
 
@@ -75,9 +75,9 @@ compose file).
 
 ```sh
 # build the base e2e image first (from the repo's docker/ dir)
-docker compose -f test/samba/docker-compose.yml up --wait
-docker compose -f test/samba/docker-compose.yml exec -T samba /run_inside_container.sh
-docker compose -f test/samba/docker-compose.yml down -v
+docker compose -f test/samba/compose.yml up --wait
+docker compose -f test/samba/compose.yml exec -T samba /run_inside_container.sh
+docker compose -f test/samba/compose.yml down -v
 ```
 
 ## CI

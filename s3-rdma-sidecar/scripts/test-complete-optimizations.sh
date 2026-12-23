@@ -201,7 +201,7 @@ test_integration_readiness() {
     echo "🧩 Testing integration readiness..."
     
     # Check Docker Compose file
-    if [[ -f "docker-compose.mount-rdma.yml" ]]; then
+    if [[ -f "compose.mount-rdma.yml" ]]; then
         echo "✅ Docker Compose configuration available"
     else
         echo "❌ Docker Compose configuration missing"
@@ -209,7 +209,7 @@ test_integration_readiness() {
     fi
     
     # Validate Docker Compose syntax
-    if docker compose -f docker-compose.mount-rdma.yml config > /dev/null 2>&1; then
+    if docker compose -f compose.mount-rdma.yml config > /dev/null 2>&1; then
         echo "✅ Docker Compose configuration valid"
     else
         echo "❌ Docker Compose configuration invalid"

@@ -91,7 +91,7 @@
 - `pkg/rdma/client.go` - Go client for RDMA engine
 
 ### **Configuration**
-- `docker-compose.mount-rdma.yml` - Complete integration test setup
+- `compose.mount-rdma.yml` - Complete integration test setup
 - `go.mod` - Dependencies with local Hanzo replacement
 
 ---
@@ -124,7 +124,7 @@ go build -o bin/demo-server ./cmd/demo-server
 cargo build --manifest-path rdma-engine/Cargo.toml
 
 # Run integration tests
-docker-compose -f docker-compose.mount-rdma.yml up
+docker-compose -f compose.mount-rdma.yml up
 ```
 
 ### **Test Current Implementation**
@@ -155,7 +155,7 @@ curl "http://localhost:8081/read?volume=1&needle=123&cookie=456&offset=0&size=10
 
 - `FUTURE-WORK-TODO.md` - Next steps for hardware integration
 - `DOCKER-TESTING.md` - Integration testing guide
-- `docker-compose.mount-rdma.yml` - Complete test environment
+- `compose.mount-rdma.yml` - Complete test environment
 - GitHub PR reviews - All issues addressed and documented
 
 ---

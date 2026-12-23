@@ -42,7 +42,7 @@ make test-emulated      # Test with x86 emulation
 - **x86 Emulation** (`make setup-emulated`) - Uses Docker emulation (fast setup, slower runtime)  
 - **Mock Testing** (`make test-mock`) - No FoundationDB needed (instant, tests logic only)
 
-The ARM64 setup automatically builds both FoundationDB and Hanzo from source using `docker-compose.arm64.yml` and dedicated ARM64 Dockerfiles. No pre-built images required!
+The ARM64 setup automatically builds both FoundationDB and Hanzo from source using `compose.arm64.yml` and dedicated ARM64 Dockerfiles. No pre-built images required!
 
 📖 **Detailed Guide:** See [README.ARM64.md](README.ARM64.md) for complete ARM64 documentation.
 
@@ -113,7 +113,7 @@ export S3_FOUNDATIONDB_TIMEOUT=10s
 
 #### Docker Compose Environment Variables
 
-The `docker-compose.yml` file supports the following optional environment variables with sensible defaults:
+The `compose.yml` file supports the following optional environment variables with sensible defaults:
 
 ```bash
 # FoundationDB image (default: foundationdb/foundationdb:7.1.61)
@@ -133,7 +133,7 @@ export S3_IMAGE=ghcr.io/hanzoai/s3:latest
 
 ### Docker Compose Configuration
 
-The `docker-compose.yml` sets up:
+The `compose.yml` sets up:
 
 1. **FoundationDB Cluster**: 3 coordinating nodes with data distribution
 2. **Database Configuration**: Single SSD storage class for testing

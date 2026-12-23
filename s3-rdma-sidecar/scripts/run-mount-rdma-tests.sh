@@ -10,7 +10,7 @@ YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
 # Configuration
-COMPOSE_FILE="docker-compose.mount-rdma.yml"
+COMPOSE_FILE="compose.mount-rdma.yml"
 PROJECT_NAME="hanzo-rdma-mount"
 
 # Function to show usage

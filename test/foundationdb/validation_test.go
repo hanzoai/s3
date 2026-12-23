@@ -132,7 +132,7 @@ func TestDocumentationExists(t *testing.T) {
 	}{
 		{"README.md", "Main README"},
 		{"Makefile", "Build automation"},
-		{"docker-compose.yml", "Docker setup"},
+		{"compose.yml", "Docker setup"},
 		{"filer.toml", "Configuration template"},
 		{"../../s3/filer/foundationdb/README.md", "Package README"},
 	}

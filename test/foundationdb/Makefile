@@ -5,7 +5,7 @@ FDB_CLUSTER_FILE ?= /tmp/fdb.cluster
 S3_ENDPOINT ?= http://127.0.0.1:8333
 TEST_TIMEOUT ?= 5m
 DOCKER_COMPOSE ?= docker-compose
-DOCKER_COMPOSE_ARM64 ?= docker-compose -f docker-compose.arm64.yml
+DOCKER_COMPOSE_ARM64 ?= docker-compose -f compose.arm64.yml
 
 # Colors for output
 BLUE := \033[36m
@@ -200,12 +200,12 @@ ci-e2e: ## Run end-to-end tests in CI
 # Container build targets
 build-container: ## Build Hanzo with FoundationDB in container
 	@echo "$(YELLOW)Building Hanzo with FoundationDB in container...$(NC)"
-	@docker-compose -f docker-compose.build.yml build hanzo-fdb-builder
+	@docker-compose -f compose.build.yml build hanzo-fdb-builder
 	@echo "$(GREEN)✅ Container build complete!$(NC)"
 
 test-container: build-container ## Run containerized FoundationDB integration test
 	@echo "$(YELLOW)Running containerized FoundationDB integration test...$(NC)"
-	@docker-compose -f docker-compose.build.yml up --build --abort-on-container-exit
+	@docker-compose -f compose.build.yml up --build --abort-on-container-exit
 	@echo "$(GREEN)🎉 Containerized integration test complete!$(NC)"
 
 extract-binary: build-container ## Extract built Hanzo binary from container
@@ -216,14 +216,14 @@ extract-binary: build-container ## Extract built Hanzo binary from container
 
 clean-container: ## Clean up container builds
 	@echo "$(YELLOW)Cleaning up container builds...$(NC)"
-	@docker-compose -f docker-compose.build.yml down -v --remove-orphans || true
+	@docker-compose -f compose.build.yml down -v --remove-orphans || true
 	@docker rmi hanzo:foundationdb 2>/dev/null || true
 	@echo "$(GREEN)✅ Container cleanup complete!$(NC)"
 
 # Simple test environment targets
 test-simple: ## Run tests with simplified Docker environment  
 	@echo "$(YELLOW)Running simplified FoundationDB integration tests...$(NC)"
-	@docker-compose -f docker-compose.simple.yml up --build --abort-on-container-exit
+	@docker-compose -f compose.simple.yml up --build --abort-on-container-exit
 	@echo "$(GREEN)🎉 Simple integration tests complete!$(NC)"
 
 test-mock: ## Run mock tests (no FoundationDB required)
@@ -233,7 +233,7 @@ test-mock: ## Run mock tests (no FoundationDB required)
 
 clean-simple: ## Clean up simple test environment
 	@echo "$(YELLOW)Cleaning up simple test environment...$(NC)"
-	@docker-compose -f docker-compose.simple.yml down -v --remove-orphans || true
+	@docker-compose -f compose.simple.yml down -v --remove-orphans || true
 	@echo "$(GREEN)✅ Simple environment cleaned up!$(NC)"
 
 # Combined test target - guaranteed to work

@@ -242,7 +242,7 @@ main() {
     echo ""
     echo "Next steps:"
     echo "1. Run performance benchmark: ./scripts/performance-benchmark.sh"
-    echo "2. Test with s3 mount: docker compose -f docker-compose.mount-rdma.yml logs hanzo-mount"
+    echo "2. Test with s3 mount: docker compose -f compose.mount-rdma.yml logs hanzo-mount"
     echo "3. Monitor connection pool: curl -s http://localhost:8081/stats | jq"
 }
 

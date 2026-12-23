@@ -8,7 +8,7 @@ set -euo pipefail
 # Default configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
-DOCKER_COMPOSE_FILE="$PROJECT_DIR/docker-compose.yml"
+DOCKER_COMPOSE_FILE="$PROJECT_DIR/compose.yml"
 CONFIG_FILE="$PROJECT_DIR/config/loadtest.yaml"
 
 # Default test parameters

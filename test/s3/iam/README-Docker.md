@@ -146,7 +146,7 @@ make -f Makefile.docker docker-shell-keycloak
 
 ```
 hanzo/test/s3/iam/
-├── docker-compose.yml          # Main Docker Compose configuration
+├── compose.yml          # Main Docker Compose configuration
 ├── Makefile.docker             # Docker-specific Makefile
 ├── setup_keycloak_docker.sh    # Keycloak setup for containers
 ├── README-Docker.md            # This file
@@ -201,7 +201,7 @@ make -f Makefile.docker docker-logs-s3 | grep -i "role\|claim\|mapping"
 ```
 
 ### Port conflicts
-If ports are already in use, modify `docker-compose.yml`:
+If ports are already in use, modify `compose.yml`:
 ```yaml
 ports:
   - "8081:8080"  # Change external port

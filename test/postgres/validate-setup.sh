@@ -25,7 +25,7 @@ fi
 echo -e "${GREEN}✓ Docker Compose found${NC}"
 
 # Check if running from correct directory
-if [[ ! -f "docker-compose.yml" ]]; then
+if [[ ! -f "compose.yml" ]]; then
     echo -e "${RED}✗ Must run from test/postgres directory${NC}"
     echo "  cd test/postgres && ./validate-setup.sh"
     exit 1
@@ -33,7 +33,7 @@ fi
 echo -e "${GREEN}✓ Running from correct directory${NC}"
 
 # Check required files
-required_files=("docker-compose.yml" "producer.go" "client.go" "Dockerfile.producer" "Dockerfile.client" "run-tests.sh")
+required_files=("compose.yml" "producer.go" "client.go" "Dockerfile.producer" "Dockerfile.client" "run-tests.sh")
 for file in "${required_files[@]}"; do
     if [[ ! -f "$file" ]]; then
         echo -e "${RED}✗ Missing required file: $file${NC}"

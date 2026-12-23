@@ -15,7 +15,7 @@ NC='\033[0m' # No Color
 cd "$(dirname "$0")"
 
 echo -e "${BLUE}1. Validating docker-compose configuration...${NC}"
-if docker-compose -f docker-compose-ec-test.yml config > /dev/null; then
+if docker-compose -f compose.ec-test.yml config > /dev/null; then
     echo -e "${GREEN}✅ Docker compose configuration is valid${NC}"
 else
     echo -e "${RED}❌ Docker compose configuration is invalid${NC}"
@@ -33,7 +33,7 @@ done
 
 echo -e "${BLUE}3. Testing worker command syntax...${NC}"
 # Test that the worker command in docker-compose has correct syntax
-if docker-compose -f docker-compose-ec-test.yml config | grep -q "workingDir=/work"; then
+if docker-compose -f compose.ec-test.yml config | grep -q "workingDir=/work"; then
     echo -e "${GREEN}✅ Worker working directory option is properly configured${NC}"
 else
     echo -e "${RED}❌ Worker working directory option is missing${NC}"
@@ -41,7 +41,7 @@ else
 fi
 
 echo -e "${BLUE}4. Verifying admin server configuration...${NC}"
-if docker-compose -f docker-compose-ec-test.yml config | grep -q "admin:23646"; then
+if docker-compose -f compose.ec-test.yml config | grep -q "admin:23646"; then
     echo -e "${GREEN}✅ Admin server port configuration is correct${NC}"
 else
     echo -e "${RED}❌ Admin server port configuration is incorrect${NC}"
@@ -49,7 +49,7 @@ else
 fi
 
 echo -e "${BLUE}5. Checking service dependencies...${NC}"
-if docker-compose -f docker-compose-ec-test.yml config | grep -q "depends_on"; then
+if docker-compose -f compose.ec-test.yml config | grep -q "depends_on"; then
     echo -e "${GREEN}✅ Service dependencies are configured${NC}"
 else
     echo -e "${YELLOW}⚠️  Service dependencies may not be configured${NC}"

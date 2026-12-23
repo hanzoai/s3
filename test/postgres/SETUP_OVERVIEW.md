@@ -8,7 +8,7 @@ A comprehensive Docker Compose test environment that validates the Hanzo Postgre
 
 ```
 test/postgres/
-├── docker-compose.yml          # Multi-service orchestration
+├── compose.yml          # Multi-service orchestration
 ├── config/
 │   └── s3config.json          # Hanzo S3 API configuration
 ├── producer.go                # MQ test data generator (7 topics, 4400+ records)

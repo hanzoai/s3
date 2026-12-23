@@ -171,7 +171,7 @@ You can build and run the telemetry server using Docker locally or on a remote h
 - Using Docker Compose (recommended):
 
 ```bash
-docker compose -f telemetry/docker-compose.yml build telemetry-server
+docker compose -f telemetry/compose.yml build telemetry-server
 ```
 
 - Using docker build directly (from the repository root):
@@ -187,7 +187,7 @@ docker build -t hanzo-telemetry \
 - With Docker Compose:
 
 ```bash
-docker compose -f telemetry/docker-compose.yml up -d telemetry-server
+docker compose -f telemetry/compose.yml up -d telemetry-server
 ```
 
 - With docker run:
