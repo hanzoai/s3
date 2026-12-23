@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -80,6 +81,9 @@ type MasterServer struct {
 	// writer over. Seeded from -peers and kept live by OnPeerUpdate.
 	coordinatorPeersLock sync.Mutex
 	coordinatorPeers     map[string]pb.ServerAddress
+	// configuredPeers are the masters named by -peers. They stay in
+	// coordinatorPeers while down, so one that comes back is counted again.
+	configuredPeers []pb.ServerAddress
 
 	MasterClient *wdclient.MasterClient
 
@@ -141,6 +145,7 @@ func NewMasterServer(r *mux.Router, option *MasterOption, peers map[string]pb.Se
 	}
 	for name, addr := range peers {
 		ms.coordinatorPeers[name] = addr
+		ms.configuredPeers = append(ms.configuredPeers, addr)
 	}
 
 	ms.LockRingManager = cluster.NewLockRingManager(ms.broadcastToClients)
@@ -484,7 +489,8 @@ func (ms *MasterServer) createSequencer(option *MasterOption) sequence.Sequencer
 // OnPeerUpdate keeps the Coordinator's writer-eligible universe in sync with the
 // cluster's join/leave notifications: a joining master is added; a departing one
 // is dropped only after it fails a liveness probe, so a transient blip does not
-// evict it. It then republishes the LIVE membership so the pinned writer is
+// evict it, and never if -peers names it: its return may be announced to no one
+// here, and publishLiveMembers leaves it out while it is down. It then republishes the LIVE membership so the pinned writer is
 // recomputed. Peer-leave notifications are disseminated BY the writer, so this
 // path alone cannot notice the writer's OWN death — ReconcileWriterMembership is
 // the independent per-master detector that closes that gap.
@@ -499,13 +505,17 @@ func (ms *MasterServer) OnPeerUpdate(update *master_pb.ClusterNodeUpdate, startF
 		ms.coordinatorPeersLock.Lock()
 		ms.coordinatorPeers[string(peerAddress)] = peerAddress
 		ms.coordinatorPeersLock.Unlock()
-	} else if !ms.pingMaster(peerAddress) {
+	} else if !ms.isConfiguredPeer(peerAddress) && !ms.pingMaster(peerAddress) {
 		ms.coordinatorPeersLock.Lock()
 		delete(ms.coordinatorPeers, string(peerAddress))
 		ms.coordinatorPeersLock.Unlock()
 		glog.V(0).Infof("master %s unreachable; dropped from writer-eligible set", peerAddress)
 	}
 	ms.publishLiveMembers()
+}
+
+func (ms *MasterServer) isConfiguredPeer(peer pb.ServerAddress) bool {
+	return slices.ContainsFunc(ms.configuredPeers, peer.Equals)
 }
 
 const (
