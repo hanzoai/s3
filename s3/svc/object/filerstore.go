@@ -25,7 +25,9 @@ import (
 
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
+	"hanzo.ai/ttl"
 
+	"hanzo.ai/s3/s3/cluster"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/operation"
@@ -49,9 +51,16 @@ const (
 	defaultMaxParts          = 1000
 	defaultFileMode          = uint32(0644)
 	multipartPartExt         = ".part"
-	defaultMinPartSize int64 = 5 * 1024 * 1024 // 5 MiB S3 standard
-	maxMultipartPartNo       = 10000
+	defaultMinPartSize        int64 = 5 * 1024 * 1024 // 5 MiB S3 standard
+	maxMultipartPartNo              = 10000
+	objectWriteRouteKeyPrefix       = "s3.object.write:"
+	unreachableOwnerTTL             = 2 * time.Second
 )
+
+// errObjectTxnApplication marks an application-level (non-transport) error
+// returned inside ObjectTransactionResponse so failover does not misclassify
+// a reachable filer as unhealthy or retry against a stale replica.
+var errObjectTxnApplication = errors.New("object transaction error")
 
 // FilerStoreOptions configures a chunked volume-backed FilerStore.
 type FilerStoreOptions struct {
@@ -71,9 +80,11 @@ type FilerStoreOptions struct {
 	MinPartSize int64
 
 	// Optional shared engine handles from S3ApiServer (avoids duplicate
-	// vidMap / ReaderCache instances when running in-process alongside :9000).
+	// vidMap / ReaderCache instances when running in-process alongside :9000
+	// and shares the master-synchronized LockRing for linearizable reads/writes).
 	FilerClient *wdclient.FilerClient
 	ReaderCache *filer.ReaderCache
+	LockClient  *cluster.LockClient
 
 	// Optional test/embedding hooks.
 	WithFilerClientFn func(streaming bool, fn func(filer_pb.HanzoFilerClient) error) error
@@ -100,12 +111,16 @@ type FilerStore struct {
 	allowDeleteBucketNotEmpty bool
 	minPartSize               int64
 
-	filerClient       *wdclient.FilerClient
-	readerCache       *filer.ReaderCache
-	chunkCache        *fidChunkCache
-	lookupFileIdFn    wdclient.LookupFileIdFunctionType
-	withFilerClientFn func(streaming bool, fn func(filer_pb.HanzoFilerClient) error) error
-	uploadFunc        func(ctx context.Context, data []byte, opt *operation.UploadOption) (*operation.UploadResult, error)
+	filerClient           *wdclient.FilerClient
+	readerCache           *filer.ReaderCache
+	lockClient            *cluster.LockClient
+	unreachableOwnersOnce sync.Once
+	unreachableOwners     *ttl.Cache[pb.ServerAddress, struct{}]
+	chunkCache            *fidChunkCache
+	lookupFileIdFn        wdclient.LookupFileIdFunctionType
+	withFilerClientFn     func(streaming bool, fn func(filer_pb.HanzoFilerClient) error) error
+	withFilerAddrFn       func(addr pb.ServerAddress, streaming bool, fn func(filer_pb.HanzoFilerClient) error) error
+	uploadFunc            func(ctx context.Context, data []byte, opt *operation.UploadOption) (*operation.UploadResult, error)
 
 	keyLocks    [1024]sync.Mutex
 	bucketCache sync.Map // string (bucket) -> uint64 (filer.BucketMutationGen)
@@ -187,6 +202,7 @@ func NewFilerStoreWithOptions(opts FilerStoreOptions) *FilerStore {
 		minPartSize:               minPartSize,
 		filerClient:               opts.FilerClient,
 		readerCache:               opts.ReaderCache,
+		lockClient:                opts.LockClient,
 		lookupFileIdFn:            opts.LookupFileIdFn,
 		withFilerClientFn:         opts.WithFilerClientFn,
 		uploadFunc:                opts.UploadFunc,
@@ -209,28 +225,104 @@ func NewFilerStoreWithOptions(opts FilerStoreOptions) *FilerStore {
 	return fs
 }
 
-// --- filer_pb.FilerClient interface ---
+// --- filer_pb.FilerClient interface & LockRing routing ---
 
 func (f *FilerStore) WithFilerClient(streamingMode bool, fn func(filer_pb.HanzoFilerClient) error) error {
-	if f.withFilerClientFn != nil {
+	return f.withFilerClientFailoverTrack("", streamingMode, nil, fn)
+}
+
+func (f *FilerStore) callFilerAddr(addr pb.ServerAddress, streamingMode bool, fn func(filer_pb.HanzoFilerClient) error) error {
+	if f.withFilerAddrFn != nil {
+		return f.withFilerAddrFn(addr, streamingMode, fn)
+	}
+	return pb.WithFilerClient(streamingMode, 0, addr, f.dialOption, fn)
+}
+
+func (f *FilerStore) hasMultipleFilers() bool {
+	if f.filerClient != nil && len(f.filerClient.GetAllFilers()) > 1 {
+		return true
+	}
+	return len(f.filers) > 1
+}
+
+func (f *FilerStore) unreachableOwnerCache() *ttl.Cache[pb.ServerAddress, struct{}] {
+	f.unreachableOwnersOnce.Do(func() {
+		f.unreachableOwners = ttl.New[pb.ServerAddress, struct{}](512, unreachableOwnerTTL)
+	})
+	return f.unreachableOwners
+}
+
+func (f *FilerStore) markOwnerUnreachable(owner pb.ServerAddress) {
+	if owner == "" {
+		return
+	}
+	f.unreachableOwnerCache().Set(owner, struct{}{})
+}
+
+func (f *FilerStore) ownerRecentlyUnreachable(owner pb.ServerAddress) bool {
+	if owner == "" {
+		return false
+	}
+	_, ok := f.unreachableOwnerCache().Get(owner)
+	return ok
+}
+
+func (f *FilerStore) objectRouteKey(bucket, normKey string) string {
+	return objectWriteRouteKeyPrefix + f.objectFullPath(bucket, normKey)
+}
+
+func (f *FilerStore) routableWriteOwner(bucket, normKey string) pb.ServerAddress {
+	if normKey == "" || f.lockClient == nil {
+		return ""
+	}
+	return f.lockClient.PrimaryForKey(f.objectRouteKey(bucket, normKey))
+}
+
+func (f *FilerStore) priorWriteOwner(bucket, normKey string) pb.ServerAddress {
+	if normKey == "" || f.lockClient == nil {
+		return ""
+	}
+	return f.lockClient.PriorOwnerForKey(f.objectRouteKey(bucket, normKey))
+}
+
+func (f *FilerStore) preferredOwnerForKey(bucket, normKey string) pb.ServerAddress {
+	owner := f.routableWriteOwner(bucket, normKey)
+	if owner == "" || f.ownerRecentlyUnreachable(owner) {
+		return ""
+	}
+	return owner
+}
+
+// withFilerClientFailoverTrack runs fn against preferred (if set) first, then
+// the remaining filers (current, then peers) with healthy ones before unhealthy.
+// Failover is for transport errors only: an authoritative filer response
+// (including ErrNotFound and ErrPreconditionFailed) returns immediately so a
+// stale replica never masks the LockRing owner's state. A preferred hit does
+// not change currentFiler because ownership is per-key.
+func (f *FilerStore) withFilerClientFailoverTrack(preferred pb.ServerAddress, streamingMode bool, hitAddr *pb.ServerAddress, fn func(filer_pb.HanzoFilerClient) error) error {
+	if f.withFilerClientFn != nil && f.withFilerAddrFn == nil {
 		return f.withFilerClientFn(streamingMode, fn)
 	}
-	if f.filerClient == nil {
+	if f.filerClient == nil && f.withFilerAddrFn == nil && preferred == "" {
 		return pb.WithOneOfGrpcFilerClients(streamingMode, f.filers, f.dialOption, fn)
 	}
 
-	currentFiler := f.filerClient.GetCurrentFiler()
-	allFilers := f.filerClient.GetAllFilers()
+	var currentFiler pb.ServerAddress
+	var allFilers []pb.ServerAddress
+	if f.filerClient != nil {
+		currentFiler = f.filerClient.GetCurrentFiler()
+		allFilers = f.filerClient.GetAllFilers()
+	}
 	if len(allFilers) == 0 {
 		allFilers = f.filers
 	}
-	if len(allFilers) == 0 && currentFiler == "" {
+	if len(allFilers) == 0 && currentFiler == "" && preferred == "" {
 		return fmt.Errorf("no filer addresses configured")
 	}
 
-	// Preserve locality: try the current (colocated/primary) filer first,
-	// followed by other healthy peers, and unhealthy filers only as last resort.
-	candidates := make([]pb.ServerAddress, 0, len(allFilers)+1)
+	// Build deduplicated candidate list using ServerAddress.Equals so
+	// "host:8888" and "host:8888.18888" do not get tried twice.
+	candidates := make([]pb.ServerAddress, 0, len(allFilers)+2)
 	addCandidate := func(addr pb.ServerAddress) {
 		if addr == "" {
 			return
@@ -242,40 +334,95 @@ func (f *FilerStore) WithFilerClient(streamingMode bool, fn func(filer_pb.HanzoF
 		}
 		candidates = append(candidates, addr)
 	}
+	addCandidate(preferred)
 	addCandidate(currentFiler)
 	for _, addr := range allFilers {
 		addCandidate(addr)
 	}
 
+	// preferred (the routed LockRing owner) is tried first even when health-flagged,
+	// so a replica's authoritative NotFound can't mask a write that only reached
+	// the owner. Recently-unreachable owners are deferred to the tail.
 	var healthy, unhealthy []pb.ServerAddress
 	for _, addr := range candidates {
-		if f.filerClient.ShouldSkipUnhealthyFiler(addr) {
+		if preferred != "" && addr.Equals(preferred) {
+			continue
+		}
+		isUnhealthy := f.ownerRecentlyUnreachable(addr)
+		if !isUnhealthy && f.filerClient != nil {
+			isUnhealthy = f.filerClient.ShouldSkipUnhealthyFiler(addr)
+		}
+		if isUnhealthy {
 			unhealthy = append(unhealthy, addr)
 		} else {
 			healthy = append(healthy, addr)
 		}
 	}
-	ordered := append(healthy, unhealthy...)
+	ordered := make([]pb.ServerAddress, 0, len(candidates))
+	if preferred != "" {
+		ordered = append(ordered, preferred)
+	}
+	ordered = append(ordered, healthy...)
+	ordered = append(ordered, unhealthy...)
 
 	var lastErr error
 	for _, addr := range ordered {
-		err := pb.WithFilerClient(streamingMode, 0, addr, f.dialOption, fn)
+		err := f.callFilerAddr(addr, streamingMode, fn)
 		if err == nil {
-			f.filerClient.RecordFilerSuccess(addr)
-			if currentFiler != "" && !addr.Equals(currentFiler) {
-				f.filerClient.SetCurrentFiler(addr)
+			if hitAddr != nil {
+				*hitAddr = addr
+			}
+			if f.filerClient != nil {
+				f.filerClient.RecordFilerSuccess(addr)
+				if currentFiler != "" && !addr.Equals(currentFiler) && (preferred == "" || !addr.Equals(preferred)) {
+					f.filerClient.SetCurrentFiler(addr)
+				}
 			}
 			return nil
 		}
 		// Application-level filer errors are authoritative responses, not transport failures.
 		if isAuthoritativeFilerErr(err) {
-			f.filerClient.RecordFilerSuccess(addr)
+			if hitAddr != nil {
+				*hitAddr = addr
+			}
+			if f.filerClient != nil {
+				f.filerClient.RecordFilerSuccess(addr)
+			}
 			return err
 		}
-		f.filerClient.RecordFilerFailure(addr)
+		if f.filerClient != nil {
+			f.filerClient.RecordFilerFailure(addr)
+		}
+		if preferred != "" && addr.Equals(preferred) {
+			f.markOwnerUnreachable(preferred)
+		}
 		lastErr = err
 	}
 	return lastErr
+}
+
+type routedFilerClient struct {
+	store     *FilerStore
+	preferred pb.ServerAddress
+}
+
+func (r routedFilerClient) WithFilerClient(streamingMode bool, fn func(filer_pb.HanzoFilerClient) error) error {
+	return r.store.withFilerClientFailoverTrack(r.preferred, streamingMode, nil, fn)
+}
+
+func (r routedFilerClient) AdjustedUrl(location *filer_pb.Location) string {
+	return r.store.AdjustedUrl(location)
+}
+
+func (r routedFilerClient) GetDataCenter() string {
+	return r.store.GetDataCenter()
+}
+
+func (f *FilerStore) filerClientForKey(bucket, normKey string) filer_pb.FilerClient {
+	if preferred := f.preferredOwnerForKey(bucket, normKey); preferred != "" {
+		return routedFilerClient{store: f, preferred: preferred}
+	}
+	return f
 }
 
 func isAuthoritativeFilerErr(err error) bool {
@@ -287,6 +434,7 @@ func isAuthoritativeFilerErr(err error) bool {
 		errors.Is(err, filer_pb.ErrParentIsFile) ||
 		errors.Is(err, filer_pb.ErrEntryNameTooLong) ||
 		errors.Is(err, ErrPreconditionFailed) ||
+		errors.Is(err, errObjectTxnApplication) ||
 		errors.Is(err, context.Canceled) ||
 		errors.Is(err, context.DeadlineExceeded)
 }
@@ -410,6 +558,66 @@ func (f *FilerStore) lookupEntry(ctx context.Context, dir, name string) (*filer_
 		return nil
 	})
 	return entry, err
+}
+
+func (f *FilerStore) lookupEntryOnFiler(ctx context.Context, addr pb.ServerAddress, dir, name string) (*filer_pb.Entry, error) {
+	var entry *filer_pb.Entry
+	err := f.callFilerAddr(addr, false, func(client filer_pb.HanzoFilerClient) error {
+		resp, lookupErr := filer_pb.LookupEntry(ctx, client, &filer_pb.LookupDirectoryEntryRequest{
+			Directory: dir,
+			Name:      name,
+		})
+		if lookupErr != nil {
+			return lookupErr
+		}
+		entry = resp.Entry
+		return nil
+	})
+	return entry, err
+}
+
+// lookupObjectEntry resolves an object entry preferring the key's LockRing
+// write owner (matching ObjectTransaction's RouteKey) so Get/Stat/pre-checks
+// observe linearizable metadata matching conditional writes without waiting
+// for async cross-filer replication. On ErrNotFound during a ring rebalance
+// cooling-off window, it probes the prior owner once before returning NotFound.
+func (f *FilerStore) lookupObjectEntry(ctx context.Context, bucket, normKey string) (*filer_pb.Entry, bool, error) {
+	dir, name := f.objectDirAndName(bucket, normKey)
+	owner := f.routableWriteOwner(bucket, normKey)
+	if owner == "" {
+		entry, err := f.lookupEntry(ctx, dir, name)
+		return entry, false, err
+	}
+
+	preferred := owner
+	if f.ownerRecentlyUnreachable(owner) {
+		preferred = ""
+	}
+
+	var entry *filer_pb.Entry
+	var hitAddr pb.ServerAddress
+	err := f.withFilerClientFailoverTrack(preferred, false, &hitAddr, func(client filer_pb.HanzoFilerClient) error {
+		resp, lookupErr := filer_pb.LookupEntry(ctx, client, &filer_pb.LookupDirectoryEntryRequest{
+			Directory: dir,
+			Name:      name,
+		})
+		if lookupErr != nil {
+			return lookupErr
+		}
+		entry = resp.Entry
+		return nil
+	})
+
+	if errors.Is(err, filer_pb.ErrNotFound) {
+		if prior := f.priorWriteOwner(bucket, normKey); prior != "" && !prior.Equals(owner) {
+			if priorEntry, priorErr := f.lookupEntryOnFiler(ctx, prior, dir, name); priorErr == nil {
+				return priorEntry, true, nil
+			}
+		}
+	}
+
+	fromOwner := hitAddr != "" && hitAddr.Equals(owner)
+	return entry, fromOwner, err
 }
 
 func (f *FilerStore) canUseCoherentBucketCache() bool {
@@ -709,8 +917,7 @@ func (f *FilerStore) Stat(ctx context.Context, bucket, key string) (ObjectInfo, 
 	if err != nil {
 		return ObjectInfo{}, err
 	}
-	dir, name := f.objectDirAndName(bucket, normKey)
-	entry, err := f.lookupEntry(ctx, dir, name)
+	entry, _, err := f.lookupObjectEntry(ctx, bucket, normKey)
 	if err != nil {
 		if errors.Is(err, filer_pb.ErrNotFound) {
 			if bErr := f.requireBucket(ctx, bucket); bErr != nil {
@@ -775,8 +982,7 @@ func (f *FilerStore) Get(ctx context.Context, bucket, key string, opts GetOption
 	if err != nil {
 		return GetResult{}, err
 	}
-	dir, name := f.objectDirAndName(bucket, normKey)
-	entry, err := f.lookupEntry(ctx, dir, name)
+	entry, _, err := f.lookupObjectEntry(ctx, bucket, normKey)
 	if err != nil {
 		if errors.Is(err, filer_pb.ErrNotFound) {
 			if bErr := f.requireBucket(ctx, bucket); bErr != nil {
@@ -1167,11 +1373,17 @@ func (f *FilerStore) checkWritePreconditions(ctx context.Context, bucket, normKe
 	if opts.IfMatch == "" && opts.IfNoneMatch == "" {
 		return nil
 	}
-	dir, name := f.objectDirAndName(bucket, normKey)
-	existing, err := f.lookupEntry(ctx, dir, name)
+	existing, fromOwner, err := f.lookupObjectEntry(ctx, bucket, normKey)
 	exists := err == nil && existing != nil && !existing.IsDirectory
 	if err != nil && !errors.Is(err, filer_pb.ErrNotFound) {
 		return err
+	}
+	// In a multi-filer cluster, never reject a conditional write based on a
+	// non-owner replica (e.g., if the ring has not yet arrived or the owner was
+	// transiently skipped). Let the server-side ObjectTransaction decide
+	// atomically on the authoritative LockRing owner.
+	if !fromOwner && f.hasMultipleFilers() {
+		return nil
 	}
 	if opts.IfNoneMatch != "" {
 		if normalizeETag(opts.IfNoneMatch) == "*" {
@@ -1241,6 +1453,30 @@ func buildPutWriteCondition(opts PutOptions) (*filer_pb.WriteCondition, bool) {
 	return &filer_pb.WriteCondition{Clauses: clauses}, ifNotExists
 }
 
+func (f *FilerStore) execObjectTransaction(ctx context.Context, preferred pb.ServerAddress, normKey string, req *filer_pb.ObjectTransactionRequest) error {
+	return f.withFilerClientFailoverTrack(preferred, false, nil, func(client filer_pb.HanzoFilerClient) error {
+		resp, txErr := client.ObjectTransaction(ctx, req)
+		if txErr != nil {
+			return txErr
+		}
+		if resp != nil {
+			if resp.ErrorCode == filer_pb.FilerError_PRECONDITION_FAILED {
+				return Errorf(ErrPreconditionFailed, "conditional put precondition failed for %q", normKey)
+			}
+			if resp.ErrorCode != filer_pb.FilerError_OK {
+				if sentinel := filer_pb.FilerErrorToSentinel(resp.ErrorCode); sentinel != nil {
+					return fmt.Errorf("ObjectTransaction %s: %w", req.LockKey, sentinel)
+				}
+				return fmt.Errorf("ObjectTransaction %s: %w: %s", req.LockKey, errObjectTxnApplication, resp.Error)
+			}
+			if resp.Error != "" {
+				return fmt.Errorf("ObjectTransaction %s: %w: %s", req.LockKey, errObjectTxnApplication, resp.Error)
+			}
+		}
+		return nil
+	})
+}
+
 // --- Put / Delete ---
 
 func (f *FilerStore) Put(ctx context.Context, bucket, key string, data []byte, opts PutOptions) (PutResult, error) {
@@ -1253,15 +1489,19 @@ func (f *FilerStore) Put(ctx context.Context, bucket, key string, data []byte, o
 	}
 	writeCond, ifNotExists := buildPutWriteCondition(opts)
 	conditional := writeCond != nil
+	willUploadChunks := len(data) > 0 && !(f.saveSmallInline && f.smallFileLimit > 0 && int64(len(data)) <= f.smallFileLimit)
 	var unlock func()
 	if conditional {
-		// Fast local pre-check under per-key lock before uploading volume chunks
-		// so obviously-failing writes avoid writing orphaned chunks. Authoritative
+		// Pre-check only when we would otherwise upload volume chunks, avoiding
+		// orphaned chunks on doomed writes while skipping an unnecessary extra
+		// round-trip for inline objects (<= SmallFileLimit). Authoritative
 		// multi-pod atomicity is enforced server-side via ObjectTransaction below.
 		unlock = f.lockKey(bucket, normKey)
 		defer unlock()
-		if err := f.checkWritePreconditions(ctx, bucket, normKey, opts); err != nil {
-			return PutResult{}, err
+		if willUploadChunks {
+			if err := f.checkWritePreconditions(ctx, bucket, normKey, opts); err != nil {
+				return PutResult{}, err
+			}
 		}
 	}
 
@@ -1302,44 +1542,29 @@ func (f *FilerStore) Put(ctx context.Context, bucket, key string, data []byte, o
 		defer unlock()
 	}
 
-	err = f.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
-		if conditional {
-			resp, txErr := client.ObjectTransaction(ctx, &filer_pb.ObjectTransactionRequest{
-				LockKey:   filePath,
-				RouteKey:  "s3.object.write:" + filePath,
-				Condition: writeCond,
-				Mutations: []*filer_pb.ObjectMutation{{
-					Type:      filer_pb.ObjectMutation_PUT,
-					Directory: dir,
-					Entry:     entry,
-				}},
-			})
-			if txErr != nil {
-				return txErr
-			}
-			if resp != nil {
-				if resp.ErrorCode == filer_pb.FilerError_PRECONDITION_FAILED {
-					return Errorf(ErrPreconditionFailed, "conditional put precondition failed for %q", normKey)
-				}
-				if resp.ErrorCode != filer_pb.FilerError_OK {
-					if sentinel := filer_pb.FilerErrorToSentinel(resp.ErrorCode); sentinel != nil {
-						return fmt.Errorf("ObjectTransaction %s: %w", filePath, sentinel)
-					}
-					return fmt.Errorf("ObjectTransaction %s: %s", filePath, resp.Error)
-				}
-				if resp.Error != "" {
-					return fmt.Errorf("ObjectTransaction %s: %s", filePath, resp.Error)
-				}
-			}
-			return nil
-		}
-		return filer_pb.CreateEntry(ctx, client, &filer_pb.CreateEntryRequest{
-			Directory: dir,
-			Entry:     entry,
-			OExcl:     ifNotExists,
+	owner := f.routableWriteOwner(bucket, normKey)
+	preferred := f.preferredOwnerForKey(bucket, normKey)
+	if conditional || owner != "" || f.hasMultipleFilers() {
+		err = f.execObjectTransaction(ctx, preferred, normKey, &filer_pb.ObjectTransactionRequest{
+			LockKey:   filePath,
+			RouteKey:  f.objectRouteKey(bucket, normKey),
 			Condition: writeCond,
+			Mutations: []*filer_pb.ObjectMutation{{
+				Type:      filer_pb.ObjectMutation_PUT,
+				Directory: dir,
+				Entry:     entry,
+			}},
 		})
-	})
+	} else {
+		err = f.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
+			return filer_pb.CreateEntry(ctx, client, &filer_pb.CreateEntryRequest{
+				Directory: dir,
+				Entry:     entry,
+				OExcl:     ifNotExists,
+				Condition: writeCond,
+			})
+		})
+	}
 	if err != nil {
 		f.deleteOrphanedChunks(chunkResult.FileChunks)
 		if errors.Is(err, filer_pb.ErrPreconditionFailed) || errors.Is(err, filer_pb.ErrEntryAlreadyExists) {
@@ -1367,7 +1592,7 @@ func (f *FilerStore) Delete(ctx context.Context, bucket, key string) (bool, erro
 	unlock := f.lockKey(bucket, normKey)
 	defer unlock()
 
-	existing, err := f.lookupEntry(ctx, dir, name)
+	existing, _, err := f.lookupObjectEntry(ctx, bucket, normKey)
 	if err != nil {
 		if errors.Is(err, filer_pb.ErrNotFound) {
 			return false, nil
@@ -1377,24 +1602,45 @@ func (f *FilerStore) Delete(ctx context.Context, bucket, key string) (bool, erro
 	if existing == nil {
 		return false, nil
 	}
-	if err := filer_pb.Remove(ctx, f, dir, name, true, false, false, false, nil); err != nil {
+	owner := f.routableWriteOwner(bucket, normKey)
+	preferred := f.preferredOwnerForKey(bucket, normKey)
+	if owner != "" || f.hasMultipleFilers() {
+		filePath := f.objectFullPath(bucket, normKey)
+		err = f.execObjectTransaction(ctx, preferred, normKey, &filer_pb.ObjectTransactionRequest{
+			LockKey:  filePath,
+			RouteKey: f.objectRouteKey(bucket, normKey),
+			Mutations: []*filer_pb.ObjectMutation{{
+				Type:         filer_pb.ObjectMutation_DELETE,
+				Directory:    dir,
+				Name:         name,
+				IsDeleteData: true,
+			}},
+		})
+	} else {
+		err = filer_pb.Remove(ctx, f, dir, name, true, false, false, false, nil)
+	}
+	if err != nil {
 		if errors.Is(err, filer_pb.ErrNotFound) {
 			return false, nil
 		}
 		return false, err
 	}
-	f.cleanupEmptyParentDirs(ctx, bucket, dir)
+	f.cleanupEmptyParentDirs(ctx, bucket, dir, f.filerClientForKey(bucket, normKey))
 	return true, nil
 }
 
-func (f *FilerStore) cleanupEmptyParentDirs(ctx context.Context, bucket, dir string) {
+func (f *FilerStore) cleanupEmptyParentDirs(ctx context.Context, bucket, dir string, fc filer_pb.FilerClient) {
 	bucketRoot := f.bucketDir(bucket)
 	for cur := dir; cur != bucketRoot && strings.HasPrefix(cur, bucketRoot+"/"); cur = path.Dir(cur) {
-		hasEntries, err := f.dirHasAnyEntry(ctx, cur)
-		if err != nil || hasEntries {
+		var hasEntries bool
+		err := filer_pb.List(ctx, fc, cur, "", func(_ *filer_pb.Entry, _ bool) error {
+			hasEntries = true
+			return nil
+		}, "", false, 1)
+		if (err != nil && !errors.Is(err, filer_pb.ErrNotFound)) || hasEntries {
 			return
 		}
-		if err := filer_pb.Remove(ctx, f, path.Dir(cur), path.Base(cur), false, false, false, false, nil); err != nil {
+		if err := filer_pb.Remove(ctx, fc, path.Dir(cur), path.Base(cur), false, false, false, false, nil); err != nil {
 			return
 		}
 	}
@@ -1763,7 +2009,7 @@ func (f *FilerStore) CreateMultipartUpload(ctx context.Context, bucket, key stri
 	}
 	applyPutMetadata(entry, opts)
 
-	err = f.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
+	err = f.filerClientForKey(bucket, normKey).WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
 		return filer_pb.CreateEntry(ctx, client, &filer_pb.CreateEntryRequest{
 			Directory: f.uploadsDir(bucket),
 			Entry:     entry,
@@ -1779,7 +2025,18 @@ func (f *FilerStore) lookupUploadEntry(ctx context.Context, bucket, normKey, upl
 	if !validateUploadIDForKey(normKey, uploadID) {
 		return nil, Errorf(ErrNoSuchUpload, "upload %q does not match key %q", uploadID, normKey)
 	}
-	entry, err := f.lookupEntry(ctx, f.uploadsDir(bucket), uploadID)
+	var entry *filer_pb.Entry
+	err := f.filerClientForKey(bucket, normKey).WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
+		resp, lookupErr := filer_pb.LookupEntry(ctx, client, &filer_pb.LookupDirectoryEntryRequest{
+			Directory: f.uploadsDir(bucket),
+			Name:      uploadID,
+		})
+		if lookupErr != nil {
+			return lookupErr
+		}
+		entry = resp.Entry
+		return nil
+	})
 	if err != nil {
 		if errors.Is(err, filer_pb.ErrNotFound) {
 			return nil, Errorf(ErrNoSuchUpload, "upload %q not found", uploadID)
@@ -1836,7 +2093,7 @@ func (f *FilerStore) UploadPart(ctx context.Context, bucket, key, uploadID strin
 		Chunks:   chunkResult.FileChunks,
 		Extended: map[string][]byte{s3_constants.ExtETagKey: []byte(etag)},
 	}
-	err = f.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
+	err = f.filerClientForKey(bucket, normKey).WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
 		return filer_pb.CreateEntry(ctx, client, &filer_pb.CreateEntryRequest{
 			Directory: uploadDir,
 			Entry:     partEntry,
@@ -1873,7 +2130,7 @@ func (f *FilerStore) ListParts(ctx context.Context, bucket, key, uploadID string
 
 	uploadDir := f.uploadsDir(bucket) + "/" + uploadID
 	latestByPart := make(map[uint32]*filer_pb.Entry)
-	err = filer_pb.ReadDirAllEntries(ctx, f, util.FullPath(uploadDir), "", func(entry *filer_pb.Entry, _ bool) error {
+	err = filer_pb.ReadDirAllEntries(ctx, f.filerClientForKey(bucket, normKey), util.FullPath(uploadDir), "", func(entry *filer_pb.Entry, _ bool) error {
 		if entry.IsDirectory {
 			return nil
 		}
@@ -1948,9 +2205,10 @@ func (f *FilerStore) CompleteMultipartUpload(ctx context.Context, bucket, key, u
 	}
 
 	uploadDir := f.uploadsDir(bucket) + "/" + uploadID
+	keyFC := f.filerClientForKey(bucket, normKey)
 	byPart := make(map[uint32][]*filer_pb.Entry)
 	var allPartEntries []*filer_pb.Entry
-	err = filer_pb.ReadDirAllEntries(ctx, f, util.FullPath(uploadDir), "", func(entry *filer_pb.Entry, _ bool) error {
+	err = filer_pb.ReadDirAllEntries(ctx, keyFC, util.FullPath(uploadDir), "", func(entry *filer_pb.Entry, _ bool) error {
 		if entry.IsDirectory {
 			return nil
 		}
@@ -2055,12 +2313,27 @@ func (f *FilerStore) CompleteMultipartUpload(ctx context.Context, bucket, key, u
 	}
 
 	unlock := f.lockKey(bucket, normKey)
-	err = f.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
-		return filer_pb.CreateEntry(ctx, client, &filer_pb.CreateEntryRequest{
-			Directory: dir,
-			Entry:     finalEntry,
+	owner := f.routableWriteOwner(bucket, normKey)
+	preferred := f.preferredOwnerForKey(bucket, normKey)
+	if owner != "" || f.hasMultipleFilers() {
+		filePath := f.objectFullPath(bucket, normKey)
+		err = f.execObjectTransaction(ctx, preferred, normKey, &filer_pb.ObjectTransactionRequest{
+			LockKey:  filePath,
+			RouteKey: f.objectRouteKey(bucket, normKey),
+			Mutations: []*filer_pb.ObjectMutation{{
+				Type:      filer_pb.ObjectMutation_PUT,
+				Directory: dir,
+				Entry:     finalEntry,
+			}},
 		})
-	})
+	} else {
+		err = f.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
+			return filer_pb.CreateEntry(ctx, client, &filer_pb.CreateEntryRequest{
+				Directory: dir,
+				Entry:     finalEntry,
+			})
+		})
+	}
 	unlock()
 	if err != nil {
 		return PutResult{}, err
@@ -2077,7 +2350,7 @@ func (f *FilerStore) CompleteMultipartUpload(ctx context.Context, bucket, key, u
 	if len(unusedChunks) > 0 {
 		f.deleteOrphanedChunks(unusedChunks)
 	}
-	_ = filer_pb.Remove(ctx, f, f.uploadsDir(bucket), uploadID, false, true, true, false, nil)
+	_ = filer_pb.Remove(ctx, keyFC, f.uploadsDir(bucket), uploadID, false, true, true, false, nil)
 
 	return PutResult{
 		ETag:         multipartETag,
@@ -2097,5 +2370,5 @@ func (f *FilerStore) AbortMultipartUpload(ctx context.Context, bucket, key, uplo
 	if _, err := f.lookupUploadEntry(ctx, bucket, normKey, uploadID); err != nil {
 		return err
 	}
-	return filer_pb.Remove(ctx, f, f.uploadsDir(bucket), uploadID, true, true, true, false, nil)
+	return filer_pb.Remove(ctx, f.filerClientForKey(bucket, normKey), f.uploadsDir(bucket), uploadID, true, true, true, false, nil)
 }
