@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hanzo.ai/ha"
@@ -32,6 +33,9 @@ func IsHanzodEndpoint(ep string) bool {
 	trimmed := strings.TrimSpace(ep)
 	if trimmed == "" {
 		return false
+	}
+	if isZAPSchemeEndpoint(trimmed) {
+		return true
 	}
 	if !strings.Contains(trimmed, "://") {
 		trimmed = "http://" + trimmed
@@ -71,11 +75,15 @@ type HanzodStore struct {
 	tokenFile string
 	timeout   time.Duration
 	client    *http.Client
+	useZAP    bool
+	zapTLS    *tls.Config
+	nodeID    string
 	auth      *quasarha.Authority
 	fence     *ha.EpochFence
 
-	mu  sync.Mutex
-	idx int
+	mu     sync.Mutex
+	idx    int
+	corrID atomic.Uint32
 }
 
 var (
@@ -85,10 +93,16 @@ var (
 
 // NewHanzodStore constructs a HanzodStore enforcing PQ TLS policy when required.
 func NewHanzodStore(cfg HanzodStoreConfig) (*HanzodStore, error) {
+	useZAP := false
 	var eps []string
 	for _, raw := range cfg.Endpoints {
 		ep := strings.TrimSpace(raw)
 		if ep == "" {
+			continue
+		}
+		if isZAPSchemeEndpoint(ep) {
+			useZAP = true
+			eps = append(eps, normalizeS3ZAPEndpoint(ep))
 			continue
 		}
 		if !strings.Contains(ep, "://") {
@@ -135,6 +149,13 @@ func NewHanzodStore(cfg HanzodStoreConfig) (*HanzodStore, error) {
 	if service == "" {
 		service = defaultHanzodService
 	}
+	var zapTLS *tls.Config
+	if useZAP {
+		if cfg.TLSConfig == nil {
+			return nil, kine.ErrPQConfigRequired
+		}
+		zapTLS = kine.PurePQTLSConfig(cfg.TLSConfig)
+	}
 	return &HanzodStore{
 		endpoints: eps,
 		service:   service,
@@ -142,6 +163,9 @@ func NewHanzodStore(cfg HanzodStoreConfig) (*HanzodStore, error) {
 		tokenFile: strings.TrimSpace(cfg.TokenFile),
 		timeout:   timeout,
 		client:    client,
+		useZAP:    useZAP,
+		zapTLS:    zapTLS,
+		nodeID:    s3ZAPNodeID(),
 		auth:      cfg.Authority,
 		fence:     ha.NewEpochFence(),
 	}, nil
@@ -283,8 +307,46 @@ func decodeHanzodStateRecord(resp hanzodLeaseResp) (QuasarStateRecord, error) {
 
 // --- lease.Store ---
 
+func (s *HanzodStore) doGet(ctx context.Context, key string) (int, hanzodLeaseResp, error) {
+	if s.useZAP {
+		return s.doZAP(ctx, s3ZapOpLeaseGet, s3ZapOpLeaseGetResp, s3EncodeLeaseGetReq(key))
+	}
+	return s.doJSON(ctx, http.MethodGet, "/v1/ha/leases?key="+url.QueryEscape(key), nil)
+}
+
+func (s *HanzodStore) doCreate(ctx context.Context, key string, value any) (int, hanzodLeaseResp, error) {
+	if s.useZAP {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return 0, hanzodLeaseResp{}, err
+		}
+		return s.doZAP(ctx, s3ZapOpLeaseCreate, s3ZapOpLeaseCreateResp, s3EncodeLeaseCreateReq(key, s.service, raw))
+	}
+	return s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/create", map[string]any{
+		"key":     key,
+		"service": s.service,
+		"value":   value,
+	})
+}
+
+func (s *HanzodStore) doCAS(ctx context.Context, key string, expectedModRev int64, value any) (int, hanzodLeaseResp, error) {
+	if s.useZAP {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return 0, hanzodLeaseResp{}, err
+		}
+		return s.doZAP(ctx, s3ZapOpLeaseCAS, s3ZapOpLeaseCASResp, s3EncodeLeaseCASReq(key, expectedModRev, s.service, raw))
+	}
+	return s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/cas", map[string]any{
+		"key":              key,
+		"service":          s.service,
+		"expected_mod_rev": expectedModRev,
+		"value":            value,
+	})
+}
+
 func (s *HanzodStore) Get(ctx context.Context, key string) (lease.Record, error) {
-	_, parsed, err := s.doJSON(ctx, http.MethodGet, "/v1/ha/leases?key="+url.QueryEscape(key), nil)
+	_, parsed, err := s.doGet(ctx, key)
 	if err != nil {
 		return lease.Record{}, err
 	}
@@ -292,11 +354,7 @@ func (s *HanzodStore) Get(ctx context.Context, key string) (lease.Record, error)
 }
 
 func (s *HanzodStore) Create(ctx context.Context, key string, next lease.WriterLease) (bool, lease.Record, error) {
-	status, parsed, err := s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/create", map[string]any{
-		"key":     key,
-		"service": s.service,
-		"value":   next,
-	})
+	status, parsed, err := s.doCreate(ctx, key, next)
 	if err != nil {
 		return false, lease.Record{}, err
 	}
@@ -308,12 +366,7 @@ func (s *HanzodStore) Create(ctx context.Context, key string, next lease.WriterL
 }
 
 func (s *HanzodStore) CompareAndSwap(ctx context.Context, key string, expectedModRev int64, next lease.WriterLease) (bool, lease.Record, error) {
-	status, parsed, err := s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/cas", map[string]any{
-		"key":              key,
-		"service":          s.service,
-		"expected_mod_rev": expectedModRev,
-		"value":            next,
-	})
+	status, parsed, err := s.doCAS(ctx, key, expectedModRev, next)
 	if err != nil {
 		return false, lease.Record{}, err
 	}
@@ -327,7 +380,7 @@ func (s *HanzodStore) CompareAndSwap(ctx context.Context, key string, expectedMo
 // --- QuasarStateStore ---
 
 func (s *HanzodStore) Load(ctx context.Context, key string) (QuasarStateRecord, error) {
-	_, parsed, err := s.doJSON(ctx, http.MethodGet, "/v1/ha/leases?key="+url.QueryEscape(key), nil)
+	_, parsed, err := s.doGet(ctx, key)
 	if err != nil {
 		return QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
 	}
@@ -376,18 +429,9 @@ func (s *HanzodStore) Commit(ctx context.Context, key string, expectedModRev int
 		parsed hanzodLeaseResp
 	)
 	if expectedModRev == 0 {
-		status, parsed, err = s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/create", map[string]any{
-			"key":     key,
-			"service": s.service,
-			"value":   next,
-		})
+		status, parsed, err = s.doCreate(ctx, key, next)
 	} else {
-		status, parsed, err = s.doJSON(ctx, http.MethodPost, "/v1/ha/leases/cas", map[string]any{
-			"key":              key,
-			"service":          s.service,
-			"expected_mod_rev": expectedModRev,
-			"value":            next,
-		})
+		status, parsed, err = s.doCAS(ctx, key, expectedModRev, next)
 	}
 	if err != nil {
 		return false, QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
