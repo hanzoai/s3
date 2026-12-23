@@ -222,13 +222,15 @@ func (ms *MasterServer) Ping(ctx context.Context, req *master_pb.PingRequest) (r
 		})
 	}
 	if req.TargetType == cluster.MasterType {
-		// Master-to-master liveness probe over the native ZAP transport: the whole
-		// master service is served over ZAP (see master.NewServerBackend), so
-		// dial the target master's ZAP endpoint directly.
-		zapClient, dialErr := masterwire.Dial("tcp", pb.ServerAddress(req.Target).ToMasterZapAddress())
+		// Master-to-master liveness probe over the native Pure-PQ mTLS 1.3 ZAP
+		// transport: the whole master service is served over ZAP (see
+		// master.NewServerBackend), so dial the target master's ZAP endpoint via
+		// pb.DialMasterZapAddr (MLKEM1024 + ML-DSA-65, fail-closed).
+		conn, dialErr := pb.DialMasterZapAddr(pb.ServerAddress(req.Target).ToMasterZapAddress())
 		if dialErr != nil {
 			pingErr = dialErr
 		} else {
+			zapClient := masterwire.NewClient(conn)
 			pingResp, pErr := zapClient.Ping(ctx, masterwire.PingRequestInput{})
 			if pErr == nil {
 				resp.RemoteTimeNs = pingResp.StartTimeNs()

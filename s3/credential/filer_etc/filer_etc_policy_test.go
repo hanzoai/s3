@@ -2,8 +2,16 @@ package filer_etc
 
 import (
 	"context"
+	"crypto/mldsa"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"sync"
@@ -20,9 +28,9 @@ import (
 	"hanzo.ai/s3/s3/pb/iam_pb"
 	"hanzo.ai/s3/s3/s3api/policy_engine"
 	filersvc "hanzo.ai/s3/s3/svc/filer"
+	"hanzo.ai/s3/s3/util"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"
-	"zap-proto.io/go/transport"
 )
 
 type policyTestFilerServer struct {
@@ -146,18 +154,80 @@ func newPolicyTestStore(t *testing.T) *FilerEtcStore {
 	return store
 }
 
+func stagePurePQFilerTestPKI(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+
+	caKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	caTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "hanzo-filer-etc-test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, caKey.Public(), caKey)
+	require.NoError(t, err)
+	caCert, err := x509.ParseCertificate(caDER)
+	require.NoError(t, err)
+	caPath := filepath.Join(dir, "ca.crt")
+	require.NoError(t, os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0o600))
+
+	leafKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	leafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: pb.DefaultPQTLSServerName},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		DNSNames:     []string{pb.DefaultPQTLSServerName, "localhost"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, leafKey.Public(), caKey)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(leafKey)
+	require.NoError(t, err)
+	certPath := filepath.Join(dir, "tls.crt")
+	keyPath := filepath.Join(dir, "tls.key")
+	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER}), 0o600))
+	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600))
+
+	v := util.GetViper()
+	prev := map[string]string{
+		"grpc.ca":          v.GetString("grpc.ca"),
+		"grpc.server_name": v.GetString("grpc.server_name"),
+		"grpc.filer.cert":  v.GetString("grpc.filer.cert"),
+		"grpc.filer.key":   v.GetString("grpc.filer.key"),
+	}
+	v.Set("grpc.ca", caPath)
+	v.Set("grpc.server_name", pb.DefaultPQTLSServerName)
+	v.Set("grpc.filer.cert", certPath)
+	v.Set("grpc.filer.key", keyPath)
+	t.Cleanup(func() {
+		for k, val := range prev {
+			v.Set(k, val)
+		}
+	})
+}
+
 func newPolicyTestStoreWithServer(t *testing.T) (*FilerEtcStore, *policyTestFilerServer) {
 	t.Helper()
+	stagePurePQFilerTestPKI(t)
 
 	server := newPolicyTestFilerServer()
-	// Serve the fake filer over the native ZAP transport — unary RPCs via
-	// filerwire.Dispatch and ListEntries streaming via filerstream.Handler, on
-	// one listener. This is the wire WithGrpcFilerClient now dials (transport.Dial),
-	// so the test exercises the real ZAP client+server path, not gRPC.
-	srv, err := transport.ListenStream("tcp", "127.0.0.1:0",
+	// Serve the fake filer over the Pure-PQ mTLS 1.3 ZAP transport — unary RPCs
+	// via filerwire.Dispatch and ListEntries streaming via filerstream.Handler,
+	// on one listener, matching pb.WithGrpcFilerClient's fail-closed Pure-PQ dialer.
+	srv, pqTLS, err := pb.ListenStreamZap("127.0.0.1:0", "grpc.filer",
 		filerwire.Dispatch(filersvc.NewServerBackend(server)),
 		filerstream.Handler(filersvc.NewStreamServer(server)))
 	require.NoError(t, err)
+	require.True(t, pqTLS)
 	t.Cleanup(func() { _ = srv.Close() })
 
 	host, portString, err := net.SplitHostPort(srv.Addr().String())

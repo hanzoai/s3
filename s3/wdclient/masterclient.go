@@ -465,8 +465,9 @@ func (mc *MasterClient) WithClientCustomGetMaster(getMasterF func() pb.ServerAdd
 	})
 }
 
-// WithZapClient runs fn against the master's native ZAP transport client,
-// dialing the current master's ZAP endpoint (grpcPort+10000) over zap-proto.
+// WithZapClient runs fn against the master's native Pure-PQ mTLS 1.3 ZAP
+// transport client, dialing the current master's ZAP endpoint (grpcPort+10000)
+// via pb.DialMasterZapAddr (MLKEM1024 + ML-DSA-65, fail-closed).
 // It exposes the low-level *masterwire.Client directly (the masterwire typed
 // helpers) for callers that want it without the master_pb.HanzoClient shim —
 // e.g. the master-to-master Ping liveness probes. WithClient above is the
@@ -477,10 +478,11 @@ func (mc *MasterClient) WithClientCustomGetMaster(getMasterF func() pb.ServerAdd
 func (mc *MasterClient) WithZapClient(fn func(client *masterwire.Client) error) error {
 	return util.Retry("master zap", func() error {
 		master := mc.GetMaster(context.Background())
-		client, err := masterwire.Dial("tcp", master.ToMasterZapAddress())
+		conn, err := pb.DialMasterZapAddr(master.ToMasterZapAddress())
 		if err != nil {
 			return err
 		}
+		client := masterwire.NewClient(conn)
 		defer client.Close()
 		return fn(client)
 	})

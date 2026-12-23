@@ -472,18 +472,19 @@ func (s3opt *S3Options) startS3Server() bool {
 		_ = transport.Serve(grpcLocalL, lifecycleDispatch)
 	}
 
-	// HanzoS3IamCache runs on its own ZAP transport listener (filer -> S3 cache
-	// propagation), no longer on the shared gRPC server. Its port is derived
-	// from the gRPC port so the propagating filer can find it via the cluster
-	// node list. Non-fatal: a cache-listener failure must never take down S3.
+	// HanzoS3IamCache runs on its own Pure-PQ mTLS 1.3 ZAP transport listener
+	// (filer -> S3 cache propagation), no longer on the shared gRPC server. Its
+	// port is derived from the gRPC port so the propagating filer can find it via
+	// the cluster node list. Non-fatal: a cache-listener failure must never take
+	// down S3.
 	iamCacheAddr := iamadapt.CacheZapAddress(util.JoinHostPort(*s3opt.bindIp, grpcPort))
-	if iamCacheL, iamCacheErr := net.Listen("tcp", iamCacheAddr); iamCacheErr != nil {
+	if iamCacheSrv, _, iamCacheErr := pb.ListenStreamZap(iamCacheAddr, "grpc.s3", func(env []byte) ([]byte, error) {
+		return s3wire.DispatchHanzoS3IamCache(s3ApiServer, env)
+	}, nil); iamCacheErr != nil {
 		glog.Errorf("s3 IAM cache ZAP listener on %s failed to start (S3 unaffected): %v", iamCacheAddr, iamCacheErr)
 	} else {
-		_ = transport.Serve(iamCacheL, func(env []byte) ([]byte, error) {
-			return s3wire.DispatchHanzoS3IamCache(s3ApiServer, bytes.Clone(env))
-		})
-		glog.V(0).Infof("HanzoS3IamCache ZAP service listening on %s", iamCacheAddr)
+		grace.OnInterrupt(func() { _ = iamCacheSrv.Close() })
+		glog.V(0).Infof("HanzoS3IamCache Pure-PQ mTLS 1.3 ZAP service listening on %s", iamCacheAddr)
 	}
 
 	if *s3opt.tlsPrivateKey != "" {

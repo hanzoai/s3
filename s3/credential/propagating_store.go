@@ -6,8 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"zap-proto.io/go/transport"
-
 	"hanzo.ai/s3/s3/cluster"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"
@@ -89,10 +87,10 @@ func (s *PropagatingCredentialStore) propagateChange(ctx context.Context, fn fun
 		wg.Add(1)
 		go func(server string) {
 			defer wg.Done()
-			// HanzoS3IamCache now speaks the ZAP transport on a dedicated port
+			// HanzoS3IamCache speaks Pure-PQ mTLS 1.3 ZAP on a dedicated port
 			// derived from the server's gRPC address.
 			cacheAddr := iamadapt.CacheZapAddress(pb.ServerToGrpcAddress(server))
-			conn, err := transport.Dial("tcp", cacheAddr)
+			conn, err := pb.DialZap(cacheAddr, "grpc.client")
 			if err != nil {
 				glog.V(1).Infof("failed to dial s3 server %s (%s) for propagation: %v", server, cacheAddr, err)
 				return

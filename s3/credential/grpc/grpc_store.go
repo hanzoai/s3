@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"sync"
 
-	"zap-proto.io/go/transport"
-
 	"hanzo.ai/s3/s3/credential"
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/security"
@@ -86,7 +84,7 @@ func (store *IamGrpcStore) withIamClient(fn func(client *iamwire.HanzoIdentityAc
 		return fmt.Errorf("iam_grpc: no filer discovered yet")
 	}
 
-	conn, err := transport.Dial("tcp", filerAddress.ToIamZapAddress())
+	conn, err := pb.DialZap(filerAddress.ToIamZapAddress(), "grpc.client")
 	if err != nil {
 		return err
 	}

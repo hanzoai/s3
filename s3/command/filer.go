@@ -1,7 +1,6 @@
 package command
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -442,27 +441,22 @@ func (fo *FilerOptions) startFiler() {
 	// the start/stop/start cycle of s3 mini and integration tests).
 	var zapServers []*transport.Server
 
-	// Serve the IAM service over the ZAP transport on its own listener at
-	// grpcPort+10000 (ServerAddress.ToIamZapAddress). Connection-level security is
-	// provided by the ZAP transport.
+	// Serve the IAM service over the Pure-PQ mTLS 1.3 ZAP transport on its own
+	// listener at grpcPort+10000 (ServerAddress.ToIamZapAddress).
 	if credentialManager != nil {
 		adminSigningKey := security.SigningKey(util.GetViper().GetString("jwt.filer_signing.key"))
 		iamServer := s3server.NewIamGrpcServer(credentialManager, adminSigningKey)
 		iamPort := pb.ZapPort(grpcPort)
-		iamL, iamLocalL, iamErr := util.NewIpAndLocalListeners(*fo.bindIp, iamPort, 0)
+		iamAddr := util.JoinHostPort(*fo.bindIp, iamPort)
+		iamDispatch := func(env []byte) ([]byte, error) {
+			return iamwire.DispatchHanzoIdentityAccessManagement(iamServer, env)
+		}
+		iamZapSrv, _, iamErr := pb.ListenStreamZap(iamAddr, "grpc.filer", iamDispatch, nil)
 		if iamErr != nil {
 			glog.Fatalf("failed to listen on IAM ZAP port %d: %v", iamPort, iamErr)
 		}
-		iamDispatch := func(env []byte) ([]byte, error) {
-			return iamwire.DispatchHanzoIdentityAccessManagement(iamServer, bytes.Clone(env))
-		}
-		// transport.Serve starts its own accept loop and returns the *Server
-		// handle; keep it so Close() can stop the listener on shutdown.
-		if iamLocalL != nil {
-			zapServers = append(zapServers, transport.Serve(iamLocalL, iamDispatch))
-		}
-		zapServers = append(zapServers, transport.Serve(iamL, iamDispatch))
-		glog.V(0).Infof("Serving IAM service over ZAP transport on port %d", iamPort)
+		zapServers = append(zapServers, iamZapSrv)
+		glog.V(0).Infof("Serving IAM service over Pure-PQ mTLS 1.3 ZAP transport on port %d", iamPort)
 	}
 
 	// Serve the HanzoFiler service over the native ZAP transport on the gRPC port.
