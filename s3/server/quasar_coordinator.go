@@ -1273,6 +1273,14 @@ func (c *QuasarCoordinator) AuthorizeProtectedMutation(ctx context.Context) (uin
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// This commits the shared record like an allocation does, so it takes its
+	// turn with them: callers of one master that race each other use up the
+	// attempts below and are refused as if another writer had fenced them.
+	c.allocMu.Lock()
+	defer c.allocMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	st, err := c.verifyAuthorityAndMutateState(ctx, func(cur QuasarMasterState) (QuasarMasterState, error) {
 		return cur, nil
 	})
