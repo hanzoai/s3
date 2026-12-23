@@ -325,12 +325,12 @@ func TestPQZapRoundtrip_MLKEM1024_AndRejectsHybridAndClassical(t *testing.T) {
 	}
 }
 
-func generateTestMLDSA65PKI(t *testing.T, cn string) testPKI {
+func generateTestMLDSA65PKI(t testing.TB, cn string) testPKI {
 	t.Helper()
 	return generateSuitePKI(t, cn, mldsa.MLDSA65(), mldsa.MLDSA65())
 }
 
-func generateSuitePKI(t *testing.T, cn string, leafParams, issuerParams mldsa.Parameters) testPKI {
+func generateSuitePKI(t testing.TB, cn string, leafParams, issuerParams mldsa.Parameters) testPKI {
 	t.Helper()
 	dir := t.TempDir()
 
@@ -722,7 +722,7 @@ func TestS3ZapListenerUnconditionalPurePQDefault(t *testing.T) {
 	}
 }
 
-func stagePQBundleDir(t *testing.T, pki testPKI) string {
+func stagePQBundleDir(t testing.TB, pki testPKI) string {
 	t.Helper()
 	dir := t.TempDir()
 	for src, dst := range map[string]string{

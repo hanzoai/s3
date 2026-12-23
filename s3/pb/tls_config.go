@@ -351,7 +351,7 @@ func DialZap(addr, component string) (transport.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	conn, err := transport.DialPurePQ("tcp", addr, cfg)
+	conn, err := dialPurePQ(addr, cfg, zapPeerTimeout)
 	if err != nil {
 		return nil, err
 	}
