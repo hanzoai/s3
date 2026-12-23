@@ -77,6 +77,9 @@ func SubscriberToSubCoordinatorReqFromWire(b []byte) (*mq_pb.SubscriberToSubCoor
 }
 
 func SubscriberToSubCoordinatorRespToWire(r *mq_pb.SubscriberToSubCoordinatorResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	in := mq_brokerwire.SubscriberToSubCoordinatorResponseInput{MessageWhich: mq_brokerwire.SubscriberToSubCoordinatorResponseMessageNone}
 	switch m := r.Message.(type) {
 	case *mq_pb.SubscriberToSubCoordinatorResponse_Assignment_:
@@ -128,6 +131,9 @@ func PublishMessageReqFromWire(b []byte) (*mq_pb.PublishMessageRequest, error) {
 }
 
 func PublishMessageRespToWire(r *mq_pb.PublishMessageResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewPublishMessageResponse(mq_brokerwire.PublishMessageResponseInput{
 		AckTsNs:        r.AckTsNs,
 		Error:          r.Error,
@@ -178,6 +184,9 @@ func SubscribeMessageReqFromWire(b []byte) (*mq_pb.SubscribeMessageRequest, erro
 }
 
 func SubscribeMessageRespToWire(r *mq_pb.SubscribeMessageResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	in := mq_brokerwire.SubscribeMessageResponseInput{MessageWhich: mq_brokerwire.SubscribeMessageResponseMessageNone}
 	switch m := r.Message.(type) {
 	case *mq_pb.SubscribeMessageResponse_Ctrl:
@@ -225,6 +234,9 @@ func PublishFollowMeReqFromWire(b []byte) (*mq_pb.PublishFollowMeRequest, error)
 }
 
 func PublishFollowMeRespToWire(r *mq_pb.PublishFollowMeResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewPublishFollowMeResponse(mq_brokerwire.PublishFollowMeResponseInput{AckTsNs: r.AckTsNs})
 }
 
@@ -257,12 +269,18 @@ func SubscribeFollowMeReqFromWire(b []byte) (*mq_pb.SubscribeFollowMeRequest, er
 }
 
 func SubscribeFollowMeRespToWire(r *mq_pb.SubscribeFollowMeResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewSubscribeFollowMeResponse(mq_brokerwire.SubscribeFollowMeResponseInput{AckTsNs: r.AckTsNs})
 }
 
 // --- GetUnflushedMessages (server-stream) ---
 
 func GetUnflushedMessagesRespToWire(r *mq_pb.GetUnflushedMessagesResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewGetUnflushedMessagesResponse(mq_brokerwire.GetUnflushedMessagesResponseInput{
 		Message:     logEntryToWire(r.Message),
 		Error:       r.Error,

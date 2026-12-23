@@ -14,6 +14,9 @@ import (
 
 // LookupDirectoryEntry
 func LookupDirectoryEntryReqToWire(r *filer_pb.LookupDirectoryEntryRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewLookupDirectoryEntryRequest(filerwire.LookupDirectoryEntryRequestInput{
 		Directory: r.Directory, Name: r.Name,
 	})
@@ -32,6 +35,9 @@ func LookupDirectoryEntryRespFromWire(b []byte) (*filer_pb.LookupDirectoryEntryR
 
 // CreateEntry
 func CreateEntryReqToWire(r *filer_pb.CreateEntryRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewCreateEntryRequest(filerwire.CreateEntryRequestInput{
 		Directory:                r.Directory,
 		Entry:                    EntryToWire(r.Entry),
@@ -56,6 +62,9 @@ func CreateEntryRespFromWire(b []byte) (*filer_pb.CreateEntryResponse, error) {
 
 // UpdateEntry
 func UpdateEntryReqToWire(r *filer_pb.UpdateEntryRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewUpdateEntryRequest(filerwire.UpdateEntryRequestInput{
 		Directory:          r.Directory,
 		Entry:              EntryToWire(r.Entry),
@@ -76,6 +85,9 @@ func UpdateEntryRespFromWire(b []byte) (*filer_pb.UpdateEntryResponse, error) {
 
 // TouchAccessTime
 func TouchAccessTimeReqToWire(r *filer_pb.TouchAccessTimeRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewTouchAccessTimeRequest(filerwire.TouchAccessTimeRequestInput{
 		Directory: r.Directory, Name: r.Name, ClientAtimeNs: r.ClientAtimeNs,
 	})
@@ -90,6 +102,9 @@ func TouchAccessTimeRespFromWire(b []byte) (*filer_pb.TouchAccessTimeResponse, e
 
 // AppendToEntry
 func AppendToEntryReqToWire(r *filer_pb.AppendToEntryRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewAppendToEntryRequest(filerwire.AppendToEntryRequestInput{
 		Directory: r.Directory, EntryName: r.EntryName, Chunks: chunksToWire(r.Chunks),
 	})
@@ -103,6 +118,9 @@ func AppendToEntryRespFromWire(b []byte) (*filer_pb.AppendToEntryResponse, error
 
 // DeleteEntry
 func DeleteEntryReqToWire(r *filer_pb.DeleteEntryRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewDeleteEntryRequest(filerwire.DeleteEntryRequestInput{
 		Directory:            r.Directory,
 		Name:                 r.Name,
@@ -127,6 +145,9 @@ func DeleteEntryRespFromWire(b []byte) (*filer_pb.DeleteEntryResponse, error) {
 
 // ObjectTransaction
 func objectTransactionReqInput(r *filer_pb.ObjectTransactionRequest) filerwire.ObjectTransactionRequestInput {
+	if r == nil {
+		return filerwire.ObjectTransactionRequestInput{}
+	}
 	muts := make([][]byte, len(r.Mutations))
 	for i, m := range r.Mutations {
 		muts[i] = objectMutationToWire(m)
@@ -143,6 +164,9 @@ func objectTransactionReqInput(r *filer_pb.ObjectTransactionRequest) filerwire.O
 	}
 }
 func ObjectTransactionReqToWire(r *filer_pb.ObjectTransactionRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewObjectTransactionRequest(objectTransactionReqInput(r))
 }
 func objectTransactionRespFromView(v filerwire.ObjectTransactionResponse) *filer_pb.ObjectTransactionResponse {
@@ -158,6 +182,9 @@ func ObjectTransactionRespFromWire(b []byte) (*filer_pb.ObjectTransactionRespons
 
 // ObjectTransactionBatch
 func ObjectTransactionBatchReqToWire(r *filer_pb.ObjectTransactionBatchRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	txns := make([][]byte, len(r.Transactions))
 	for i, t := range r.Transactions {
 		txns[i] = ObjectTransactionReqToWire(t)
@@ -181,6 +208,9 @@ func ObjectTransactionBatchRespFromWire(b []byte) (*filer_pb.ObjectTransactionBa
 
 // PosixLock
 func PosixLockReqToWire(r *filer_pb.PosixLockRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	locks := make([][]byte, len(r.Locks))
 	for i, l := range r.Locks {
 		locks[i] = posixLockRangeToWire(l)
@@ -208,6 +238,9 @@ func PosixLockRespFromWire(b []byte) (*filer_pb.PosixLockResponse, error) {
 
 // AtomicRenameEntry
 func AtomicRenameEntryReqToWire(r *filer_pb.AtomicRenameEntryRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewAtomicRenameEntryRequest(filerwire.AtomicRenameEntryRequestInput{
 		OldDirectory: r.OldDirectory, OldName: r.OldName,
 		NewDirectory: r.NewDirectory, NewName: r.NewName, Signatures: r.Signatures,
@@ -222,6 +255,9 @@ func AtomicRenameEntryRespFromWire(b []byte) (*filer_pb.AtomicRenameEntryRespons
 
 // AssignVolume
 func AssignVolumeReqToWire(r *filer_pb.AssignVolumeRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewAssignVolumeRequest(filerwire.AssignVolumeRequestInput{
 		Count: r.Count, Collection: r.Collection, Replication: r.Replication,
 		TtlSec: r.TtlSec, DataCenter: r.DataCenter, Path: r.Path, Rack: r.Rack,
@@ -249,6 +285,9 @@ func locationFromView(v filerwire.Location) *filer_pb.Location {
 
 // LookupVolume
 func LookupVolumeReqToWire(r *filer_pb.LookupVolumeRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewLookupVolumeRequest(filerwire.LookupVolumeRequestInput{VolumeIDs: r.VolumeIds})
 }
 func LookupVolumeRespFromWire(b []byte) (*filer_pb.LookupVolumeResponse, error) {
@@ -274,6 +313,9 @@ func LookupVolumeRespFromWire(b []byte) (*filer_pb.LookupVolumeResponse, error) 
 
 // CollectionList
 func CollectionListReqToWire(r *filer_pb.CollectionListRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewCollectionListRequest(filerwire.CollectionListRequestInput{
 		IncludeNormalVolumes: r.IncludeNormalVolumes, IncludeEcVolumes: r.IncludeEcVolumes,
 	})
@@ -292,6 +334,9 @@ func CollectionListRespFromWire(b []byte) (*filer_pb.CollectionListResponse, err
 
 // DeleteCollection
 func DeleteCollectionReqToWire(r *filer_pb.DeleteCollectionRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewDeleteCollectionRequest(filerwire.DeleteCollectionRequestInput{Collection: r.Collection})
 }
 func DeleteCollectionRespFromWire(b []byte) (*filer_pb.DeleteCollectionResponse, error) {
@@ -303,6 +348,9 @@ func DeleteCollectionRespFromWire(b []byte) (*filer_pb.DeleteCollectionResponse,
 
 // Statistics
 func StatisticsReqToWire(r *filer_pb.StatisticsRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewStatisticsRequest(filerwire.StatisticsRequestInput{
 		Replication: r.Replication, Collection: r.Collection, Ttl: r.Ttl, DiskType: r.DiskType,
 	})
@@ -317,6 +365,9 @@ func StatisticsRespFromWire(b []byte) (*filer_pb.StatisticsResponse, error) {
 
 // Ping
 func PingReqToWire(r *filer_pb.PingRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewPingRequest(filerwire.PingRequestInput{Target: r.Target, TargetType: r.TargetType})
 }
 func PingRespFromWire(b []byte) (*filer_pb.PingResponse, error) {
@@ -329,6 +380,9 @@ func PingRespFromWire(b []byte) (*filer_pb.PingResponse, error) {
 
 // GetFilerConfiguration
 func GetFilerConfigurationReqToWire(r *filer_pb.GetFilerConfigurationRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewGetFilerConfigurationRequest(filerwire.GetFilerConfigurationRequestInput{})
 }
 func GetFilerConfigurationRespFromWire(b []byte) (*filer_pb.GetFilerConfigurationResponse, error) {
@@ -359,6 +413,9 @@ func GetFilerConfigurationRespFromWire(b []byte) (*filer_pb.GetFilerConfiguratio
 
 // ListMetadataSubscribers
 func ListMetadataSubscribersReqToWire(r *filer_pb.ListMetadataSubscribersRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewListMetadataSubscribersRequest(filerwire.ListMetadataSubscribersRequestInput{ClientTypes: r.ClientTypes})
 }
 func ListMetadataSubscribersRespFromWire(b []byte) (*filer_pb.ListMetadataSubscribersResponse, error) {
@@ -380,6 +437,9 @@ func ListMetadataSubscribersRespFromWire(b []byte) (*filer_pb.ListMetadataSubscr
 
 // KvGet / KvPut
 func KvGetReqToWire(r *filer_pb.KvGetRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewKvGetRequest(filerwire.KvGetRequestInput{Key: r.Key})
 }
 func KvGetRespFromWire(b []byte) (*filer_pb.KvGetResponse, error) {
@@ -390,6 +450,9 @@ func KvGetRespFromWire(b []byte) (*filer_pb.KvGetResponse, error) {
 	return &filer_pb.KvGetResponse{Value: v.Value(), Error: v.Error()}, nil
 }
 func KvPutReqToWire(r *filer_pb.KvPutRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewKvPutRequest(filerwire.KvPutRequestInput{Key: r.Key, Value: r.Value})
 }
 func KvPutRespFromWire(b []byte) (*filer_pb.KvPutResponse, error) {
@@ -402,6 +465,9 @@ func KvPutRespFromWire(b []byte) (*filer_pb.KvPutResponse, error) {
 
 // CacheRemoteObjectToLocalCluster
 func CacheRemoteObjectToLocalClusterReqToWire(r *filer_pb.CacheRemoteObjectToLocalClusterRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewCacheRemoteObjectToLocalClusterRequest(filerwire.CacheRemoteObjectToLocalClusterRequestInput{
 		Directory: r.Directory, Name: r.Name,
 		ChunkConcurrency: r.ChunkConcurrency, DownloadConcurrency: r.DownloadConcurrency,
@@ -423,6 +489,9 @@ func CacheRemoteObjectToLocalClusterRespFromWire(b []byte) (*filer_pb.CacheRemot
 
 // DistributedLock
 func DistributedLockReqToWire(r *filer_pb.LockRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewLockRequest(filerwire.LockRequestInput{
 		Name: r.Name, SecondsToLock: r.SecondsToLock, RenewToken: r.RenewToken, IsMoved: r.IsMoved, Owner: r.Owner,
 	})
@@ -440,6 +509,9 @@ func DistributedLockRespFromWire(b []byte) (*filer_pb.LockResponse, error) {
 
 // DistributedUnlock
 func DistributedUnlockReqToWire(r *filer_pb.UnlockRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewUnlockRequest(filerwire.UnlockRequestInput{Name: r.Name, RenewToken: r.RenewToken, IsMoved: r.IsMoved})
 }
 func DistributedUnlockRespFromWire(b []byte) (*filer_pb.UnlockResponse, error) {
@@ -452,6 +524,9 @@ func DistributedUnlockRespFromWire(b []byte) (*filer_pb.UnlockResponse, error) {
 
 // FindLockOwner
 func FindLockOwnerReqToWire(r *filer_pb.FindLockOwnerRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewFindLockOwnerRequest(filerwire.FindLockOwnerRequestInput{Name: r.Name, IsMoved: r.IsMoved})
 }
 func FindLockOwnerRespFromWire(b []byte) (*filer_pb.FindLockOwnerResponse, error) {
@@ -464,6 +539,9 @@ func FindLockOwnerRespFromWire(b []byte) (*filer_pb.FindLockOwnerResponse, error
 
 // TransferLocks
 func TransferLocksReqToWire(r *filer_pb.TransferLocksRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	locks := make([][]byte, len(r.Locks))
 	for i, l := range r.Locks {
 		locks[i] = filerwire.NewLock(filerwire.LockInput{
@@ -482,6 +560,9 @@ func TransferLocksRespFromWire(b []byte) (*filer_pb.TransferLocksResponse, error
 
 // ReplicateLock
 func ReplicateLockReqToWire(r *filer_pb.ReplicateLockRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewReplicateLockRequest(filerwire.ReplicateLockRequestInput{
 		Name: r.Name, RenewToken: r.RenewToken, ExpiredAtNs: r.ExpiredAtNs,
 		Owner: r.Owner, Generation: r.Generation, IsUnlock: r.IsUnlock, Seq: r.Seq,
@@ -496,6 +577,9 @@ func ReplicateLockRespFromWire(b []byte) (*filer_pb.ReplicateLockResponse, error
 
 // MountRegister
 func MountRegisterReqToWire(r *filer_pb.MountRegisterRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewMountRegisterRequest(filerwire.MountRegisterRequestInput{
 		PeerAddr: r.PeerAddr, Rack: r.Rack, TtlSeconds: r.TtlSeconds, DataCenter: r.DataCenter,
 	})
@@ -509,6 +593,9 @@ func MountRegisterRespFromWire(b []byte) (*filer_pb.MountRegisterResponse, error
 
 // MountList
 func MountListReqToWire(r *filer_pb.MountListRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewMountListRequest(filerwire.MountListRequestInput{})
 }
 func MountListRespFromWire(b []byte) (*filer_pb.MountListResponse, error) {

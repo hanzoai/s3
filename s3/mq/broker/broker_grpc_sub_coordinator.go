@@ -81,7 +81,10 @@ func (b *MessageQueueBroker) SubscriberToSubCoordinator(stream mq_pb.HanzoMessag
 			}
 			glog.V(0).Infof("subscriber %s/%s/%s disconnected: %v", initMessage.ConsumerGroup, initMessage.ConsumerGroupInstanceId, initMessage.Topic, err)
 			return err
-		case message := <-cgi.ResponseChan:
+		case message, ok := <-cgi.ResponseChan:
+			if !ok || message == nil {
+				return nil
+			}
 			glog.V(0).Infof("subscriber %s/%s/%s send: %v", initMessage.ConsumerGroup, initMessage.ConsumerGroupInstanceId, initMessage.Topic, message)
 			if err := stream.Send(message); err != nil {
 				glog.V(0).Infof("subscriber %s/%s/%s send: %v", initMessage.ConsumerGroup, initMessage.ConsumerGroupInstanceId, initMessage.Topic, err)

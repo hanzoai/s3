@@ -37,6 +37,9 @@ func LookupVolumeReqFromWire(b []byte) (*master_pb.LookupVolumeRequest, error) {
 	return req, nil
 }
 func LookupVolumeRespToWire(r *master_pb.LookupVolumeResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	locs := make([][]byte, len(r.VolumeIdLocations))
 	for i, l := range r.VolumeIdLocations {
 		locs[i] = masterwire.NewLookupVolumeResponseVolumeIdLocation(masterwire.LookupVolumeResponseVolumeIdLocationInput{
@@ -73,6 +76,9 @@ func assignReqFromView(v masterwire.AssignRequest) *master_pb.AssignRequest {
 	}
 }
 func AssignRespToWire(r *master_pb.AssignResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewAssignResponse(masterwire.AssignResponseInput{
 		Fid:      r.Fid,
 		Location: locationToWire(r.Location),
@@ -94,6 +100,9 @@ func StatisticsReqFromWire(b []byte) (*master_pb.StatisticsRequest, error) {
 	}, nil
 }
 func StatisticsRespToWire(r *master_pb.StatisticsResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewStatisticsResponse(masterwire.StatisticsResponseInput{
 		TotalSize: r.TotalSize, UsedSize: r.UsedSize, FileCount: r.FileCount,
 	})
@@ -110,6 +119,9 @@ func CollectionListReqFromWire(b []byte) (*master_pb.CollectionListRequest, erro
 	}, nil
 }
 func CollectionListRespToWire(r *master_pb.CollectionListResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	cols := make([][]byte, len(r.Collections))
 	for i, c := range r.Collections {
 		cols[i] = masterwire.NewCollection(masterwire.CollectionInput{Name: c.Name})
@@ -137,6 +149,9 @@ func VolumeListReqFromWire(b []byte) (*master_pb.VolumeListRequest, error) {
 	return &master_pb.VolumeListRequest{}, nil
 }
 func VolumeListRespToWire(r *master_pb.VolumeListResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewVolumeListResponse(masterwire.VolumeListResponseInput{
 		TopologyInfo:      topologyInfoToWire(r.TopologyInfo),
 		VolumeSizeLimitMb: r.VolumeSizeLimitMb,
@@ -152,6 +167,9 @@ func LookupEcVolumeReqFromWire(b []byte) (*master_pb.LookupEcVolumeRequest, erro
 	return &master_pb.LookupEcVolumeRequest{VolumeId: v.VolumeId()}, nil
 }
 func LookupEcVolumeRespToWire(r *master_pb.LookupEcVolumeResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	shards := make([][]byte, len(r.ShardIdLocations))
 	for i, s := range r.ShardIdLocations {
 		shards[i] = masterwire.NewLookupEcVolumeResponseEcShardIdLocation(masterwire.LookupEcVolumeResponseEcShardIdLocationInput{
@@ -232,6 +250,9 @@ func GetMasterConfigurationReqFromWire(b []byte) (*master_pb.GetMasterConfigurat
 	return &master_pb.GetMasterConfigurationRequest{}, nil
 }
 func GetMasterConfigurationRespToWire(r *master_pb.GetMasterConfigurationResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewGetMasterConfigurationResponse(masterwire.GetMasterConfigurationResponseInput{
 		MetricsAddress:          r.MetricsAddress,
 		MetricsIntervalSeconds:  r.MetricsIntervalSeconds,
@@ -256,6 +277,9 @@ func ListClusterNodesReqFromWire(b []byte) (*master_pb.ListClusterNodesRequest, 
 	}, nil
 }
 func ListClusterNodesRespToWire(r *master_pb.ListClusterNodesResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	nodes := make([][]byte, len(r.ClusterNodes))
 	for i, n := range r.ClusterNodes {
 		nodes[i] = masterwire.NewListClusterNodesResponseClusterNode(masterwire.ListClusterNodesResponseClusterNodeInput{
@@ -278,6 +302,9 @@ func LeaseAdminTokenReqFromWire(b []byte) (*master_pb.LeaseAdminTokenRequest, er
 	}, nil
 }
 func LeaseAdminTokenRespToWire(r *master_pb.LeaseAdminTokenResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewLeaseAdminTokenResponse(masterwire.LeaseAdminTokenResponseInput{
 		Token: r.Token, LockTsNs: r.LockTsNs,
 	})
@@ -306,6 +333,9 @@ func PingReqFromWire(b []byte) (*master_pb.PingRequest, error) {
 	return &master_pb.PingRequest{Target: v.Target(), TargetType: v.TargetType()}, nil
 }
 func PingRespToWire(r *master_pb.PingResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewPingResponse(masterwire.PingResponseInput{
 		StartTimeNs: r.StartTimeNs, RemoteTimeNs: r.RemoteTimeNs, StopTimeNs: r.StopTimeNs,
 	})
@@ -319,6 +349,9 @@ func RaftListClusterServersReqFromWire(b []byte) (*master_pb.RaftListClusterServ
 	return &master_pb.RaftListClusterServersRequest{}, nil
 }
 func RaftListClusterServersRespToWire(r *master_pb.RaftListClusterServersResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	servers := make([][]byte, len(r.ClusterServers))
 	for i, s := range r.ClusterServers {
 		servers[i] = masterwire.NewRaftListClusterServersResponseClusterServers(masterwire.RaftListClusterServersResponseClusterServersInput{
@@ -361,6 +394,9 @@ func RaftLeadershipTransferReqFromWire(b []byte) (*master_pb.RaftLeadershipTrans
 	return &master_pb.RaftLeadershipTransferRequest{TargetId: v.TargetId(), TargetAddress: v.TargetAddress()}, nil
 }
 func RaftLeadershipTransferRespToWire(r *master_pb.RaftLeadershipTransferResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewRaftLeadershipTransferResponse(masterwire.RaftLeadershipTransferResponseInput{
 		PreviousLeader: r.PreviousLeader, NewLeader: r.NewLeader,
 	})

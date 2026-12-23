@@ -247,7 +247,10 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 	port := uint32(vs.store.Port)
 	for {
 		select {
-		case stateMessage := <-vs.store.StateUpdateChan:
+		case stateMessage, ok := <-vs.store.StateUpdateChan:
+			if !ok || stateMessage == nil {
+				return "", nil
+			}
 			stateBeat := &master_pb.Heartbeat{
 				Ip:         ip,
 				Port:       port,
@@ -260,7 +263,10 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 				glog.V(0).Infof("Volume Server Failed to update state to master %s: %v", masterAddress, err)
 				return "", err
 			}
-		case first := <-vs.store.NewVolumesChan:
+		case first, ok := <-vs.store.NewVolumesChan:
+			if !ok || first == nil {
+				return "", nil
+			}
 			volumes := util.DrainChannel(vs.store.NewVolumesChan, first)
 			deltaBeat := &master_pb.Heartbeat{
 				Ip:         ip,
@@ -276,7 +282,10 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 				glog.V(0).Infof("Volume Server Failed to update to master %s: %v", masterAddress, err)
 				return "", err
 			}
-		case first := <-vs.store.NewEcShardsChan:
+		case first, ok := <-vs.store.NewEcShardsChan:
+			if !ok || first == nil {
+				return "", nil
+			}
 			shards := util.DrainChannel(vs.store.NewEcShardsChan, first)
 			deltaBeat := &master_pb.Heartbeat{
 				Ip:          ip,
@@ -293,7 +302,10 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 				glog.V(0).Infof("Volume Server Failed to update to master %s: %v", masterAddress, err)
 				return "", err
 			}
-		case first := <-vs.store.DeletedVolumesChan:
+		case first, ok := <-vs.store.DeletedVolumesChan:
+			if !ok || first == nil {
+				return "", nil
+			}
 			volumes := util.DrainChannel(vs.store.DeletedVolumesChan, first)
 			deltaBeat := &master_pb.Heartbeat{
 				Ip:             ip,
@@ -309,7 +321,10 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 				glog.V(0).Infof("Volume Server Failed to update to master %s: %v", masterAddress, err)
 				return "", err
 			}
-		case first := <-vs.store.DeletedEcShardsChan:
+		case first, ok := <-vs.store.DeletedEcShardsChan:
+			if !ok || first == nil {
+				return "", nil
+			}
 			shards := util.DrainChannel(vs.store.DeletedEcShardsChan, first)
 			deltaBeat := &master_pb.Heartbeat{
 				Ip:              ip,

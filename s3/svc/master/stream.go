@@ -23,6 +23,9 @@ import (
 // SendHeartbeat (bidi): Heartbeat -> HeartbeatResponse.
 
 func HeartbeatReqToWire(r *master_pb.Heartbeat) []byte {
+	if r == nil {
+		return nil
+	}
 	in := masterwire.HeartbeatInput{
 		Ip:              r.Ip,
 		Port:            r.Port,
@@ -153,6 +156,9 @@ func heartbeatReqFromView(v masterwire.Heartbeat) *master_pb.Heartbeat {
 }
 
 func HeartbeatRespToWire(r *master_pb.HeartbeatResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewHeartbeatResponse(masterwire.HeartbeatResponseInput{
 		VolumeSizeLimit:        r.VolumeSizeLimit,
 		Leader:                 r.Leader,
@@ -193,6 +199,9 @@ func HeartbeatRespFromWire(b []byte) (*master_pb.HeartbeatResponse, error) {
 // KeepConnected (bidi): KeepConnectedRequest -> KeepConnectedResponse.
 
 func KeepConnectedReqToWire(r *master_pb.KeepConnectedRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewKeepConnectedRequest(masterwire.KeepConnectedRequestInput{
 		ClientType: r.ClientType, ClientAddress: r.ClientAddress, Version: r.Version,
 		FilerGroup: r.FilerGroup, DataCenter: r.DataCenter, Rack: r.Rack,
@@ -218,6 +227,9 @@ func keepConnectedReqFromView(v masterwire.KeepConnectedRequest) *master_pb.Keep
 }
 
 func KeepConnectedRespToWire(r *master_pb.KeepConnectedResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewKeepConnectedResponse(masterwire.KeepConnectedResponseInput{
 		VolumeLocation:    volumeLocationToWire(r.VolumeLocation),
 		ClusterNodeUpdate: clusterNodeUpdateToWire(r.ClusterNodeUpdate),

@@ -373,6 +373,9 @@ func streamRenameEntryReqFromView(v filerwire.StreamRenameEntryRequest) *filer_p
 // --- server-side leaf converters ---
 
 func locationToWire(l *filer_pb.Location) []byte {
+	if l == nil {
+		return nil
+	}
 	return filerwire.NewLocation(filerwire.LocationInput{
 		URL: l.Url, PublicURL: l.PublicUrl, GrpcPort: l.GrpcPort, DataCenter: l.DataCenter,
 	})

@@ -39,6 +39,9 @@ func assignmentsFromView(n int, at func(int) (mq_brokerwire.BrokerPartitionAssig
 
 // FindBrokerLeader
 func FindBrokerLeaderReqToWire(r *mq_pb.FindBrokerLeaderRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewFindBrokerLeaderRequest(mq_brokerwire.FindBrokerLeaderRequestInput{FilerGroup: r.FilerGroup})
 }
 func FindBrokerLeaderRespFromWire(b []byte) (*mq_pb.FindBrokerLeaderResponse, error) {
@@ -51,6 +54,9 @@ func FindBrokerLeaderRespFromWire(b []byte) (*mq_pb.FindBrokerLeaderResponse, er
 
 // BalanceTopics
 func BalanceTopicsReqToWire(r *mq_pb.BalanceTopicsRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewBalanceTopicsRequest(mq_brokerwire.BalanceTopicsRequestInput{})
 }
 func BalanceTopicsRespFromWire(b []byte) (*mq_pb.BalanceTopicsResponse, error) {
@@ -62,6 +68,9 @@ func BalanceTopicsRespFromWire(b []byte) (*mq_pb.BalanceTopicsResponse, error) {
 
 // ListTopics
 func ListTopicsReqToWire(r *mq_pb.ListTopicsRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewListTopicsRequest(mq_brokerwire.ListTopicsRequestInput{})
 }
 func ListTopicsRespFromWire(b []byte) (*mq_pb.ListTopicsResponse, error) {
@@ -74,6 +83,9 @@ func ListTopicsRespFromWire(b []byte) (*mq_pb.ListTopicsResponse, error) {
 
 // TopicExists
 func TopicExistsReqToWire(r *mq_pb.TopicExistsRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewTopicExistsRequest(mq_brokerwire.TopicExistsRequestInput{Topic: topicToWire(r.Topic)})
 }
 func TopicExistsRespFromWire(b []byte) (*mq_pb.TopicExistsResponse, error) {
@@ -86,6 +98,9 @@ func TopicExistsRespFromWire(b []byte) (*mq_pb.TopicExistsResponse, error) {
 
 // ConfigureTopic
 func ConfigureTopicReqToWire(r *mq_pb.ConfigureTopicRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewConfigureTopicRequest(mq_brokerwire.ConfigureTopicRequestInput{
 		Topic:             topicToWire(r.Topic),
 		PartitionCount:    r.PartitionCount,
@@ -114,6 +129,9 @@ func ConfigureTopicRespFromWire(b []byte) (*mq_pb.ConfigureTopicResponse, error)
 
 // LookupTopicBrokers
 func LookupTopicBrokersReqToWire(r *mq_pb.LookupTopicBrokersRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewLookupTopicBrokersRequest(mq_brokerwire.LookupTopicBrokersRequestInput{Topic: topicToWire(r.Topic)})
 }
 func LookupTopicBrokersRespFromWire(b []byte) (*mq_pb.LookupTopicBrokersResponse, error) {
@@ -129,6 +147,9 @@ func LookupTopicBrokersRespFromWire(b []byte) (*mq_pb.LookupTopicBrokersResponse
 
 // GetTopicConfiguration
 func GetTopicConfigurationReqToWire(r *mq_pb.GetTopicConfigurationRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewGetTopicConfigurationRequest(mq_brokerwire.GetTopicConfigurationRequestInput{Topic: topicToWire(r.Topic)})
 }
 func GetTopicConfigurationRespFromWire(b []byte) (*mq_pb.GetTopicConfigurationResponse, error) {
@@ -154,6 +175,9 @@ func GetTopicConfigurationRespFromWire(b []byte) (*mq_pb.GetTopicConfigurationRe
 
 // GetTopicPublishers
 func GetTopicPublishersReqToWire(r *mq_pb.GetTopicPublishersRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewGetTopicPublishersRequest(mq_brokerwire.GetTopicPublishersRequestInput{Topic: topicToWire(r.Topic)})
 }
 func GetTopicPublishersRespFromWire(b []byte) (*mq_pb.GetTopicPublishersResponse, error) {
@@ -172,6 +196,9 @@ func GetTopicPublishersRespFromWire(b []byte) (*mq_pb.GetTopicPublishersResponse
 
 // GetTopicSubscribers
 func GetTopicSubscribersReqToWire(r *mq_pb.GetTopicSubscribersRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewGetTopicSubscribersRequest(mq_brokerwire.GetTopicSubscribersRequestInput{Topic: topicToWire(r.Topic)})
 }
 func GetTopicSubscribersRespFromWire(b []byte) (*mq_pb.GetTopicSubscribersResponse, error) {
@@ -190,6 +217,9 @@ func GetTopicSubscribersRespFromWire(b []byte) (*mq_pb.GetTopicSubscribersRespon
 
 // AssignTopicPartitions
 func AssignTopicPartitionsReqToWire(r *mq_pb.AssignTopicPartitionsRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewAssignTopicPartitionsRequest(mq_brokerwire.AssignTopicPartitionsRequestInput{
 		Topic:                      topicToWire(r.Topic),
 		BrokerPartitionAssignments: assignmentsToWire(r.BrokerPartitionAssignments),
@@ -206,6 +236,9 @@ func AssignTopicPartitionsRespFromWire(b []byte) (*mq_pb.AssignTopicPartitionsRe
 
 // ClosePublishers
 func ClosePublishersReqToWire(r *mq_pb.ClosePublishersRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewClosePublishersRequest(mq_brokerwire.ClosePublishersRequestInput{
 		Topic: topicToWire(r.Topic), UnixTimeNs: r.UnixTimeNs,
 	})
@@ -219,6 +252,9 @@ func ClosePublishersRespFromWire(b []byte) (*mq_pb.ClosePublishersResponse, erro
 
 // CloseSubscribers
 func CloseSubscribersReqToWire(r *mq_pb.CloseSubscribersRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewCloseSubscribersRequest(mq_brokerwire.CloseSubscribersRequestInput{
 		Topic: topicToWire(r.Topic), UnixTimeNs: r.UnixTimeNs,
 	})
@@ -232,6 +268,9 @@ func CloseSubscribersRespFromWire(b []byte) (*mq_pb.CloseSubscribersResponse, er
 
 // FetchMessage
 func FetchMessageReqToWire(r *mq_pb.FetchMessageRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewFetchMessageRequest(mq_brokerwire.FetchMessageRequestInput{
 		Topic:         topicToWire(r.Topic),
 		Partition:     partitionToWire(r.Partition),
@@ -267,6 +306,9 @@ func FetchMessageRespFromWire(b []byte) (*mq_pb.FetchMessageResponse, error) {
 
 // GetPartitionRangeInfo
 func GetPartitionRangeInfoReqToWire(r *mq_pb.GetPartitionRangeInfoRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewGetPartitionRangeInfoRequest(mq_brokerwire.GetPartitionRangeInfoRequestInput{
 		Topic: topicToWire(r.Topic), Partition: partitionToWire(r.Partition),
 	})

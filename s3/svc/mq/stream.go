@@ -19,6 +19,9 @@ import (
 // PublisherToPubBalancer (bidi)
 
 func PublisherToPubBalancerReqToWire(r *mq_pb.PublisherToPubBalancerRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	in := mq_brokerwire.PublisherToPubBalancerRequestInput{MessageWhich: mq_brokerwire.PublisherToPubBalancerRequestMessageNone}
 	switch m := r.Message.(type) {
 	case *mq_pb.PublisherToPubBalancerRequest_Init:
@@ -65,6 +68,9 @@ func topicPartitionStatsToWire(s *mq_pb.TopicPartitionStats) []byte {
 // SubscriberToSubCoordinator (bidi)
 
 func SubscriberToSubCoordinatorReqToWire(r *mq_pb.SubscriberToSubCoordinatorRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	in := mq_brokerwire.SubscriberToSubCoordinatorRequestInput{MessageWhich: mq_brokerwire.SubscriberToSubCoordinatorRequestMessageNone}
 	switch m := r.Message.(type) {
 	case *mq_pb.SubscriberToSubCoordinatorRequest_Init:
@@ -116,6 +122,9 @@ func SubscriberToSubCoordinatorRespFromWire(b []byte) (*mq_pb.SubscriberToSubCoo
 // PublishMessage (bidi)
 
 func PublishMessageReqToWire(r *mq_pb.PublishMessageRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	in := mq_brokerwire.PublishMessageRequestInput{MessageWhich: mq_brokerwire.PublishMessageRequestMessageNone}
 	switch m := r.Message.(type) {
 	case *mq_pb.PublishMessageRequest_Init:
@@ -151,6 +160,9 @@ func PublishMessageRespFromWire(b []byte) (*mq_pb.PublishMessageResponse, error)
 // SubscribeMessage (bidi)
 
 func SubscribeMessageReqToWire(r *mq_pb.SubscribeMessageRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	in := mq_brokerwire.SubscribeMessageRequestInput{MessageWhich: mq_brokerwire.SubscribeMessageRequestMessageNone}
 	switch m := r.Message.(type) {
 	case *mq_pb.SubscribeMessageRequest_Init:
@@ -201,6 +213,9 @@ func SubscribeMessageRespFromWire(b []byte) (*mq_pb.SubscribeMessageResponse, er
 // PublishFollowMe (bidi)
 
 func PublishFollowMeReqToWire(r *mq_pb.PublishFollowMeRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	in := mq_brokerwire.PublishFollowMeRequestInput{MessageWhich: mq_brokerwire.PublishFollowMeRequestMessageNone}
 	switch m := r.Message.(type) {
 	case *mq_pb.PublishFollowMeRequest_Init:
@@ -232,6 +247,9 @@ func PublishFollowMeRespFromWire(b []byte) (*mq_pb.PublishFollowMeResponse, erro
 // SubscribeFollowMe (client-stream)
 
 func SubscribeFollowMeReqToWire(r *mq_pb.SubscribeFollowMeRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	in := mq_brokerwire.SubscribeFollowMeRequestInput{MessageWhich: mq_brokerwire.SubscribeFollowMeRequestMessageNone}
 	switch m := r.Message.(type) {
 	case *mq_pb.SubscribeFollowMeRequest_Init:
@@ -260,6 +278,9 @@ func SubscribeFollowMeRespFromWire(b []byte) (*mq_pb.SubscribeFollowMeResponse, 
 // GetUnflushedMessages (server-stream)
 
 func GetUnflushedMessagesReqToWire(r *mq_pb.GetUnflushedMessagesRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return mq_brokerwire.NewGetUnflushedMessagesRequest(mq_brokerwire.GetUnflushedMessagesRequestInput{
 		Topic: topicToWire(r.Topic), Partition: partitionToWire(r.Partition), StartBufferOffset: r.StartBufferOffset,
 	})

@@ -72,6 +72,9 @@ func newPipelinedSender(stream metadataStreamSender, bufSize int, clientSupports
 func (s *pipelinedSender) sendLoop(stream metadataStreamSender) {
 	defer close(s.done)
 	for msg := range s.sendCh {
+		if msg == nil {
+			continue
+		}
 		shouldBatch := s.canBatch && time.Now().UnixNano()-msg.TsNs > int64(batchBehindThreshold)
 
 		if !shouldBatch {
@@ -94,6 +97,9 @@ func (s *pipelinedSender) sendLoop(stream metadataStreamSender) {
 			case next, ok := <-s.sendCh:
 				if !ok {
 					break drain
+				}
+				if next == nil {
+					continue
 				}
 				batch = append(batch, next)
 			default:

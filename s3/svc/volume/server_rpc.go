@@ -38,6 +38,9 @@ func BatchDeleteReqFromWire(b []byte) (*volume_server_pb.BatchDeleteRequest, err
 	return req, nil
 }
 func BatchDeleteRespToWire(r *volume_server_pb.BatchDeleteResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	results := make([][]byte, len(r.Results))
 	for i, res := range r.Results {
 		results[i] = deleteResultToWire(res)
@@ -54,6 +57,9 @@ func VacuumVolumeCheckReqFromWire(b []byte) (*volume_server_pb.VacuumVolumeCheck
 	return &volume_server_pb.VacuumVolumeCheckRequest{VolumeId: v.VolumeID()}, nil
 }
 func VacuumVolumeCheckRespToWire(r *volume_server_pb.VacuumVolumeCheckResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewVacuumVolumeCheckResponse(vsw.VacuumVolumeCheckResponseInput{GarbageRatio: r.GarbageRatio})
 }
 
@@ -66,6 +72,9 @@ func VacuumVolumeCommitReqFromWire(b []byte) (*volume_server_pb.VacuumVolumeComm
 	return &volume_server_pb.VacuumVolumeCommitRequest{VolumeId: v.VolumeID()}, nil
 }
 func VacuumVolumeCommitRespToWire(r *volume_server_pb.VacuumVolumeCommitResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewVacuumVolumeCommitResponse(vsw.VacuumVolumeCommitResponseInput{
 		IsReadOnly: r.IsReadOnly, VolumeSize: r.VolumeSize,
 	})
@@ -120,6 +129,9 @@ func VolumeSyncStatusReqFromWire(b []byte) (*volume_server_pb.VolumeSyncStatusRe
 	return &volume_server_pb.VolumeSyncStatusRequest{VolumeId: v.VolumeID()}, nil
 }
 func VolumeSyncStatusRespToWire(r *volume_server_pb.VolumeSyncStatusResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewVolumeSyncStatusResponse(vsw.VolumeSyncStatusResponseInput{
 		VolumeID: r.VolumeId, Collection: r.Collection, Replication: r.Replication,
 		TTL: r.Ttl, TailOffset: r.TailOffset, CompactRevision: r.CompactRevision,
@@ -198,6 +210,9 @@ func VolumeConfigureReqFromWire(b []byte) (*volume_server_pb.VolumeConfigureRequ
 	return &volume_server_pb.VolumeConfigureRequest{VolumeId: v.VolumeID(), Replication: v.Replication()}, nil
 }
 func VolumeConfigureRespToWire(r *volume_server_pb.VolumeConfigureResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewVolumeConfigureResponse(vsw.VolumeConfigureResponseInput{Error: r.Error})
 }
 
@@ -210,6 +225,9 @@ func VolumeStatusReqFromWire(b []byte) (*volume_server_pb.VolumeStatusRequest, e
 	return &volume_server_pb.VolumeStatusRequest{VolumeId: v.VolumeID()}, nil
 }
 func VolumeStatusRespToWire(r *volume_server_pb.VolumeStatusResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewVolumeStatusResponse(vsw.VolumeStatusResponseInput{
 		IsReadOnly: r.IsReadOnly, VolumeSize: r.VolumeSize,
 		FileCount: r.FileCount, FileDeletedCount: r.FileDeletedCount,
@@ -224,6 +242,9 @@ func GetStateReqFromWire(b []byte) (*volume_server_pb.GetStateRequest, error) {
 	return &volume_server_pb.GetStateRequest{}, nil
 }
 func GetStateRespToWire(r *volume_server_pb.GetStateResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewGetStateResponse(vsw.GetStateResponseInput{State: volumeServerStateToWire(r.State)})
 }
 
@@ -240,6 +261,9 @@ func SetStateReqFromWire(b []byte) (*volume_server_pb.SetStateRequest, error) {
 	return req, nil
 }
 func SetStateRespToWire(r *volume_server_pb.SetStateResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewSetStateResponse(vsw.SetStateResponseInput{State: volumeServerStateToWire(r.State)})
 }
 
@@ -252,6 +276,9 @@ func ReadVolumeFileStatusReqFromWire(b []byte) (*volume_server_pb.ReadVolumeFile
 	return &volume_server_pb.ReadVolumeFileStatusRequest{VolumeId: v.VolumeID()}, nil
 }
 func ReadVolumeFileStatusRespToWire(r *volume_server_pb.ReadVolumeFileStatusResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewReadVolumeFileStatusResponse(vsw.ReadVolumeFileStatusResponseInput{
 		VolumeID:                r.VolumeId,
 		IdxFileTimestampSeconds: r.IdxFileTimestampSeconds,
@@ -276,6 +303,9 @@ func ReadNeedleBlobReqFromWire(b []byte) (*volume_server_pb.ReadNeedleBlobReques
 	return &volume_server_pb.ReadNeedleBlobRequest{VolumeId: v.VolumeID(), Offset: v.Offset(), Size: v.Size()}, nil
 }
 func ReadNeedleBlobRespToWire(r *volume_server_pb.ReadNeedleBlobResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewReadNeedleBlobResponse(vsw.ReadNeedleBlobResponseInput{NeedleBlob: r.NeedleBlob})
 }
 
@@ -290,6 +320,9 @@ func ReadNeedleMetaReqFromWire(b []byte) (*volume_server_pb.ReadNeedleMetaReques
 	}, nil
 }
 func ReadNeedleMetaRespToWire(r *volume_server_pb.ReadNeedleMetaResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewReadNeedleMetaResponse(vsw.ReadNeedleMetaResponseInput{
 		Cookie: r.Cookie, LastModified: r.LastModified, Crc: r.Crc, TTL: r.Ttl, AppendAtNs: r.AppendAtNs,
 	})
@@ -346,6 +379,9 @@ func VolumeEcShardsRebuildReqFromWire(b []byte) (*volume_server_pb.VolumeEcShard
 	}, nil
 }
 func VolumeEcShardsRebuildRespToWire(r *volume_server_pb.VolumeEcShardsRebuildResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewVolumeEcShardsRebuildResponse(vsw.VolumeEcShardsRebuildResponseInput{RebuiltShardIDs: r.RebuiltShardIds})
 }
 
@@ -385,6 +421,9 @@ func VolumeEcShardsDeleteReqFromWire(b []byte) (*volume_server_pb.VolumeEcShards
 	return req, nil
 }
 func VolumeEcShardsDeleteRespToWire(r *volume_server_pb.VolumeEcShardsDeleteResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewVolumeEcShardsDeleteResponse(vsw.VolumeEcShardsDeleteResponseInput{FullTeardownDone: r.FullTeardownDone})
 }
 
@@ -457,6 +496,9 @@ func VolumeEcShardsInfoReqFromWire(b []byte) (*volume_server_pb.VolumeEcShardsIn
 	return &volume_server_pb.VolumeEcShardsInfoRequest{VolumeId: v.VolumeID()}, nil
 }
 func VolumeEcShardsInfoRespToWire(r *volume_server_pb.VolumeEcShardsInfoResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	infos := make([][]byte, len(r.EcShardInfos))
 	for i, info := range r.EcShardInfos {
 		infos[i] = ecShardInfoToWire(info)
@@ -474,6 +516,9 @@ func VolumeServerStatusReqFromWire(b []byte) (*volume_server_pb.VolumeServerStat
 	return &volume_server_pb.VolumeServerStatusRequest{}, nil
 }
 func VolumeServerStatusRespToWire(r *volume_server_pb.VolumeServerStatusResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	disks := make([][]byte, len(r.DiskStatuses))
 	for i, d := range r.DiskStatuses {
 		disks[i] = diskStatusToWire(d)
@@ -523,6 +568,9 @@ func FetchAndWriteNeedleReqFromWire(b []byte) (*volume_server_pb.FetchAndWriteNe
 	return req, nil
 }
 func FetchAndWriteNeedleRespToWire(r *volume_server_pb.FetchAndWriteNeedleResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewFetchAndWriteNeedleResponse(vsw.FetchAndWriteNeedleResponseInput{ETag: r.ETag})
 }
 
@@ -541,6 +589,9 @@ func ScrubVolumeReqFromWire(b []byte) (*volume_server_pb.ScrubVolumeRequest, err
 	return req, nil
 }
 func ScrubVolumeRespToWire(r *volume_server_pb.ScrubVolumeResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewScrubVolumeResponse(vsw.ScrubVolumeResponseInput{
 		TotalVolumes: r.TotalVolumes, TotalFiles: r.TotalFiles,
 		BrokenVolumeIDs: r.BrokenVolumeIds, Details: r.Details,
@@ -560,6 +611,9 @@ func ScrubEcVolumeReqFromWire(b []byte) (*volume_server_pb.ScrubEcVolumeRequest,
 	return req, nil
 }
 func ScrubEcVolumeRespToWire(r *volume_server_pb.ScrubEcVolumeResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	infos := make([][]byte, len(r.BrokenShardInfos))
 	for i, info := range r.BrokenShardInfos {
 		infos[i] = ecShardInfoToWire(info)
@@ -579,6 +633,9 @@ func VolumeNeedleStatusReqFromWire(b []byte) (*volume_server_pb.VolumeNeedleStat
 	return &volume_server_pb.VolumeNeedleStatusRequest{VolumeId: v.VolumeID(), NeedleId: v.NeedleID()}, nil
 }
 func VolumeNeedleStatusRespToWire(r *volume_server_pb.VolumeNeedleStatusResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewVolumeNeedleStatusResponse(vsw.VolumeNeedleStatusResponseInput{
 		NeedleID: r.NeedleId, Cookie: r.Cookie, Size: r.Size,
 		LastModified: r.LastModified, Crc: r.Crc, TTL: r.Ttl,
@@ -594,6 +651,9 @@ func PingReqFromWire(b []byte) (*volume_server_pb.PingRequest, error) {
 	return &volume_server_pb.PingRequest{Target: v.Target(), TargetType: v.TargetType()}, nil
 }
 func PingRespToWire(r *volume_server_pb.PingResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	return vsw.NewPingResponse(vsw.PingResponseInput{
 		StartTimeNs: r.StartTimeNs, RemoteTimeNs: r.RemoteTimeNs, StopTimeNs: r.StopTimeNs,
 	})
@@ -606,6 +666,9 @@ func VacuumVolumeCompactReqFromView(v vsw.VacuumVolumeCompactRequest) *volume_se
 	return &volume_server_pb.VacuumVolumeCompactRequest{VolumeId: v.VolumeID(), Preallocate: v.Preallocate()}
 }
 func VacuumVolumeCompactRespToInput(r *volume_server_pb.VacuumVolumeCompactResponse) vsw.VacuumVolumeCompactResponseInput {
+	if r == nil {
+		return vsw.VacuumVolumeCompactResponseInput{}
+	}
 	return vsw.VacuumVolumeCompactResponseInput{ProcessedBytes: r.ProcessedBytes, LoadAvg1m: r.LoadAvg_1M}
 }
 
@@ -614,6 +677,9 @@ func VolumeIncrementalCopyReqFromView(v vsw.VolumeIncrementalCopyRequest) *volum
 	return &volume_server_pb.VolumeIncrementalCopyRequest{VolumeId: v.VolumeID(), SinceNs: v.SinceNs()}
 }
 func VolumeIncrementalCopyRespToInput(r *volume_server_pb.VolumeIncrementalCopyResponse) vsw.VolumeIncrementalCopyResponseInput {
+	if r == nil {
+		return vsw.VolumeIncrementalCopyResponseInput{}
+	}
 	return vsw.VolumeIncrementalCopyResponseInput{FileContent: r.FileContent}
 }
 
@@ -625,6 +691,9 @@ func VolumeCopyReqFromView(v vsw.VolumeCopyRequest) *volume_server_pb.VolumeCopy
 	}
 }
 func VolumeCopyRespToInput(r *volume_server_pb.VolumeCopyResponse) vsw.VolumeCopyResponseInput {
+	if r == nil {
+		return vsw.VolumeCopyResponseInput{}
+	}
 	return vsw.VolumeCopyResponseInput{LastAppendAtNs: r.LastAppendAtNs, ProcessedBytes: r.ProcessedBytes}
 }
 
@@ -636,6 +705,9 @@ func CopyFileReqFromView(v vsw.CopyFileRequest) *volume_server_pb.CopyFileReques
 	}
 }
 func CopyFileRespToInput(r *volume_server_pb.CopyFileResponse) vsw.CopyFileResponseInput {
+	if r == nil {
+		return vsw.CopyFileResponseInput{}
+	}
 	return vsw.CopyFileResponseInput{FileContent: r.FileContent, ModifiedTsNs: r.ModifiedTsNs}
 }
 
@@ -648,6 +720,9 @@ func ReadAllNeedlesReqFromView(v vsw.ReadAllNeedlesRequest) *volume_server_pb.Re
 	return req
 }
 func ReadAllNeedlesRespToInput(r *volume_server_pb.ReadAllNeedlesResponse) vsw.ReadAllNeedlesResponseInput {
+	if r == nil {
+		return vsw.ReadAllNeedlesResponseInput{}
+	}
 	return vsw.ReadAllNeedlesResponseInput{
 		VolumeID: r.VolumeId, NeedleID: r.NeedleId, Cookie: r.Cookie, NeedleBlob: r.NeedleBlob,
 		NeedleBlobCompressed: r.NeedleBlobCompressed, LastModified: r.LastModified, Crc: r.Crc,
@@ -660,6 +735,9 @@ func VolumeTailSenderReqFromView(v vsw.VolumeTailSenderRequest) *volume_server_p
 	return &volume_server_pb.VolumeTailSenderRequest{VolumeId: v.VolumeID(), SinceNs: v.SinceNs(), IdleTimeoutSeconds: v.IdleTimeoutSeconds()}
 }
 func VolumeTailSenderRespToInput(r *volume_server_pb.VolumeTailSenderResponse) vsw.VolumeTailSenderResponseInput {
+	if r == nil {
+		return vsw.VolumeTailSenderResponseInput{}
+	}
 	return vsw.VolumeTailSenderResponseInput{
 		NeedleHeader: r.NeedleHeader, NeedleBody: r.NeedleBody, IsLastChunk: r.IsLastChunk, Version: r.Version,
 	}
@@ -672,6 +750,9 @@ func VolumeEcShardReadReqFromView(v vsw.VolumeEcShardReadRequest) *volume_server
 	}
 }
 func VolumeEcShardReadRespToInput(r *volume_server_pb.VolumeEcShardReadResponse) vsw.VolumeEcShardReadResponseInput {
+	if r == nil {
+		return vsw.VolumeEcShardReadResponseInput{}
+	}
 	return vsw.VolumeEcShardReadResponseInput{Data: r.Data, IsDeleted: r.IsDeleted, EncodeTsNs: r.EncodeTsNs}
 }
 
@@ -682,6 +763,9 @@ func VolumeTierMoveDatToRemoteReqFromView(v vsw.VolumeTierMoveDatToRemoteRequest
 	}
 }
 func VolumeTierMoveDatToRemoteRespToInput(r *volume_server_pb.VolumeTierMoveDatToRemoteResponse) vsw.VolumeTierMoveDatToRemoteResponseInput {
+	if r == nil {
+		return vsw.VolumeTierMoveDatToRemoteResponseInput{}
+	}
 	return vsw.VolumeTierMoveDatToRemoteResponseInput{Processed: r.Processed, ProcessedPercentage: r.ProcessedPercentage}
 }
 
@@ -692,6 +776,9 @@ func VolumeTierMoveDatFromRemoteReqFromView(v vsw.VolumeTierMoveDatFromRemoteReq
 	}
 }
 func VolumeTierMoveDatFromRemoteRespToInput(r *volume_server_pb.VolumeTierMoveDatFromRemoteResponse) vsw.VolumeTierMoveDatFromRemoteResponseInput {
+	if r == nil {
+		return vsw.VolumeTierMoveDatFromRemoteResponseInput{}
+	}
 	return vsw.VolumeTierMoveDatFromRemoteResponseInput{Processed: r.Processed, ProcessedPercentage: r.ProcessedPercentage}
 }
 
@@ -716,6 +803,9 @@ func QueryReqFromView(v vsw.QueryRequest) *volume_server_pb.QueryRequest {
 	return req
 }
 func QueriedStripeToInput(r *volume_server_pb.QueriedStripe) vsw.QueriedStripeInput {
+	if r == nil {
+		return vsw.QueriedStripeInput{}
+	}
 	return vsw.QueriedStripeInput{Records: r.Records}
 }
 
@@ -739,6 +829,9 @@ func ReceiveFileReqFromView(v vsw.ReceiveFileRequest) *volume_server_pb.ReceiveF
 	}
 }
 func ReceiveFileRespToInput(r *volume_server_pb.ReceiveFileResponse) vsw.ReceiveFileResponseInput {
+	if r == nil {
+		return vsw.ReceiveFileResponseInput{}
+	}
 	return vsw.ReceiveFileResponseInput{BytesWritten: r.BytesWritten, Error: r.Error}
 }
 

@@ -19,6 +19,9 @@ import (
 // ListEntries (server stream)
 
 func ListEntriesReqToWire(r *filer_pb.ListEntriesRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewListEntriesRequest(filerwire.ListEntriesRequestInput{
 		Directory:          r.Directory,
 		Prefix:             r.Prefix,
@@ -45,6 +48,9 @@ func ListEntriesRespFromWire(b []byte) (*filer_pb.ListEntriesResponse, error) {
 // SubscribeMetadataResponseFromWire from convert.go.
 
 func SubscribeMetadataReqToWire(r *filer_pb.SubscribeMetadataRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewSubscribeMetadataRequest(filerwire.SubscribeMetadataRequestInput{
 		ClientName:                   r.ClientName,
 		PathPrefix:                   r.PathPrefix,
@@ -65,6 +71,9 @@ func SubscribeMetadataReqToWire(r *filer_pb.SubscribeMetadataRequest) []byte {
 // the response frames, so no decoder is needed here.
 
 func TraverseBfsMetadataReqToWire(r *filer_pb.TraverseBfsMetadataRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewTraverseBfsMetadataRequest(filerwire.TraverseBfsMetadataRequestInput{
 		Directory:        r.Directory,
 		ExcludedPrefixes: r.ExcludedPrefixes,
@@ -74,6 +83,9 @@ func TraverseBfsMetadataReqToWire(r *filer_pb.TraverseBfsMetadataRequest) []byte
 // StreamRenameEntry (server stream)
 
 func StreamRenameEntryReqToWire(r *filer_pb.StreamRenameEntryRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return filerwire.NewStreamRenameEntryRequest(filerwire.StreamRenameEntryRequestInput{
 		OldDirectory: r.OldDirectory,
 		OldName:      r.OldName,
@@ -107,6 +119,9 @@ func streamRenameEntryRespFromView(v filerwire.StreamRenameEntryResponse) *filer
 // request_id/is_last/error/errno correlation fields.
 
 func StreamMutateEntryReqToWire(r *filer_pb.StreamMutateEntryRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	in := filerwire.StreamMutateEntryRequestInput{RequestID: r.RequestId}
 	switch req := r.Request.(type) {
 	case *filer_pb.StreamMutateEntryRequest_CreateRequest:

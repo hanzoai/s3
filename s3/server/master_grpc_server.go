@@ -299,18 +299,18 @@ func (ms *MasterServer) KeepConnected(stream master_pb.Hanzo_KeepConnectedServer
 		glog.V(1).Infof("Cluster: %s node %s added to group '%s'", req.ClientType, peerAddress, req.FilerGroup)
 		ms.broadcastToClients(update)
 	}
-	if req.ClientType == cluster.FilerType {
+	if req.ClientType == cluster.FilerType && ms.LockRingManager != nil {
 		ms.LockRingManager.AddServer(cluster.FilerGroupName(req.FilerGroup), peerAddress)
 	}
 
 	defer func() {
+		removed := ms.deleteClient(clientName, messageChan)
 		for _, update := range ms.Cluster.RemoveClusterNode(req.FilerGroup, req.ClientType, peerAddress) {
 			ms.broadcastToClients(update)
 		}
-		if req.ClientType == cluster.FilerType {
+		if removed && req.ClientType == cluster.FilerType && ms.LockRingManager != nil {
 			ms.LockRingManager.RemoveServer(cluster.FilerGroupName(req.FilerGroup), peerAddress)
 		}
-		ms.deleteClient(clientName)
 	}()
 
 	// Send volume locations to the client
@@ -377,7 +377,10 @@ func (ms *MasterServer) KeepConnected(stream master_pb.Hanzo_KeepConnectedServer
 	defer ticker.Stop()
 	for {
 		select {
-		case message := <-messageChan:
+		case message, ok := <-messageChan:
+			if !ok || message == nil {
+				return nil
+			}
 			if err := stream.Send(message); err != nil {
 				glog.V(0).Infof("=> client %v: %+v", clientName, message)
 				return err
@@ -449,6 +452,9 @@ func (ms *MasterServer) initialClusterPeerUpdates(clientType string, filerGroup 
 }
 
 func (ms *MasterServer) broadcastToClients(message *master_pb.KeepConnectedResponse) {
+	if message == nil {
+		return
+	}
 	ms.clientChansLock.RLock()
 	for client, ch := range ms.clientChans {
 		select {
@@ -496,20 +502,27 @@ func (ms *MasterServer) addClient(filerGroup, clientType string, clientAddress p
 	messageChan = make(chan *master_pb.KeepConnectedResponse, 10000)
 
 	ms.clientChansLock.Lock()
+	if prevChan, ok := ms.clientChans[clientName]; ok {
+		close(prevChan)
+	}
 	ms.clientChans[clientName] = messageChan
 	ms.clientChansLock.Unlock()
 	return
 }
 
-func (ms *MasterServer) deleteClient(clientName string) {
+func (ms *MasterServer) deleteClient(clientName string, messageChan chan *master_pb.KeepConnectedResponse) bool {
 	glog.V(0).Infof("- client %v", clientName)
 	ms.clientChansLock.Lock()
-	// close message chan, so that the KeepConnected go routine can exit
-	if clientChan, ok := ms.clientChans[clientName]; ok {
+	defer ms.clientChansLock.Unlock()
+	// close message chan, so that the KeepConnected go routine can exit.
+	// Only close and delete if our channel is still the active entry; a newer
+	// connection with the same clientName may have already superseded us.
+	if clientChan, ok := ms.clientChans[clientName]; ok && clientChan == messageChan {
 		close(clientChan)
 		delete(ms.clientChans, clientName)
+		return true
 	}
-	ms.clientChansLock.Unlock()
+	return false
 }
 
 func findClientAddress(ctx context.Context, grpcPort uint32) string {

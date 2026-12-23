@@ -14,6 +14,9 @@ import (
 
 // LookupVolume
 func LookupVolumeReqToWire(r *master_pb.LookupVolumeRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewLookupVolumeRequest(masterwire.LookupVolumeRequestInput{
 		VolumeOrFileIds: r.VolumeOrFileIds, Collection: r.Collection,
 	})
@@ -44,6 +47,9 @@ func LookupVolumeRespFromWire(b []byte) (*master_pb.LookupVolumeResponse, error)
 
 // Assign
 func AssignReqToWire(r *master_pb.AssignRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewAssignRequest(masterwire.AssignRequestInput{
 		Count:               r.Count,
 		Replication:         r.Replication,
@@ -82,6 +88,9 @@ func assignRespFromView(v masterwire.AssignResponse) *master_pb.AssignResponse {
 
 // Statistics
 func StatisticsReqToWire(r *master_pb.StatisticsRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewStatisticsRequest(masterwire.StatisticsRequestInput{
 		Replication: r.Replication, Collection: r.Collection, Ttl: r.Ttl, DiskType: r.DiskType,
 	})
@@ -96,6 +105,9 @@ func StatisticsRespFromWire(b []byte) (*master_pb.StatisticsResponse, error) {
 
 // CollectionList
 func CollectionListReqToWire(r *master_pb.CollectionListRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewCollectionListRequest(masterwire.CollectionListRequestInput{
 		IncludeNormalVolumes: r.IncludeNormalVolumes, IncludeEcVolumes: r.IncludeEcVolumes,
 	})
@@ -116,6 +128,9 @@ func CollectionListRespFromWire(b []byte) (*master_pb.CollectionListResponse, er
 
 // CollectionDelete
 func CollectionDeleteReqToWire(r *master_pb.CollectionDeleteRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewCollectionDeleteRequest(masterwire.CollectionDeleteRequestInput{Name: r.Name})
 }
 func CollectionDeleteRespFromWire(b []byte) (*master_pb.CollectionDeleteResponse, error) {
@@ -127,6 +142,9 @@ func CollectionDeleteRespFromWire(b []byte) (*master_pb.CollectionDeleteResponse
 
 // VolumeList
 func VolumeListReqToWire(r *master_pb.VolumeListRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewVolumeListRequest(masterwire.VolumeListRequestInput{})
 }
 func VolumeListRespFromWire(b []byte) (*master_pb.VolumeListResponse, error) {
@@ -143,6 +161,9 @@ func VolumeListRespFromWire(b []byte) (*master_pb.VolumeListResponse, error) {
 
 // LookupEcVolume
 func LookupEcVolumeReqToWire(r *master_pb.LookupEcVolumeRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewLookupEcVolumeRequest(masterwire.LookupEcVolumeRequestInput{VolumeId: r.VolumeId})
 }
 func LookupEcVolumeRespFromWire(b []byte) (*master_pb.LookupEcVolumeResponse, error) {
@@ -169,6 +190,9 @@ func LookupEcVolumeRespFromWire(b []byte) (*master_pb.LookupEcVolumeResponse, er
 
 // VacuumVolume
 func VacuumVolumeReqToWire(r *master_pb.VacuumVolumeRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewVacuumVolumeRequest(masterwire.VacuumVolumeRequestInput{
 		GarbageThreshold: r.GarbageThreshold, VolumeId: r.VolumeId, Collection: r.Collection,
 	})
@@ -182,6 +206,9 @@ func VacuumVolumeRespFromWire(b []byte) (*master_pb.VacuumVolumeResponse, error)
 
 // DisableVacuum
 func DisableVacuumReqToWire(r *master_pb.DisableVacuumRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewDisableVacuumRequest(masterwire.DisableVacuumRequestInput{ByPlugin: r.ByPlugin})
 }
 func DisableVacuumRespFromWire(b []byte) (*master_pb.DisableVacuumResponse, error) {
@@ -193,6 +220,9 @@ func DisableVacuumRespFromWire(b []byte) (*master_pb.DisableVacuumResponse, erro
 
 // EnableVacuum
 func EnableVacuumReqToWire(r *master_pb.EnableVacuumRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewEnableVacuumRequest(masterwire.EnableVacuumRequestInput{ByPlugin: r.ByPlugin})
 }
 func EnableVacuumRespFromWire(b []byte) (*master_pb.EnableVacuumResponse, error) {
@@ -204,6 +234,9 @@ func EnableVacuumRespFromWire(b []byte) (*master_pb.EnableVacuumResponse, error)
 
 // VolumeMarkReadonly
 func VolumeMarkReadonlyReqToWire(r *master_pb.VolumeMarkReadonlyRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewVolumeMarkReadonlyRequest(masterwire.VolumeMarkReadonlyRequestInput{
 		Ip:               r.Ip,
 		Port:             r.Port,
@@ -225,6 +258,9 @@ func VolumeMarkReadonlyRespFromWire(b []byte) (*master_pb.VolumeMarkReadonlyResp
 
 // GetMasterConfiguration
 func GetMasterConfigurationReqToWire(r *master_pb.GetMasterConfigurationRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewGetMasterConfigurationRequest(masterwire.GetMasterConfigurationRequestInput{})
 }
 func GetMasterConfigurationRespFromWire(b []byte) (*master_pb.GetMasterConfigurationResponse, error) {
@@ -252,6 +288,9 @@ func GetMasterConfigurationRespFromWire(b []byte) (*master_pb.GetMasterConfigura
 
 // ListClusterNodes
 func ListClusterNodesReqToWire(r *master_pb.ListClusterNodesRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewListClusterNodesRequest(masterwire.ListClusterNodesRequestInput{
 		ClientType: r.ClientType, FilerGroup: r.FilerGroup, Limit: r.Limit,
 	})
@@ -275,6 +314,9 @@ func ListClusterNodesRespFromWire(b []byte) (*master_pb.ListClusterNodesResponse
 
 // LeaseAdminToken
 func LeaseAdminTokenReqToWire(r *master_pb.LeaseAdminTokenRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewLeaseAdminTokenRequest(masterwire.LeaseAdminTokenRequestInput{
 		PreviousToken: r.PreviousToken, PreviousLockTime: r.PreviousLockTime,
 		LockName: r.LockName, ClientName: r.ClientName, Message: r.Message,
@@ -290,6 +332,9 @@ func LeaseAdminTokenRespFromWire(b []byte) (*master_pb.LeaseAdminTokenResponse, 
 
 // ReleaseAdminToken
 func ReleaseAdminTokenReqToWire(r *master_pb.ReleaseAdminTokenRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewReleaseAdminTokenRequest(masterwire.ReleaseAdminTokenRequestInput{
 		PreviousToken: r.PreviousToken, PreviousLockTime: r.PreviousLockTime, LockName: r.LockName,
 	})
@@ -303,6 +348,9 @@ func ReleaseAdminTokenRespFromWire(b []byte) (*master_pb.ReleaseAdminTokenRespon
 
 // Ping
 func PingReqToWire(r *master_pb.PingRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewPingRequest(masterwire.PingRequestInput{Target: r.Target, TargetType: r.TargetType})
 }
 func PingRespFromWire(b []byte) (*master_pb.PingResponse, error) {
@@ -315,6 +363,9 @@ func PingRespFromWire(b []byte) (*master_pb.PingResponse, error) {
 
 // RaftListClusterServers
 func RaftListClusterServersReqToWire(r *master_pb.RaftListClusterServersRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewRaftListClusterServersRequest(masterwire.RaftListClusterServersRequestInput{})
 }
 func RaftListClusterServersRespFromWire(b []byte) (*master_pb.RaftListClusterServersResponse, error) {
@@ -335,6 +386,9 @@ func RaftListClusterServersRespFromWire(b []byte) (*master_pb.RaftListClusterSer
 
 // RaftAddServer
 func RaftAddServerReqToWire(r *master_pb.RaftAddServerRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewRaftAddServerRequest(masterwire.RaftAddServerRequestInput{
 		Id: r.Id, Address: r.Address, Voter: r.Voter,
 	})
@@ -348,6 +402,9 @@ func RaftAddServerRespFromWire(b []byte) (*master_pb.RaftAddServerResponse, erro
 
 // RaftRemoveServer
 func RaftRemoveServerReqToWire(r *master_pb.RaftRemoveServerRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewRaftRemoveServerRequest(masterwire.RaftRemoveServerRequestInput{Id: r.Id, Force: r.Force})
 }
 func RaftRemoveServerRespFromWire(b []byte) (*master_pb.RaftRemoveServerResponse, error) {
@@ -359,6 +416,9 @@ func RaftRemoveServerRespFromWire(b []byte) (*master_pb.RaftRemoveServerResponse
 
 // RaftLeadershipTransfer
 func RaftLeadershipTransferReqToWire(r *master_pb.RaftLeadershipTransferRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewRaftLeadershipTransferRequest(masterwire.RaftLeadershipTransferRequestInput{
 		TargetId: r.TargetId, TargetAddress: r.TargetAddress,
 	})
@@ -373,6 +433,9 @@ func RaftLeadershipTransferRespFromWire(b []byte) (*master_pb.RaftLeadershipTran
 
 // VolumeGrow
 func VolumeGrowReqToWire(r *master_pb.VolumeGrowRequest) []byte {
+	if r == nil {
+		return nil
+	}
 	return masterwire.NewVolumeGrowRequest(masterwire.VolumeGrowRequestInput{
 		WritableVolumeCount: r.WritableVolumeCount,
 		Replication:         r.Replication,

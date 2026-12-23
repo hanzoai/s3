@@ -117,6 +117,9 @@ func BalanceTopicsReqFromView(v mq_brokerwire.BalanceTopicsRequest) *mq_pb.Balan
 	return &mq_pb.BalanceTopicsRequest{}
 }
 func BalanceTopicsRespToInput(r *mq_pb.BalanceTopicsResponse) mq_brokerwire.BalanceTopicsResponseInput {
+	if r == nil {
+		return mq_brokerwire.BalanceTopicsResponseInput{}
+	}
 	return mq_brokerwire.BalanceTopicsResponseInput{}
 }
 
@@ -261,6 +264,9 @@ func AssignTopicPartitionsReqFromView(v mq_brokerwire.AssignTopicPartitionsReque
 	return req
 }
 func AssignTopicPartitionsRespToInput(r *mq_pb.AssignTopicPartitionsResponse) mq_brokerwire.AssignTopicPartitionsResponseInput {
+	if r == nil {
+		return mq_brokerwire.AssignTopicPartitionsResponseInput{}
+	}
 	return mq_brokerwire.AssignTopicPartitionsResponseInput{}
 }
 
@@ -270,6 +276,9 @@ func ClosePublishersReqFromView(v mq_brokerwire.ClosePublishersRequest) *mq_pb.C
 	return &mq_pb.ClosePublishersRequest{Topic: topicFromWire(v.Topic()), UnixTimeNs: v.UnixTimeNs()}
 }
 func ClosePublishersRespToInput(r *mq_pb.ClosePublishersResponse) mq_brokerwire.ClosePublishersResponseInput {
+	if r == nil {
+		return mq_brokerwire.ClosePublishersResponseInput{}
+	}
 	return mq_brokerwire.ClosePublishersResponseInput{}
 }
 
@@ -279,6 +288,9 @@ func CloseSubscribersReqFromView(v mq_brokerwire.CloseSubscribersRequest) *mq_pb
 	return &mq_pb.CloseSubscribersRequest{Topic: topicFromWire(v.Topic()), UnixTimeNs: v.UnixTimeNs()}
 }
 func CloseSubscribersRespToInput(r *mq_pb.CloseSubscribersResponse) mq_brokerwire.CloseSubscribersResponseInput {
+	if r == nil {
+		return mq_brokerwire.CloseSubscribersResponseInput{}
+	}
 	return mq_brokerwire.CloseSubscribersResponseInput{}
 }
 

@@ -26,6 +26,9 @@ import (
 
 // ListEntriesRespToWire builds a zero-copy ListEntriesResponse wire frame.
 func ListEntriesRespToWire(r *filer_pb.ListEntriesResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	in := filerwire.ListEntriesResponseInput{SnapshotTsNs: r.SnapshotTsNs}
 	if r.Entry != nil {
 		in.Entry = EntryToWire(r.Entry)
@@ -194,6 +197,9 @@ func streamMutateReqFromView(v filerwire.StreamMutateEntryRequest) *filer_pb.Str
 // --- streaming response proto -> wire ---
 
 func StreamRenameEntryRespToWire(r *filer_pb.StreamRenameEntryResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	in := filerwire.StreamRenameEntryResponseInput{Directory: r.Directory, TsNs: r.TsNs}
 	if r.EventNotification != nil {
 		in.EventNotification = eventNotificationToWire(r.EventNotification)
@@ -202,6 +208,9 @@ func StreamRenameEntryRespToWire(r *filer_pb.StreamRenameEntryResponse) []byte {
 }
 
 func TraverseBfsMetadataRespToWire(r *filer_pb.TraverseBfsMetadataResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	in := filerwire.TraverseBfsMetadataResponseInput{Directory: r.Directory}
 	if r.Entry != nil {
 		in.Entry = EntryToWire(r.Entry)
@@ -210,6 +219,9 @@ func TraverseBfsMetadataRespToWire(r *filer_pb.TraverseBfsMetadataResponse) []by
 }
 
 func StreamMutateEntryRespToWire(r *filer_pb.StreamMutateEntryResponse) []byte {
+	if r == nil {
+		return nil
+	}
 	in := filerwire.StreamMutateEntryResponseInput{
 		RequestID: r.RequestId, IsLast: r.IsLast, Error: r.Error, Errno: r.Errno,
 	}
