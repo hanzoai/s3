@@ -2,7 +2,6 @@ package s3server
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -130,33 +129,39 @@ func (s *HanzodStore) doZAP(ctx context.Context, reqOp, expectedRespOp uint16, p
 	return 0, hanzodLeaseResp{}, fmt.Errorf("%w: %v", lease.ErrQuorumLost, lastErr)
 }
 
+// doSingleZAP asks one lease server. A connection kept from an earlier request
+// may have been closed by the server since, so when one fails the request is
+// sent again on a new connection. If the first copy did take effect, the repeat
+// is refused with the standing record, exactly as when the next server is asked.
 func (s *HanzodStore) doSingleZAP(ctx context.Context, addr string, reqOp, expectedRespOp uint16, payload []byte) (s3ZapLeaseWireResp, error) {
 	deadline := time.Now().Add(s.timeout)
 	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
 		deadline = dl
 	}
-	dialer := &tls.Dialer{
-		NetDialer: &net.Dialer{Timeout: s.timeout},
-		Config:    s.zapTLS.Clone(),
+	if conn := s.idle.take(addr); conn != nil {
+		_ = conn.SetDeadline(deadline)
+		resp, err := s.askZAP(conn, reqOp, expectedRespOp, payload)
+		if err == nil {
+			s.idle.put(addr, conn)
+			return resp, nil
+		}
+		_ = conn.Close()
 	}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	conn, err := s.dialZAP(ctx, addr, deadline)
 	if err != nil {
-		return s3ZapLeaseWireResp{}, fmt.Errorf("dial Pure-PQ ZAP: %w", err)
+		return s3ZapLeaseWireResp{}, err
 	}
-	defer conn.Close()
-	_ = conn.SetDeadline(deadline)
-
-	if err := s3WriteLEFrame(conn, s3EncodeZAPNodeIDHandshake(s.nodeID)); err != nil {
-		return s3ZapLeaseWireResp{}, fmt.Errorf("write ZAP handshake: %w", err)
-	}
-	peerHS, err := s3ReadLEFrame(conn)
+	resp, err := s.askZAP(conn, reqOp, expectedRespOp, payload)
 	if err != nil {
-		return s3ZapLeaseWireResp{}, fmt.Errorf("read ZAP handshake: %w", err)
+		_ = conn.Close()
+		return s3ZapLeaseWireResp{}, err
 	}
-	if _, ok := s3DecodeZAPNodeIDHandshake(peerHS); !ok {
-		return s3ZapLeaseWireResp{}, errors.New("invalid ZAP peer handshake")
-	}
+	s.idle.put(addr, conn)
+	return resp, nil
+}
 
+// askZAP sends one request on conn and waits for its answer.
+func (s *HanzodStore) askZAP(conn net.Conn, reqOp, expectedRespOp uint16, payload []byte) (s3ZapLeaseWireResp, error) {
 	corrID := s.corrID.Add(1)
 	frame := s3WrapZAPCorrelated(corrID, s3ZapReqFlagReq, s3EncodeZAPRaw(reqOp, payload))
 	if err := s3WriteLEFrame(conn, frame); err != nil {

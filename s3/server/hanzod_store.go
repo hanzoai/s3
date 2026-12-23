@@ -78,6 +78,7 @@ type HanzodStore struct {
 	useZAP    bool
 	zapTLS    *tls.Config
 	nodeID    string
+	idle      s3ZapIdle
 	auth      *quasarha.Authority
 	fence     *ha.EpochFence
 
@@ -172,6 +173,7 @@ func NewHanzodStore(cfg HanzodStoreConfig) (*HanzodStore, error) {
 }
 
 func (s *HanzodStore) Close() {
+	s.idle.close()
 	if s.client != nil {
 		s.client.CloseIdleConnections()
 	}

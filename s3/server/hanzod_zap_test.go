@@ -37,6 +37,12 @@ func startTestS3PurePQZAPServer(t *testing.T, srvTLS *tls.Config) (string, func(
 	if err != nil {
 		t.Fatal(err)
 	}
+	serveTestS3PurePQZAP(ln)
+	return ln.Addr().String(), func() { _ = ln.Close() }
+}
+
+// serveTestS3PurePQZAP answers lease requests on ln until it is closed.
+func serveTestS3PurePQZAP(ln net.Listener) {
 	var (
 		mu      sync.Mutex
 		rev     int64
@@ -150,7 +156,6 @@ func startTestS3PurePQZAPServer(t *testing.T, srvTLS *tls.Config) (string, func(
 			go handle(c)
 		}
 	}()
-	return ln.Addr().String(), func() { _ = ln.Close() }
 }
 
 func TestHanzodStorePurePQZAP(t *testing.T) {
