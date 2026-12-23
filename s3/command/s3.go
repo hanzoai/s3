@@ -392,6 +392,7 @@ func (s3opt *S3Options) startS3Server() bool {
 			AllowDeleteBucketNotEmpty: *s3opt.allowDeleteBucketNotEmpty,
 			FilerClient:               s3ApiServer.FilerClient(),
 			ReaderCache:               s3ApiServer.ReaderCache(),
+			LockClient:                s3ApiServer.LockClient(),
 		})
 		zapAuth := s3ZAPAuthorizer{s3a: s3ApiServer}
 		zapAddr := util.JoinHostPort(*s3opt.bindIp, *s3opt.zapPort)

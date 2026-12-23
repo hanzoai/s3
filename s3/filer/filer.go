@@ -419,6 +419,9 @@ func (f *Filer) ensureParentDirectoryEntry(ctx context.Context, entry *Entry, di
 		if updateErr := f.Store.UpdateEntry(ctx, dirEntry); updateErr != nil {
 			return fmt.Errorf("promote %s to directory: %v", dirPath, updateErr)
 		}
+		if f.entryCache != nil {
+			f.entryCache.Put(dirEntry.FullPath, dirEntry)
+		}
 		f.NotifyUpdateEvent(ctx, nil, dirEntry, false, isFromOtherCluster, nil)
 	}
 
@@ -484,14 +487,16 @@ func (f *Filer) FindEntry(ctx context.Context, p util.FullPath) (entry *Entry, e
 	if string(p) == "/" {
 		return Root, nil
 	}
+	var cacheGen uint64
 	if f.entryCache != nil {
-		if cached, ok := f.entryCache.Get(p); ok {
-			return cached, nil
+		var ok bool
+		if entry, cacheGen, ok = f.entryCache.GetWithGen(p); ok {
+			return entry, nil
 		}
 	}
 	entry, err = f.Store.FindEntry(ctx, p)
 	if err == nil && entry != nil && entry.TtlSec == 0 && f.entryCache != nil {
-		f.entryCache.Put(p, entry)
+		f.entryCache.PutIfGen(p, entry, cacheGen)
 	}
 	if entry != nil && entry.TtlSec > 0 {
 		if entry.IsExpireS3Enabled() {
@@ -569,6 +574,8 @@ func (f *Filer) doListDirectoryEntries(ctx context.Context, p util.FullPath, sta
 		for _, entry := range expiredEntries {
 			if delErr := f.Store.DeleteOneEntry(ctx, entry); delErr != nil {
 				glog.ErrorfCtx(ctx, "doListDirectoryEntries DeleteOneEntry %s failed: %v", entry.FullPath, delErr)
+			} else if f.entryCache != nil {
+				f.entryCache.Delete(entry.FullPath)
 			}
 		}
 

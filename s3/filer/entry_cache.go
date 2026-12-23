@@ -28,6 +28,7 @@ type coherentEntryCache struct {
 
 type entryCacheShard struct {
 	mu         sync.Mutex
+	gen        uint64
 	maxBytes   int64
 	maxEntries int
 	curBytes   int64
@@ -94,20 +95,29 @@ func estimateEntryBytes(e *Entry) int64 {
 }
 
 func (c *coherentEntryCache) Get(p util.FullPath) (*Entry, bool) {
+	e, _, ok := c.GetWithGen(p)
+	return e, ok
+}
+
+// GetWithGen looks up p and also returns the shard's mutation generation.
+// Callers filling the cache after a miss pass that generation to PutIfGen so a
+// concurrent write or peer invalidation cannot be overwritten by a stale read.
+func (c *coherentEntryCache) GetWithGen(p util.FullPath) (*Entry, uint64, bool) {
 	if c == nil || p == "" {
-		return nil, false
+		return nil, 0, false
 	}
 	s := c.shard(p)
 	s.mu.Lock()
+	gen := s.gen
 	el, ok := s.items[p]
 	if !ok {
 		s.mu.Unlock()
-		return nil, false
+		return nil, gen, false
 	}
 	s.lru.MoveToFront(el)
 	cp := cloneCachedEntry(el.Value.(*entryCacheItem).entry)
 	s.mu.Unlock()
-	return cp, true
+	return cp, gen, true
 }
 
 func (c *coherentEntryCache) Put(p util.FullPath, e *Entry) {
@@ -122,6 +132,31 @@ func (c *coherentEntryCache) Put(p util.FullPath, e *Entry) {
 	sz := estimateEntryBytes(snap)
 	s := c.shard(p)
 	s.mu.Lock()
+	s.gen++
+	c.putLocked(s, p, snap, sz)
+	s.mu.Unlock()
+}
+
+// PutIfGen inserts a read-through entry only if no mutation or invalidation
+// touched the shard since expectedGen was observed by GetWithGen.
+func (c *coherentEntryCache) PutIfGen(p util.FullPath, e *Entry, expectedGen uint64) {
+	if c == nil || p == "" || e == nil {
+		return
+	}
+	if e.TtlSec > 0 || len(e.Content) > entryCacheMaxInline {
+		return
+	}
+	snap := cloneCachedEntry(e)
+	sz := estimateEntryBytes(snap)
+	s := c.shard(p)
+	s.mu.Lock()
+	if s.gen == expectedGen {
+		c.putLocked(s, p, snap, sz)
+	}
+	s.mu.Unlock()
+}
+
+func (c *coherentEntryCache) putLocked(s *entryCacheShard, p util.FullPath, snap *Entry, sz int64) {
 	if el, ok := s.items[p]; ok {
 		old := el.Value.(*entryCacheItem)
 		s.curBytes -= old.bytes
@@ -141,7 +176,6 @@ func (c *coherentEntryCache) Put(p util.FullPath, e *Entry) {
 		s.curBytes -= old.bytes
 		s.lru.Remove(oldest)
 	}
-	s.mu.Unlock()
 }
 
 func (c *coherentEntryCache) Delete(p util.FullPath) {
@@ -150,6 +184,7 @@ func (c *coherentEntryCache) Delete(p util.FullPath) {
 	}
 	s := c.shard(p)
 	s.mu.Lock()
+	s.gen++
 	if el, ok := s.items[p]; ok {
 		old := el.Value.(*entryCacheItem)
 		delete(s.items, p)
@@ -166,6 +201,7 @@ func (c *coherentEntryCache) Clear() {
 	for i := range c.shards {
 		s := &c.shards[i]
 		s.mu.Lock()
+		s.gen++
 		s.items = make(map[util.FullPath]*list.Element, 64)
 		s.lru.Init()
 		s.curBytes = 0

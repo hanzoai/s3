@@ -11,10 +11,48 @@ import (
 
 // onMetadataChangeEvent is triggered after filer processed change events from local or remote filers
 func (f *Filer) onMetadataChangeEvent(event *filer_pb.SubscribeMetadataResponse) {
+	f.invalidateCacheForMetadataEvent(event)
 	f.maybeReloadFilerConfiguration(event)
 	f.maybeReloadRemoteStorageConfigurationAndMapping(event)
 	f.onBucketEvents(event)
 	f.onEmptyFolderCleanupEvents(event)
+}
+
+// invalidateCacheForMetadataEvent keeps the local coherentEntryCache,
+// knownDirs, and bucketMutationGen synchronized with metadata mutations
+// replicated from peer filers. Without this invalidation, a hot entry cached
+// in entryCache before a peer update would remain stale indefinitely even
+// after ReplayWithTracker persisted the newer entry into f.Store.
+func (f *Filer) invalidateCacheForMetadataEvent(event *filer_pb.SubscribeMetadataResponse) {
+	if event == nil || event.EventNotification == nil {
+		return
+	}
+	msg := event.EventNotification
+	if msg.OldEntry != nil {
+		oldPath := util.NewFullPath(event.Directory, msg.OldEntry.Name)
+		if f.entryCache != nil {
+			f.entryCache.Delete(oldPath)
+		}
+		if msg.OldEntry.IsDirectory {
+			newDir := filer_pb.MetadataEventTargetDirectory(event)
+			if msg.NewEntry == nil || !msg.NewEntry.IsDirectory || newDir != event.Directory || msg.NewEntry.Name != msg.OldEntry.Name {
+				f.invalidateKnownDirs()
+			}
+		}
+	}
+	if msg.NewEntry != nil {
+		newDir := filer_pb.MetadataEventTargetDirectory(event)
+		newPath := util.NewFullPath(newDir, msg.NewEntry.Name)
+		if f.entryCache != nil {
+			f.entryCache.Delete(newPath)
+		}
+		if msg.NewEntry.IsDirectory {
+			f.markKnownDir(string(newPath))
+			if newDir == f.DirBucketsPath {
+				BumpBucketMutationGen()
+			}
+		}
+	}
 }
 
 func (f *Filer) onBucketEvents(event *filer_pb.SubscribeMetadataResponse) {

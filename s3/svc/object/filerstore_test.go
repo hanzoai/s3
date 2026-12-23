@@ -249,7 +249,15 @@ func (fc *fakeFilerClient) ObjectTransaction(_ context.Context, in *filer_pb.Obj
 			full := cleanFullPath(m.Directory, m.Entry.Name)
 			fc.entries[full] = proto.Clone(m.Entry).(*filer_pb.Entry)
 		case filer_pb.ObjectMutation_DELETE:
-			delete(fc.entries, cleanFullPath(m.Directory, m.Name))
+			full := cleanFullPath(m.Directory, m.Name)
+			if entry := fc.entries[full]; entry != nil && m.IsDeleteData && fc.vol != nil {
+				for _, ch := range entry.GetChunks() {
+					fc.vol.mu.Lock()
+					delete(fc.vol.chunks, ch.GetFileIdString())
+					fc.vol.mu.Unlock()
+				}
+			}
+			delete(fc.entries, full)
 		}
 	}
 	return &filer_pb.ObjectTransactionResponse{}, nil

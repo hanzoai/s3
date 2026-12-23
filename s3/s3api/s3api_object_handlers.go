@@ -402,9 +402,9 @@ func (s3a *S3ApiServer) resolveObjectEntry(bucket, object string) (*filer_pb.Ent
 		return s3a.doGetLatestObjectVersion(bucket, object, 1)
 	}
 
-	// For non-versioned buckets, verify directly
-	bucketDir := s3a.bucketDir(bucket)
-	return s3a.getEntry(bucketDir, object)
+	// For non-versioned buckets, route to the key's LockRing write owner so
+	// conditional GET/HEAD reads observe linearizable metadata matching writes.
+	return s3a.getObjectEntryRoutedByKey(bucket, object)
 }
 
 // serveDirectoryContent serves the content of a directory object directly
