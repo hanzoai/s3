@@ -27,7 +27,7 @@ type testPurePQPKI struct {
 	caPool     *x509.CertPool
 }
 
-func mintServerTestMLDSA65PKI(t *testing.T, cn string) testPurePQPKI {
+func mintServerTestMLDSA65PKI(t testing.TB, cn string) testPurePQPKI {
 	t.Helper()
 	dir := t.TempDir()
 

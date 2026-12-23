@@ -228,7 +228,10 @@ func (s *HanzodStore) doSingleZAP(ctx context.Context, addr string, reqOp, expec
 			return resp, nil
 		}
 		s.closeZAPConnLocked()
-		if !reused || ctx.Err() != nil {
+		// A kept connection may have been closed by the server, so ask once more
+		// on a new one. A server that did not answer in time is not asked again:
+		// the lease renewal waits for this lock.
+		if !reused || ctx.Err() != nil || errors.Is(err, os.ErrDeadlineExceeded) {
 			return s3ZapLeaseWireResp{}, err
 		}
 	}
