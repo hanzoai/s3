@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"zap-proto.io/go/transport"
@@ -22,6 +23,50 @@ import (
 // (MLKEM1024 + ML-DSA-65 leaf / ML-DSA-65/87 CA) consumed by ZAP dials.
 type DialOption struct {
 	TLS *tls.Config
+}
+
+const (
+	// DefaultPQTLSPath is the canonical fleet Pure-PQ mTLS 1.3 bundle directory
+	// ({ca.crt,tls.crt,tls.key}), matching hanzoai/sql and hanzoai/datastore.
+	DefaultPQTLSPath = "/etc/hanzo/pq-zap-tls"
+	// DefaultPQTLSServerName is the canonical SAN of the fleet PQ-TLS bundle.
+	DefaultPQTLSServerName = "hanzo-pq-zap.internal"
+)
+
+var defaultPQTLSPath = DefaultPQTLSPath
+
+func tlsBundleExists(dir string) bool {
+	if strings.TrimSpace(dir) == "" {
+		return false
+	}
+	for _, name := range []string{"tls.crt", "tls.key", "ca.crt"} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil || info.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+// PQTLSBundleAt returns the Pure-PQ mTLS 1.3 cert, key, and CA paths inside dir
+// when all three regular files (tls.crt, tls.key, ca.crt) exist on disk.
+func PQTLSBundleAt(dir string) (certFile, keyFile, caFile string, ok bool) {
+	if !tlsBundleExists(dir) {
+		return "", "", "", false
+	}
+	return filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"), filepath.Join(dir, "ca.crt"), true
+}
+
+func resolvePQTLSCertPaths(config *util.ViperProxy, component, defaultDir string) (certFile, keyFile, caFile string, autoLoaded bool) {
+	certFile = strings.TrimSpace(config.GetString(component + ".cert"))
+	keyFile = strings.TrimSpace(config.GetString(component + ".key"))
+	caFile = strings.TrimSpace(config.GetString("grpc.ca"))
+	if certFile == "" && keyFile == "" && caFile == "" {
+		if c, k, ca, ok := PQTLSBundleAt(defaultDir); ok {
+			return c, k, ca, true
+		}
+	}
+	return certFile, keyFile, caFile, false
 }
 
 // --- raw *tls.Config for the native ZAP transport (Pure-PQ mTLS 1.3) ---
@@ -193,13 +238,19 @@ func applyCommonNameVerification(cfg *tls.Config, config *util.ViperProxy, compo
 
 // MustPQServerTLSConfig unconditionally returns a strict Pure-PQ mTLS 1.3
 // server *tls.Config (MLKEM1024 + ML-DSA-65 leaf + ML-DSA-65/87 CA +
-// RequireAndVerifyClientCert). Fails closed with transport.ErrPurePQRequired
-// if certs/CA are missing, unreadable, or non-ML-DSA-65.
+// RequireAndVerifyClientCert). When <component>.cert/.key and grpc.ca are all
+// unset, it auto-loads the canonical fleet bundle at /etc/hanzo/pq-zap-tls/
+// ({ca.crt,tls.crt,tls.key}) if present on disk. Fails closed with
+// transport.ErrPurePQRequired if certs/CA are missing, unreadable, or non-ML-DSA-65.
 func MustPQServerTLSConfig(config *util.ViperProxy, component string) (*tls.Config, error) {
+	return mustPQServerTLSConfig(config, component, defaultPQTLSPath)
+}
+
+func mustPQServerTLSConfig(config *util.ViperProxy, component, defaultDir string) (*tls.Config, error) {
 	if config == nil {
 		return nil, fmt.Errorf("%w: %s TLS config missing (fail-closed)", transport.ErrPurePQRequired, component)
 	}
-	certFile, keyFile := config.GetString(component+".cert"), config.GetString(component+".key")
+	certFile, keyFile, caFile, _ := resolvePQTLSCertPaths(config, component, defaultDir)
 	if certFile == "" || keyFile == "" {
 		return nil, fmt.Errorf("%w: %s.cert/.key not configured (fail-closed)", transport.ErrPurePQRequired, component)
 	}
@@ -211,7 +262,6 @@ func MustPQServerTLSConfig(config *util.ViperProxy, component string) (*tls.Conf
 		return nil, err
 	}
 	cfg := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
-	caFile := config.GetString("grpc.ca")
 	if caFile == "" {
 		return nil, fmt.Errorf("%w: ServerTLSConfig(%s): %s.cert/.key set but grpc.ca is empty — refusing to serve one-way TLS on the internal mesh; set grpc.ca for mutual Pure-PQ TLS", transport.ErrPurePQRequired, component, component)
 	}
@@ -226,14 +276,21 @@ func MustPQServerTLSConfig(config *util.ViperProxy, component string) (*tls.Conf
 }
 
 // MustPQClientTLSConfig unconditionally returns a strict Pure-PQ mTLS 1.3
-// client *tls.Config (MLKEM1024 + ML-DSA-65 leaf + ML-DSA-65/87 CA).
-// Fails closed with transport.ErrPurePQRequired if certs/CA are missing,
-// unreadable, or non-ML-DSA-65.
+// client *tls.Config (MLKEM1024 + ML-DSA-65 leaf + ML-DSA-65/87 CA). When
+// <component>.cert/.key and grpc.ca are all unset, it auto-loads the canonical
+// fleet bundle at /etc/hanzo/pq-zap-tls/{ca.crt,tls.crt,tls.key} if present on
+// disk (defaulting ServerName to hanzo-pq-zap.internal unless overridden via
+// grpc.server_name or HANZO_ZAP_TLS_SERVER_NAME). Fails closed with
+// transport.ErrPurePQRequired if certs/CA are missing, unreadable, or non-ML-DSA-65.
 func MustPQClientTLSConfig(config *util.ViperProxy, component string) (*tls.Config, error) {
+	return mustPQClientTLSConfig(config, component, defaultPQTLSPath)
+}
+
+func mustPQClientTLSConfig(config *util.ViperProxy, component, defaultDir string) (*tls.Config, error) {
 	if config == nil {
 		return nil, fmt.Errorf("%w: %s TLS config missing (fail-closed)", transport.ErrPurePQRequired, component)
 	}
-	certFile, keyFile := config.GetString(component+".cert"), config.GetString(component+".key")
+	certFile, keyFile, caFile, autoLoaded := resolvePQTLSCertPaths(config, component, defaultDir)
 	if certFile == "" || keyFile == "" {
 		return nil, fmt.Errorf("%w: %s.cert/.key not configured (fail-closed)", transport.ErrPurePQRequired, component)
 	}
@@ -244,7 +301,6 @@ func MustPQClientTLSConfig(config *util.ViperProxy, component string) (*tls.Conf
 	if err := validatePurePQCert(cert, component); err != nil {
 		return nil, err
 	}
-	caFile := config.GetString("grpc.ca")
 	if caFile == "" {
 		return nil, fmt.Errorf("%w: %s client requires grpc.ca for Pure-PQ mTLS 1.3", transport.ErrPurePQRequired, component)
 	}
@@ -261,6 +317,8 @@ func MustPQClientTLSConfig(config *util.ViperProxy, component string) (*tls.Conf
 		cfg.ServerName = sn
 	} else if sn := strings.TrimSpace(os.Getenv("HANZO_ZAP_TLS_SERVER_NAME")); sn != "" {
 		cfg.ServerName = sn
+	} else if autoLoaded {
+		cfg.ServerName = DefaultPQTLSServerName
 	}
 	return pureServiceConfig(cfg), nil
 }

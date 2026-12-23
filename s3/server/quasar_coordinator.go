@@ -98,15 +98,28 @@ func validateMLDSATLSCert(cert tls.Certificate) error {
 }
 
 // LoadKinePQTLSConfigFromEnv unconditionally builds a strict Pure-PQ mTLS 1.3
-// *tls.Config (MLKEM1024 + ML-DSA-65 leaf / ML-DSA-65/87 CA) for Quasar kine
-// (:2379) connections. Fails closed if TLS materials are missing or non-ML-DSA-65.
+// *tls.Config (MLKEM1024 + ML-DSA-65 leaf / ML-DSA-65/87 CA) for Quasar HA
+// connections. When HANZO_HA_TLS_{CERT,KEY,CA} are all unset, it auto-loads
+// the canonical fleet bundle at /etc/hanzo/pq-zap-tls/{ca.crt,tls.crt,tls.key}
+// when present on disk (defaulting ServerName to hanzo-pq-zap.internal unless
+// overridden via HANZO_ZAP_TLS_SERVER_NAME). Fails closed if TLS materials are
+// missing or non-ML-DSA-65.
 func LoadKinePQTLSConfigFromEnv() (*tls.Config, bool, error) {
+	return loadKinePQTLSConfigFromEnv(pb.DefaultPQTLSPath)
+}
+
+func loadKinePQTLSConfigFromEnv(defaultDir string) (*tls.Config, bool, error) {
 	certFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CERT"))
 	keyFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_KEY"))
 	caFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CA"))
+	autoLoaded := false
 
 	if certFile == "" && keyFile == "" && caFile == "" {
-		return nil, true, kine.ErrPQConfigRequired
+		if c, k, ca, ok := pb.PQTLSBundleAt(defaultDir); ok {
+			certFile, keyFile, caFile, autoLoaded = c, k, ca, true
+		} else {
+			return nil, true, kine.ErrPQConfigRequired
+		}
 	}
 	if (certFile == "") != (keyFile == "") {
 		return nil, true, fmt.Errorf("quasar kine TLS: HANZO_HA_TLS_CERT and HANZO_HA_TLS_KEY must both be set")
@@ -158,6 +171,11 @@ func LoadKinePQTLSConfigFromEnv() (*tls.Config, bool, error) {
 			return nil, true, fmt.Errorf("quasar kine TLS: no certificates parsed from %q", caFile)
 		}
 		cfg.RootCAs = pool
+	}
+	if sn := strings.TrimSpace(os.Getenv("HANZO_ZAP_TLS_SERVER_NAME")); sn != "" {
+		cfg.ServerName = sn
+	} else if autoLoaded {
+		cfg.ServerName = pb.DefaultPQTLSServerName
 	}
 	return kine.PurePQTLSConfig(cfg), true, nil
 }

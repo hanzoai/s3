@@ -3,10 +3,13 @@ package s3server
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1003,5 +1006,82 @@ func TestQuasarCoordinator_DemoteOnQuorumLossHook(t *testing.T) {
 	}
 	if got := demoteCount.Load(); got < 1 {
 		t.Fatalf("expected OnDemote hook to fire via S3Coordinator.DemoteOnQuorumLoss(), got %d", got)
+	}
+}
+
+func TestLoadKinePQTLSConfigFromEnv_ZeroEnvDefaultBundle(t *testing.T) {
+	t.Setenv("HANZO_HA_TLS_CERT", "")
+	t.Setenv("HANZO_HA_TLS_KEY", "")
+	t.Setenv("HANZO_HA_TLS_CA", "")
+	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "")
+
+	pki := mintServerTestMLDSA65PKI(t, pb.DefaultPQTLSServerName)
+	bundleDir := t.TempDir()
+	for src, dst := range map[string]string{
+		pki.caPath:   "ca.crt",
+		pki.certPath: "tls.crt",
+		pki.keyPath:  "tls.key",
+	} {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatalf("read %s: %v", src, err)
+		}
+		if err := os.WriteFile(filepath.Join(bundleDir, dst), data, 0o600); err != nil {
+			t.Fatalf("write %s: %v", dst, err)
+		}
+	}
+
+	// 1. Zero-env resolution loads the canonical bundle with strict MLKEM1024-only Pure-PQ TLS.
+	cfg, req, err := loadKinePQTLSConfigFromEnv(bundleDir)
+	if err != nil || !req || cfg == nil {
+		t.Fatalf("loadKinePQTLSConfigFromEnv(bundleDir) = (%v, %v, %v), want valid Pure-PQ TLS config", cfg, req, err)
+	}
+	if cfg.MinVersion != tls.VersionTLS13 || len(cfg.CurvePreferences) != 1 || cfg.CurvePreferences[0] != tls.MLKEM1024 {
+		t.Fatalf("expected MLKEM1024-only TLS 1.3, got min=%x curves=%v", cfg.MinVersion, cfg.CurvePreferences)
+	}
+	if len(cfg.Certificates) != 1 || cfg.RootCAs == nil {
+		t.Fatalf("expected leaf cert and RootCAs from default bundle, got certs=%d rootCAs=%v", len(cfg.Certificates), cfg.RootCAs)
+	}
+	if cfg.ServerName != pb.DefaultPQTLSServerName {
+		t.Fatalf("ServerName = %q, want %q", cfg.ServerName, pb.DefaultPQTLSServerName)
+	}
+
+	// 2. Explicit HANZO_ZAP_TLS_SERVER_NAME overrides default ServerName.
+	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "custom-ha.hanzo.internal")
+	cfgSN, _, err := loadKinePQTLSConfigFromEnv(bundleDir)
+	if err != nil {
+		t.Fatalf("loadKinePQTLSConfigFromEnv(custom SN): %v", err)
+	}
+	if cfgSN.ServerName != "custom-ha.hanzo.internal" {
+		t.Fatalf("ServerName = %q, want custom-ha.hanzo.internal", cfgSN.ServerName)
+	}
+	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "")
+
+	// 3. Explicit HANZO_HA_TLS_{CERT,KEY,CA} overrides the default bundle.
+	overridePKI := mintServerTestMLDSA65PKI(t, "override.ha.test")
+	t.Setenv("HANZO_HA_TLS_CERT", overridePKI.certPath)
+	t.Setenv("HANZO_HA_TLS_KEY", overridePKI.keyPath)
+	t.Setenv("HANZO_HA_TLS_CA", overridePKI.caPath)
+	cfgOver, _, err := loadKinePQTLSConfigFromEnv(bundleDir)
+	if err != nil {
+		t.Fatalf("loadKinePQTLSConfigFromEnv(explicit override): %v", err)
+	}
+	leaf, err := x509.ParseCertificate(cfgOver.Certificates[0].Certificate[0])
+	if err != nil || leaf.Subject.CommonName != "override.ha.test" {
+		t.Fatalf("override leaf CN = %q (err=%v), want override.ha.test", leaf.Subject.CommonName, err)
+	}
+
+	// 4. Missing or incomplete default bundle fails closed when env vars are unset.
+	t.Setenv("HANZO_HA_TLS_CERT", "")
+	t.Setenv("HANZO_HA_TLS_KEY", "")
+	t.Setenv("HANZO_HA_TLS_CA", "")
+	if badCfg, badReq, badErr := loadKinePQTLSConfigFromEnv(filepath.Join(t.TempDir(), "absent")); !errors.Is(badErr, kine.ErrPQConfigRequired) || !badReq || badCfg != nil {
+		t.Fatalf("loadKinePQTLSConfigFromEnv(absent) = (%v, %v, %v), want kine.ErrPQConfigRequired", badCfg, badReq, badErr)
+	}
+	if err := os.Remove(filepath.Join(bundleDir, "tls.key")); err != nil {
+		t.Fatalf("remove tls.key: %v", err)
+	}
+	if badCfg, badReq, badErr := loadKinePQTLSConfigFromEnv(bundleDir); !errors.Is(badErr, kine.ErrPQConfigRequired) || !badReq || badCfg != nil {
+		t.Fatalf("loadKinePQTLSConfigFromEnv(incomplete) = (%v, %v, %v), want kine.ErrPQConfigRequired", badCfg, badReq, badErr)
 	}
 }

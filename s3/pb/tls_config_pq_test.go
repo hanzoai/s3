@@ -721,3 +721,143 @@ func TestS3ZapListenerUnconditionalPurePQDefault(t *testing.T) {
 		t.Fatalf("expected ErrPurePQRequired for classical cert on grpc.s3 by default, got %v", err)
 	}
 }
+
+func stagePQBundleDir(t *testing.T, pki testPKI) string {
+	t.Helper()
+	dir := t.TempDir()
+	for src, dst := range map[string]string{
+		pki.caPath:   "ca.crt",
+		pki.certPath: "tls.crt",
+		pki.keyPath:  "tls.key",
+	} {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatalf("read %s: %v", src, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, dst), data, 0o600); err != nil {
+			t.Fatalf("write %s: %v", dst, err)
+		}
+	}
+	return dir
+}
+
+func TestDefaultPQTLSBundle_ZeroEnvResolution(t *testing.T) {
+	if DefaultPQTLSPath != "/etc/hanzo/pq-zap-tls" {
+		t.Fatalf("DefaultPQTLSPath = %q, want /etc/hanzo/pq-zap-tls", DefaultPQTLSPath)
+	}
+	if DefaultPQTLSServerName != "hanzo-pq-zap.internal" {
+		t.Fatalf("DefaultPQTLSServerName = %q, want hanzo-pq-zap.internal", DefaultPQTLSServerName)
+	}
+
+	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "")
+	pki := generateTestMLDSA65PKI(t, DefaultPQTLSServerName)
+	bundleDir := stagePQBundleDir(t, pki)
+
+	emptyVP := &util.ViperProxy{Viper: viper.New()}
+	components := []string{"grpc.master", "grpc.filer", "grpc.volume", "grpc.s3", "grpc.client"}
+
+	// 1. Zero-env resolution works across all S3 gRPC/ZAP components and completes
+	//    a real mutual Pure-PQ TLS 1.3 handshake with default ServerName.
+	for _, component := range components {
+		srvCfg, err := mustPQServerTLSConfig(emptyVP, component, bundleDir)
+		if err != nil {
+			t.Fatalf("mustPQServerTLSConfig(%s) zero-env: %v", component, err)
+		}
+		if len(srvCfg.CurvePreferences) != 1 || srvCfg.CurvePreferences[0] != tls.MLKEM1024 {
+			t.Fatalf("server(%s) curves = %v, want [MLKEM1024]", component, srvCfg.CurvePreferences)
+		}
+		if srvCfg.ClientAuth != tls.RequireAndVerifyClientCert {
+			t.Fatalf("server(%s) ClientAuth = %v, want RequireAndVerifyClientCert", component, srvCfg.ClientAuth)
+		}
+
+		cliCfg, err := mustPQClientTLSConfig(emptyVP, component, bundleDir)
+		if err != nil {
+			t.Fatalf("mustPQClientTLSConfig(%s) zero-env: %v", component, err)
+		}
+		if len(cliCfg.CurvePreferences) != 1 || cliCfg.CurvePreferences[0] != tls.MLKEM1024 {
+			t.Fatalf("client(%s) curves = %v, want [MLKEM1024]", component, cliCfg.CurvePreferences)
+		}
+		if cliCfg.ServerName != DefaultPQTLSServerName {
+			t.Fatalf("client(%s) ServerName = %q, want %q", component, cliCfg.ServerName, DefaultPQTLSServerName)
+		}
+
+		a, b := net.Pipe()
+		deadline := time.Now().Add(5 * time.Second)
+		_ = a.SetDeadline(deadline)
+		_ = b.SetDeadline(deadline)
+		srvConn, cliConn := tls.Server(a, srvCfg), tls.Client(b, cliCfg)
+		done := make(chan error, 1)
+		go func() { done <- srvConn.Handshake() }()
+		if err := cliConn.Handshake(); err != nil {
+			a.Close()
+			b.Close()
+			t.Fatalf("zero-env mTLS handshake(%s) client: %v", component, err)
+		}
+		if err := <-done; err != nil {
+			a.Close()
+			b.Close()
+			t.Fatalf("zero-env mTLS handshake(%s) server: %v", component, err)
+		}
+		if st := cliConn.ConnectionState(); st.CurveID != tls.MLKEM1024 || len(st.VerifiedChains) == 0 {
+			a.Close()
+			b.Close()
+			t.Fatalf("zero-env handshake(%s) did not negotiate verified MLKEM1024: %+v", component, st)
+		}
+		a.Close()
+		b.Close()
+	}
+
+	// 2. Explicit overrides still take precedence over the default bundle.
+	customPKI := generateTestMLDSA65PKI(t, "custom.s3.override")
+	overrideVP := &util.ViperProxy{Viper: viper.New()}
+	overrideVP.Set("grpc.ca", customPKI.caPath)
+	overrideVP.Set("grpc.master.cert", customPKI.certPath)
+	overrideVP.Set("grpc.master.key", customPKI.keyPath)
+	overrideVP.Set("grpc.server_name", "custom.s3.override")
+	overrideCli, err := mustPQClientTLSConfig(overrideVP, "grpc.master", bundleDir)
+	if err != nil {
+		t.Fatalf("mustPQClientTLSConfig override: %v", err)
+	}
+	if overrideCli.ServerName != "custom.s3.override" {
+		t.Fatalf("override ServerName = %q, want custom.s3.override", overrideCli.ServerName)
+	}
+	parsedLeaf, err := x509.ParseCertificate(overrideCli.Certificates[0].Certificate[0])
+	if err != nil || parsedLeaf.Subject.CommonName != "custom.s3.override" {
+		t.Fatalf("override leaf CN = %q (err=%v), want custom.s3.override", parsedLeaf.Subject.CommonName, err)
+	}
+
+	// 3. Explicit HANZO_ZAP_TLS_SERVER_NAME overrides default ServerName when auto-loading.
+	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "override.hanzo.internal")
+	envSNCli, err := mustPQClientTLSConfig(emptyVP, "grpc.client", bundleDir)
+	if err != nil {
+		t.Fatalf("mustPQClientTLSConfig env ServerName: %v", err)
+	}
+	if envSNCli.ServerName != "override.hanzo.internal" {
+		t.Fatalf("env override ServerName = %q, want override.hanzo.internal", envSNCli.ServerName)
+	}
+
+	// 4. Missing or incomplete default bundle fails closed.
+	missingDir := filepath.Join(t.TempDir(), "does-not-exist")
+	if _, err := mustPQServerTLSConfig(emptyVP, "grpc.master", missingDir); !errors.Is(err, transport.ErrPurePQRequired) {
+		t.Fatalf("missing default dir server err = %v, want ErrPurePQRequired", err)
+	}
+	if _, err := mustPQClientTLSConfig(emptyVP, "grpc.master", missingDir); !errors.Is(err, transport.ErrPurePQRequired) {
+		t.Fatalf("missing default dir client err = %v, want ErrPurePQRequired", err)
+	}
+	incompleteDir := stagePQBundleDir(t, pki)
+	if err := os.Remove(filepath.Join(incompleteDir, "ca.crt")); err != nil {
+		t.Fatalf("remove ca.crt: %v", err)
+	}
+	if _, err := mustPQServerTLSConfig(emptyVP, "grpc.master", incompleteDir); !errors.Is(err, transport.ErrPurePQRequired) {
+		t.Fatalf("incomplete default dir err = %v, want ErrPurePQRequired", err)
+	}
+
+	// 5. Classical non-ML-DSA bundle in default dir fails closed.
+	classicalDir := stagePQBundleDir(t, generateTestPKI(t, DefaultPQTLSServerName))
+	if _, err := mustPQServerTLSConfig(emptyVP, "grpc.s3", classicalDir); !errors.Is(err, transport.ErrPurePQRequired) {
+		t.Fatalf("classical default bundle server err = %v, want ErrPurePQRequired", err)
+	}
+	if _, err := mustPQClientTLSConfig(emptyVP, "grpc.s3", classicalDir); !errors.Is(err, transport.ErrPurePQRequired) {
+		t.Fatalf("classical default bundle client err = %v, want ErrPurePQRequired", err)
+	}
+}
