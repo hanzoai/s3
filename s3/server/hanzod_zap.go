@@ -130,39 +130,58 @@ func (s *HanzodStore) doZAP(ctx context.Context, reqOp, expectedRespOp uint16, p
 	return 0, hanzodLeaseResp{}, fmt.Errorf("%w: %v", lease.ErrQuorumLost, lastErr)
 }
 
-func (s *HanzodStore) doSingleZAP(ctx context.Context, addr string, reqOp, expectedRespOp uint16, payload []byte) (s3ZapLeaseWireResp, error) {
+func (s *HanzodStore) closeZAPConnLocked() {
+	if s.zapConn != nil {
+		_ = s.zapConn.Close()
+		s.zapConn = nil
+		s.zapConnAddr = ""
+	}
+}
+
+func (s *HanzodStore) dialZAPConnLocked(ctx context.Context, addr string) (net.Conn, error) {
 	deadline := time.Now().Add(s.timeout)
 	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
 		deadline = dl
 	}
 	dialer := &tls.Dialer{
-		NetDialer: &net.Dialer{Timeout: s.timeout},
+		NetDialer: &net.Dialer{Timeout: s.timeout, KeepAlive: 30 * time.Second},
 		Config:    s.zapTLS.Clone(),
 	}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return s3ZapLeaseWireResp{}, fmt.Errorf("dial Pure-PQ ZAP: %w", err)
+		return nil, fmt.Errorf("dial Pure-PQ ZAP: %w", err)
 	}
-	defer conn.Close()
 	_ = conn.SetDeadline(deadline)
-
 	if err := s3WriteLEFrame(conn, s3EncodeZAPNodeIDHandshake(s.nodeID)); err != nil {
-		return s3ZapLeaseWireResp{}, fmt.Errorf("write ZAP handshake: %w", err)
+		_ = conn.Close()
+		return nil, fmt.Errorf("write ZAP handshake: %w", err)
 	}
 	peerHS, err := s3ReadLEFrame(conn)
 	if err != nil {
-		return s3ZapLeaseWireResp{}, fmt.Errorf("read ZAP handshake: %w", err)
+		_ = conn.Close()
+		return nil, fmt.Errorf("read ZAP handshake: %w", err)
 	}
 	if _, ok := s3DecodeZAPNodeIDHandshake(peerHS); !ok {
-		return s3ZapLeaseWireResp{}, errors.New("invalid ZAP peer handshake")
+		_ = conn.Close()
+		return nil, errors.New("invalid ZAP peer handshake")
 	}
+	_ = conn.SetDeadline(time.Time{})
+	return conn, nil
+}
+
+func (s *HanzodStore) exchangeZAPLocked(ctx context.Context, conn net.Conn, reqOp, expectedRespOp uint16, payload []byte) (s3ZapLeaseWireResp, error) {
+	deadline := time.Now().Add(s.timeout)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
+	}
+	_ = conn.SetDeadline(deadline)
+	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
 	corrID := s.corrID.Add(1)
 	frame := s3WrapZAPCorrelated(corrID, s3ZapReqFlagReq, s3EncodeZAPRaw(reqOp, payload))
 	if err := s3WriteLEFrame(conn, frame); err != nil {
 		return s3ZapLeaseWireResp{}, fmt.Errorf("write ZAP lease req 0x%x: %w", reqOp, err)
 	}
-
 	for {
 		raw, err := s3ReadLEFrame(conn)
 		if err != nil {
@@ -185,6 +204,35 @@ func (s *HanzodStore) doSingleZAP(ctx context.Context, addr string, reqOp, expec
 		}
 		return parsed, nil
 	}
+}
+
+func (s *HanzodStore) doSingleZAP(ctx context.Context, addr string, reqOp, expectedRespOp uint16, payload []byte) (s3ZapLeaseWireResp, error) {
+	s.connMu.Lock()
+	defer s.connMu.Unlock()
+
+	for attempt := 0; attempt < 2; attempt++ {
+		reused := false
+		if s.zapConn == nil || s.zapConnAddr != addr {
+			s.closeZAPConnLocked()
+			conn, err := s.dialZAPConnLocked(ctx, addr)
+			if err != nil {
+				return s3ZapLeaseWireResp{}, err
+			}
+			s.zapConn = conn
+			s.zapConnAddr = addr
+		} else {
+			reused = true
+		}
+		resp, err := s.exchangeZAPLocked(ctx, s.zapConn, reqOp, expectedRespOp, payload)
+		if err == nil {
+			return resp, nil
+		}
+		s.closeZAPConnLocked()
+		if !reused || ctx.Err() != nil {
+			return s3ZapLeaseWireResp{}, err
+		}
+	}
+	return s3ZapLeaseWireResp{}, errors.New("zap lease rpc failed after reconnect")
 }
 
 func s3ZAPNodeID() string {

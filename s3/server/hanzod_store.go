@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -84,6 +85,10 @@ type HanzodStore struct {
 	mu     sync.Mutex
 	idx    int
 	corrID atomic.Uint32
+
+	connMu      sync.Mutex
+	zapConn     net.Conn
+	zapConnAddr string
 }
 
 var (
@@ -172,6 +177,9 @@ func NewHanzodStore(cfg HanzodStoreConfig) (*HanzodStore, error) {
 }
 
 func (s *HanzodStore) Close() {
+	s.connMu.Lock()
+	s.closeZAPConnLocked()
+	s.connMu.Unlock()
 	if s.client != nil {
 		s.client.CloseIdleConnections()
 	}
