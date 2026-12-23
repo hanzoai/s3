@@ -97,9 +97,6 @@ cluster: build
 filer_backup: build
 	docker compose -f compose/local-filer-backup-compose.yml -p hanzo up
 
-hashicorp_raft: build
-	docker compose -f compose/local-hashicorp-raft-compose.yml -p hanzo up
-
 s3tests: build s3tests_build
 	docker compose -f compose/local-s3tests-compose.yml -p hanzo up
 

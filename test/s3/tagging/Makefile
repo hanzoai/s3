@@ -79,7 +79,6 @@ start-server: check-deps
 	@$(S3_BINARY) mini \
 		-filer.maxMB=64 \
 		-dir=./test-volume-data \
-		-master.raftHashicorp \
 		-s3.port=$(S3_PORT) \
 		> s3-test.log 2>&1 & \
 		echo $$! > s3-server.pid

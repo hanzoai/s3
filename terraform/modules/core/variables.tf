@@ -132,7 +132,6 @@ variable "master" {
     volume_preallocate   = optional(bool, false)
     garbage_threshold    = optional(number, null)
     disable_http         = optional(bool, false)
-    raft_hashicorp       = optional(bool, false)
     resume_state         = optional(bool, true) # deliberate deviation: binary default false
     election_timeout     = optional(string, "10s")
     heartbeat_interval   = optional(string, "300ms")

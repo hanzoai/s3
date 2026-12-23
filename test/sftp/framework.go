@@ -247,7 +247,6 @@ func (f *SftpTestFramework) startMaster(config *TestConfig) error {
 		"-ip=127.0.0.1",
 		"-port=19333",
 		"-mdir=" + filepath.Join(f.dataDir, "master"),
-		"-raftBootstrap",
 		"-peers=none",
 	}
 

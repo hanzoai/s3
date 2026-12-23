@@ -62,8 +62,6 @@ type MasterOptions struct {
 	metricsHttpIp      *string
 	heartbeatInterval  *time.Duration
 	electionTimeout    *time.Duration
-	raftHashicorp      *bool
-	raftBootstrap      *bool
 	quasarEndpoints    *string
 	quasarLeaseKey     *string
 	quasarLeaseTTL     *time.Duration
@@ -101,8 +99,6 @@ func init() {
 	m.raftResumeState = cmdMaster.Flag.Bool("resumeState", true, "resume previous state on start master server")
 	m.heartbeatInterval = cmdMaster.Flag.Duration("heartbeatInterval", 300*time.Millisecond, "heartbeat interval of master servers, and will be randomly multiplied by [1, 1.25)")
 	m.electionTimeout = cmdMaster.Flag.Duration("electionTimeout", 10*time.Second, "election timeout of master servers")
-	m.raftHashicorp = cmdMaster.Flag.Bool("raftHashicorp", false, "deprecated no-op (HashiCorp Raft removed; use -quasar.endpoints)")
-	m.raftBootstrap = cmdMaster.Flag.Bool("raftBootstrap", false, "deprecated no-op (HashiCorp Raft removed)")
 	m.quasarEndpoints = cmdMaster.Flag.String("quasar.endpoints", "", "comma-separated hanzod Quasar :2379 endpoints for zero-Raft HA master election and fencing (env: HANZO_QUASAR_ENDPOINTS)")
 	m.quasarLeaseKey = cmdMaster.Flag.String("quasar.leaseKey", s3server.DefaultQuasarMasterLeaseKey, "Quasar kine lease key for S3 master coordination")
 	m.quasarLeaseTTL = cmdMaster.Flag.Duration("quasar.leaseTTL", 15*time.Second, "Quasar master writer lease TTL")
@@ -192,9 +188,6 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 	}
 	util.SetOutboundLocalIP(*masterOption.ipBind)
 
-	if masterOption.raftHashicorp != nil && *masterOption.raftHashicorp {
-		glog.Warningf("-raftHashicorp is retired: HashiCorp Raft has been removed; using zero-Raft Quasar/leaderless coordination")
-	}
 	qEndpoints, qErr := validateQuasarConfig(masterOption.quasarEndpoints, masterOption.quasarRequire)
 	if qErr != nil {
 		glog.Fatalf("master startup refused: %v", qErr)

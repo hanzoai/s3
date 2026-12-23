@@ -1,7 +1,7 @@
 services:
   master:
     image: ghcr.io/hanzoai/s3:e2e
-    command: "-v=4 master -ip=master -ip.bind=0.0.0.0 -raftBootstrap"
+    command: "-v=4 master -ip=master -ip.bind=0.0.0.0"
     healthcheck:
       test: ["CMD", "curl", "--fail", "-I", "http://localhost:9333/cluster/healthz"]
       interval: 2s

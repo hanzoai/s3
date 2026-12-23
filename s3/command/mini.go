@@ -430,8 +430,6 @@ func initMiniMasterFlags() {
 	miniMasterOptions.raftResumeState = cmdMini.Flag.Bool("master.resumeState", true, "resume previous state on start master server")
 	miniMasterOptions.heartbeatInterval = cmdMini.Flag.Duration("master.heartbeatInterval", 300*time.Millisecond, "heartbeat interval of master servers, and will be randomly multiplied by [1, 1.25)")
 	miniMasterOptions.electionTimeout = cmdMini.Flag.Duration("master.electionTimeout", 10*time.Second, "election timeout of master servers")
-	miniMasterOptions.raftHashicorp = cmdMini.Flag.Bool("master.raftHashicorp", false, "deprecated no-op (HashiCorp Raft removed; use -master.quasar.endpoints)")
-	miniMasterOptions.raftBootstrap = cmdMini.Flag.Bool("master.raftBootstrap", false, "deprecated no-op (HashiCorp Raft removed)")
 	miniMasterOptions.quasarEndpoints = cmdMini.Flag.String("master.quasar.endpoints", "", "comma-separated hanzod Quasar :2379 endpoints for zero-Raft HA master election and fencing")
 	miniMasterOptions.quasarLeaseKey = cmdMini.Flag.String("master.quasar.leaseKey", defaultQuasarMasterLeaseKey, "Quasar kine lease key for S3 master coordination")
 	miniMasterOptions.quasarLeaseTTL = cmdMini.Flag.Duration("master.quasar.leaseTTL", 15*time.Second, "Quasar master writer lease TTL")

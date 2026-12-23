@@ -34,7 +34,6 @@ echo "Starting Hanzo server..."
   -ip="127.0.0.1" \
   -ip.bind="127.0.0.1" \
   -dir="$S3_DATA_DIR" \
-  -master.raftHashicorp \
   -master.port=9333 \
   -volume.port=8081 \
   -filer.port=8888 \

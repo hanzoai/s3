@@ -110,7 +110,6 @@ locals {
         var.master.grpc_port != null ? [format("-port.grpc=%d", var.master.grpc_port)] : []),
         var.master.volume_preallocate ? ["-volumePreallocate"] : [],
         var.master.garbage_threshold != null ? [format("-garbageThreshold=%s", tostring(var.master.garbage_threshold))] : [],
-        var.master.raft_hashicorp ? ["-raftHashicorp"] : [],
         var.master.resume_state ? ["-resumeState"] : [],
         var.master.disable_http ? ["-disableHttp"] : [],
         var.master.white_list != "" ? [format("-whiteList=%s", var.master.white_list)] : [],
