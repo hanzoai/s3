@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"hanzo.ai/s3/s3/cluster"
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 	"hanzo.ai/s3/s3/s3api/s3err"
@@ -26,6 +27,13 @@ func (s3a *S3ApiServer) FilerClient() *wdclient.FilerClient {
 // HTTP S3 reads share prefetched volume chunk buffers.
 func (s3a *S3ApiServer) ReaderCache() *filer.ReaderCache {
 	return s3a.readerCache
+}
+
+// LockClient exposes the S3ApiServer's ring-synchronized LockClient so the
+// native ZAP object service (:18901) resolves the exact same per-key LockRing
+// owner as the HTTP S3 gateway (:9000) and ObjectTransaction.
+func (s3a *S3ApiServer) LockClient() *cluster.LockClient {
+	return s3a.objectWriteLockClient
 }
 
 // resolveZAPIdentity authenticates a ZAP capability's S3 credentials against

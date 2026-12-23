@@ -461,6 +461,7 @@ func startDualStackEnv(tb testing.TB, iamConfigJSON string) *dualStackEnv {
 		BucketsPath: "/buckets",
 		FilerClient: s3a.FilerClient(),
 		ReaderCache: s3a.ReaderCache(),
+		LockClient:  s3a.LockClient(),
 		MinPartSize: 5 * 1024 * 1024,
 	})
 	auth := s3apiZAPAuth{s3a: s3a}

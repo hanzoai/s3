@@ -562,6 +562,9 @@ func (ma *MetaAggregator) traversePeerMetadata(parentCtx context.Context, f *Fil
 			if f.entryCache != nil {
 				f.entryCache.Delete(entry.FullPath)
 			}
+			if entry.IsDirectory() && f.IsBucket(entry) {
+				BumpBucketMutationGen()
+			}
 			count++
 			if count%10000 == 0 {
 				glog.V(0).Infof("synced %d entries from peer %s", count, peer)
