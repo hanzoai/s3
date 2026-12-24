@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"sync"
@@ -31,25 +32,75 @@ const watermarkBatchSize = 10000
 
 var watermarkKey = []byte("idx_entry_watermark")
 
+// needleMapZapDBConfig returns a tightly bounded zapdb JSON configuration
+// sized for per-volume needle maps. Passing nil config to factory.New gives
+// each .ldb volume zapdb's blockchain-sized defaults (4 compactors, 5×64 MiB
+// memtables, 256 MiB block cache, 100 MiB index cache, 1 GiB vlog, and
+// SyncWrites=true), which OOMs volume servers hosting thousands of volumes.
+//
+// Because .idx is always appended before .ldb and .ldb is deterministically
+// rebuilt from .idx on staleness, SyncWrites=false avoids redundant per-needle
+// fsyncs while preserving full crash durability.
+func needleMapZapDBConfig(kind NeedleMapKind) []byte {
+	var memTableSize, blockCacheSize, indexCacheSize int64
+	switch kind {
+	case NeedleMapLevelDbMedium:
+		memTableSize = 4 << 20
+		blockCacheSize = 4 << 20
+		indexCacheSize = 2 << 20
+	case NeedleMapLevelDbLarge:
+		memTableSize = 8 << 20
+		blockCacheSize = 8 << 20
+		indexCacheSize = 4 << 20
+	default: // NeedleMapLevelDb and unspecified
+		memTableSize = 2 << 20
+		blockCacheSize = 2 << 20
+		indexCacheSize = 1 << 20
+	}
+	syncFalse := false
+	cfg := struct {
+		SyncWrites       *bool `json:"syncWrites"`
+		NumCompactors    int   `json:"numCompactors"`
+		NumMemtables     int   `json:"numMemtables"`
+		MemTableSize     int64 `json:"memTableSize"`
+		BlockCacheSize   int64 `json:"blockCacheSize"`
+		IndexCacheSize   int64 `json:"indexCacheSize"`
+		ValueLogFileSize int64 `json:"valueLogFileSize"`
+		ValueThreshold   int   `json:"valueThreshold"`
+	}{
+		SyncWrites:       &syncFalse,
+		NumCompactors:    2, // BadgerDB minimum when compactions are enabled
+		NumMemtables:     2,
+		MemTableSize:     memTableSize,
+		BlockCacheSize:   blockCacheSize,
+		IndexCacheSize:   indexCacheSize,
+		ValueLogFileSize: 4 << 20, // 12-byte needle values stay inline in LSM
+		ValueThreshold:   256,
+	}
+	b, _ := json.Marshal(cfg)
+	return b
+}
+
 // openNeedleMapDB opens (creating if absent) a zapdb-backed
-// database.Database at dir. A nil gatherer/logger keeps the store metric-free
-// and silent, matching the embedded single-process volume-server use.
-// BadgerDB (zapdb) recovers automatically on open, subsuming leveldb's
-// explicit RecoverFile path.
+// database.Database at dir using the default compact needle-map bounds.
 func openNeedleMapDB(dir string) (database.Database, error) {
+	return openNeedleMapDBWithKind(dir, NeedleMapLevelDb)
+}
+
+func openNeedleMapDBWithKind(dir string, kind NeedleMapKind) (database.Database, error) {
 	// factory.New(name, dbPath, readOnly, config, gatherer, logger, metricsPrefix, meterDBRegName).
-	return factory.New(needleMapBackend, dir, false, nil, nil, log.Noop(), "", "")
+	return factory.New(needleMapBackend, dir, false, needleMapZapDBConfig(kind), nil, log.Noop(), "", "")
 }
 
 type LevelDbNeedleMap struct {
 	baseNeedleMapper
 	dbFileName    string
+	kind          NeedleMapKind
 	db            database.Database
 	ldbAccessLock sync.RWMutex
 	exitChan      chan bool
-	// no need to use atomic
-	accessFlag int64
-	ldbTimeout int64
+	accessFlag    atomic.Int64
+	ldbTimeout    int64
 	// recordCount is bumped on every Put/Delete, which run under a shared
 	// RLock (lazy-load path) or no lock at all (resident path), so it must be
 	// atomic. Add returns the post-increment value, giving each writer a
@@ -58,11 +109,19 @@ type LevelDbNeedleMap struct {
 }
 
 func NewLevelDbNeedleMap(dbFileName string, indexFile *os.File, ldbTimeout int64, version needle.Version) (m *LevelDbNeedleMap, err error) {
-	m = &LevelDbNeedleMap{dbFileName: dbFileName}
+	return NewLevelDbNeedleMapWithKind(dbFileName, indexFile, ldbTimeout, version, NeedleMapLevelDb)
+}
+
+func NewLevelDbNeedleMapWithKind(dbFileName string, indexFile *os.File, ldbTimeout int64, version needle.Version, kind NeedleMapKind) (m *LevelDbNeedleMap, err error) {
+	m = &LevelDbNeedleMap{
+		dbFileName: dbFileName,
+		kind:       kind,
+		ldbTimeout: ldbTimeout,
+	}
 	m.indexFile = indexFile
 	if !isLevelDbFresh(dbFileName, indexFile) {
 		glog.V(1).Infof("Start to Generate %s from %s", dbFileName, indexFile.Name())
-		generateLevelDbFile(dbFileName, indexFile)
+		generateLevelDbFileWithKind(dbFileName, indexFile, kind)
 		glog.V(1).Infof("Finished Generating %s from %s", dbFileName, indexFile.Name())
 	}
 	if stat, err := indexFile.Stat(); err != nil {
@@ -70,15 +129,15 @@ func NewLevelDbNeedleMap(dbFileName string, indexFile *os.File, ldbTimeout int64
 	} else {
 		m.indexFileOffset = stat.Size()
 	}
+	recordCount := uint64(m.indexFileOffset / NeedleMapEntrySize)
+	m.recordCount.Store(recordCount)
 	glog.V(1).Infof("Opening %s...", dbFileName)
 
 	if m.ldbTimeout == 0 {
-		if m.db, err = openNeedleMapDB(dbFileName); err != nil {
+		if m.db, err = openNeedleMapDBWithKind(dbFileName, m.kind); err != nil {
 			return
 		}
 		glog.V(1).Infof("Loading %s... , watermark: %d", dbFileName, getWatermark(m.db))
-		recordCount := uint64(m.indexFileOffset / NeedleMapEntrySize)
-		m.recordCount.Store(recordCount)
 		watermark := (recordCount / watermarkBatchSize) * watermarkBatchSize
 		err = setWatermark(m.db, watermark)
 		if err != nil {
@@ -91,10 +150,9 @@ func NewLevelDbNeedleMap(dbFileName string, indexFile *os.File, ldbTimeout int64
 		return nil, indexLoadError
 	}
 	m.mapMetric = *mm
-	m.ldbTimeout = ldbTimeout
 	if m.ldbTimeout > 0 {
 		m.exitChan = make(chan bool, 1)
-		m.accessFlag = 0
+		m.accessFlag.Store(0)
 		go lazyLoadingRoutine(m)
 	}
 	return
@@ -144,17 +202,23 @@ func newestModTime(dir string) (time.Time, bool) {
 }
 
 func generateLevelDbFile(dbFileName string, indexFile *os.File) error {
-	db, err := openNeedleMapDB(dbFileName)
+	return generateLevelDbFileWithKind(dbFileName, indexFile, NeedleMapLevelDb)
+}
+
+func generateLevelDbFileWithKind(dbFileName string, indexFile *os.File, kind NeedleMapKind) error {
+	db, err := openNeedleMapDBWithKind(dbFileName, kind)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
 	watermark := getWatermark(db)
+	var totalRecords uint64
 	if stat, err := indexFile.Stat(); err != nil {
 		glog.Fatalf("stat file %s: %v", indexFile.Name(), err)
 		return err
 	} else {
+		totalRecords = uint64(stat.Size()) / NeedleMapEntrySize
 		// A watermark past the end of the .idx means the .ldb is stale relative
 		// to the index it must mirror (e.g. an interrupted compaction left the
 		// old .ldb beside a freshly swapped, shorter .idx). Trusting it would
@@ -162,20 +226,54 @@ func generateLevelDbFile(dbFileName string, indexFile *os.File) error {
 		// from offset 0 instead.
 		// Compare in entries, not bytes: watermark*NeedleMapEntrySize can
 		// overflow uint64 for a corrupted watermark and wrap past the size check.
-		if watermark > uint64(stat.Size())/NeedleMapEntrySize {
+		if watermark > totalRecords {
 			glog.Warningf("stale watermark %d for %s (filesize %d); rebuilding leveldb from start", watermark, dbFileName, stat.Size())
 			watermark = 0
 		}
-		glog.V(1).Infof("generateLevelDbFile %s, watermark %d, num of entries:%d", dbFileName, watermark, (uint64(stat.Size())-watermark*NeedleMapEntrySize)/NeedleMapEntrySize)
+		glog.V(1).Infof("generateLevelDbFile %s, watermark %d, num of entries:%d", dbFileName, watermark, totalRecords-watermark)
 	}
-	return idx.WalkIndexFile(indexFile, watermark, func(key NeedleId, offset Offset, size Size) error {
+
+	const rebuildBatchSize = 1000
+	batch := db.NewBatch()
+	batchCount := 0
+	flushBatch := func() error {
+		if batchCount == 0 {
+			return nil
+		}
+		if err := batch.Write(); err != nil {
+			return err
+		}
+		batch.Reset()
+		batchCount = 0
+		return nil
+	}
+
+	if err := idx.WalkIndexFile(indexFile, watermark, func(key NeedleId, offset Offset, size Size) error {
 		if !offset.IsZero() && !size.IsDeleted() {
-			levelDbWrite(db, key, offset, size, false, 0)
+			raw := needle_map.ToBytes(key, offset, size)
+			if err := batch.Put(raw[0:NeedleIdSize], raw[NeedleIdSize:NeedleIdSize+OffsetSize+SizeSize]); err != nil {
+				return err
+			}
 		} else {
-			levelDbDelete(db, key)
+			keyBytes := make([]byte, NeedleIdSize)
+			NeedleIdToBytes(keyBytes, key)
+			if err := batch.Delete(keyBytes); err != nil {
+				return err
+			}
+		}
+		batchCount++
+		if batchCount >= rebuildBatchSize {
+			return flushBatch()
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	if err := flushBatch(); err != nil {
+		return err
+	}
+	finalWatermark := (totalRecords / watermarkBatchSize) * watermarkBatchSize
+	return setWatermark(db, finalWatermark)
 }
 
 func (m *LevelDbNeedleMap) Get(key NeedleId) (element *needle_map.NeedleValue, ok bool) {
@@ -224,7 +322,7 @@ func (m *LevelDbNeedleMap) Put(key NeedleId, offset Offset, size Size) error {
 		watermark = (recordCount / watermarkBatchSize) * watermarkBatchSize
 		glog.V(1).Infof("put cnt:%d for %s,watermark: %d", recordCount, m.dbFileName, watermark)
 	}
-	return levelDbWrite(m.db, key, offset, size, watermark == 0, watermark)
+	return levelDbWrite(m.db, key, offset, size, watermark != 0, watermark)
 }
 
 func getWatermark(db database.Database) uint64 {
@@ -290,7 +388,7 @@ func (m *LevelDbNeedleMap) Delete(key NeedleId, offset Offset) error {
 	} else {
 		watermark = (recordCount / watermarkBatchSize) * watermarkBatchSize
 	}
-	return levelDbWrite(m.db, key, oldNeedle.Offset, -oldNeedle.Size, watermark == 0, watermark)
+	return levelDbWrite(m.db, key, oldNeedle.Offset, -oldNeedle.Size, watermark != 0, watermark)
 }
 
 func (m *LevelDbNeedleMap) Close() {
@@ -341,7 +439,7 @@ func (m *LevelDbNeedleMap) UpdateNeedleMap(v *Volume, indexFile *os.File, ldbTim
 		return fmt.Errorf("rename %s: %v", levelDbFile, err)
 	}
 
-	db, err := openNeedleMapDB(levelDbFile)
+	db, err := openNeedleMapDBWithKind(levelDbFile, m.kind)
 	if err != nil {
 		return err
 	}
@@ -368,7 +466,7 @@ func (m *LevelDbNeedleMap) UpdateNeedleMap(v *Volume, indexFile *os.File, ldbTim
 	m.ldbTimeout = ldbTimeout
 	if m.ldbTimeout > 0 {
 		m.exitChan = make(chan bool, 1)
-		m.accessFlag = 0
+		m.accessFlag.Store(0)
 		go lazyLoadingRoutine(m)
 	}
 	return e
@@ -381,7 +479,7 @@ func (m *LevelDbNeedleMap) DoOffsetLoading(v *Volume, indexFile *os.File, startF
 		version = v.Version()
 	}
 	dbFileName := v.FileName(".cpldb")
-	db, dbErr := openNeedleMapDB(dbFileName)
+	db, dbErr := openNeedleMapDBWithKind(dbFileName, m.kind)
 	defer func() {
 		if dbErr == nil {
 			db.Close()
@@ -463,8 +561,8 @@ func reloadLdb(m *LevelDbNeedleMap) (err error) {
 		return nil
 	}
 	glog.V(1).Infof("reloading leveldb %s", m.dbFileName)
-	m.accessFlag = 1
-	if m.db, err = openNeedleMapDB(m.dbFileName); err != nil {
+	m.accessFlag.Store(1)
+	if m.db, err = openNeedleMapDBWithKind(m.dbFileName, m.kind); err != nil {
 		glog.Fatalf("open %s failed:%v", m.dbFileName, err)
 		return err
 	}
@@ -495,7 +593,7 @@ func lazyLoadingRoutine(m *LevelDbNeedleMap) (err error) {
 			}
 		case <-time.After(time.Hour * 1):
 			glog.V(1).Infof("timeout %s", m.dbFileName)
-			if m.accessFlag == 0 {
+			if m.accessFlag.Load() == 0 {
 				accessRecord++
 				glog.V(1).Infof("accessRecord++")
 				if accessRecord >= m.ldbTimeout {
@@ -505,7 +603,7 @@ func lazyLoadingRoutine(m *LevelDbNeedleMap) (err error) {
 				glog.V(1).Infof("reset accessRecord %s", m.dbFileName)
 				// reset accessRecord
 				accessRecord = 0
-				m.accessFlag = 0
+				m.accessFlag.Store(0)
 			}
 			continue
 		}

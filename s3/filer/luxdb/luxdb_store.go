@@ -28,7 +28,38 @@ const (
 
 	// defaultBackend is the canonical metadata backend: ZAP-native zapdb.
 	defaultBackend = "zapdb"
+
+	// Bounded zapdb ceilings for the embedded S3 filer metadata store.
+	// MemTableSize stays at 32 MiB so zapdb's maxBatchSize (15% = 4.8 MiB)
+	// remains safely above groupCommitter's maxGroupCommitBytes (4 MiB).
+	zapDBNumCompactors    = 2
+	zapDBNumMemtables     = 2
+	zapDBMemTableSize     = 32 << 20
+	zapDBBlockCacheSize   = 64 << 20
+	zapDBIndexCacheSize   = 32 << 20
+	zapDBValueLogFileSize = 128 << 20
 )
+
+func zapDBConfigBytes(syncWritesVal *bool) ([]byte, error) {
+	cfg := struct {
+		SyncWrites       *bool `json:"syncWrites,omitempty"`
+		NumCompactors    int   `json:"numCompactors"`
+		NumMemtables     int   `json:"numMemtables"`
+		MemTableSize     int64 `json:"memTableSize"`
+		BlockCacheSize   int64 `json:"blockCacheSize"`
+		IndexCacheSize   int64 `json:"indexCacheSize"`
+		ValueLogFileSize int64 `json:"valueLogFileSize"`
+	}{
+		SyncWrites:       syncWritesVal,
+		NumCompactors:    zapDBNumCompactors,
+		NumMemtables:     zapDBNumMemtables,
+		MemTableSize:     zapDBMemTableSize,
+		BlockCacheSize:   zapDBBlockCacheSize,
+		IndexCacheSize:   zapDBIndexCacheSize,
+		ValueLogFileSize: zapDBValueLogFileSize,
+	}
+	return json.Marshal(cfg)
+}
 
 var (
 	_ = filer.FilerStore(&LuxDBStore{})
@@ -49,78 +80,17 @@ func (store *LuxDBStore) GetName() string {
 	return "luxdb"
 }
 
-// zapdbTuning holds optional positive integer overrides for zapdb sizing knobs
-// read from [luxdb] in filer.toml (or S3_LUXDB_* environment variables).
-// Zero or negative values preserve the existing filer-tuned defaults.
-type zapdbTuning struct {
-	BlockCacheSize int64
-	IndexCacheSize int64
-	MemTableSize   int64
-	NumMemtables   int
-	NumCompactors  int
-}
-
 func (store *LuxDBStore) Initialize(configuration s3_util.Configuration, prefix string) (err error) {
 	dir := configuration.GetString(prefix + "dir")
 	backend := configuration.GetString(prefix + "backend")
-	tuning := zapdbTuning{
-		BlockCacheSize: int64(configuration.GetInt(prefix + "blockCacheSize")),
-		IndexCacheSize: int64(configuration.GetInt(prefix + "indexCacheSize")),
-		MemTableSize:   int64(configuration.GetInt(prefix + "memTableSize")),
-		NumMemtables:   configuration.GetInt(prefix + "numMemtables"),
-		NumCompactors:  configuration.GetInt(prefix + "numCompactors"),
-	}
 	// Read as a STRING, not GetBool: the Configuration interface has no IsSet,
 	// so a bool cannot distinguish "absent" from "explicitly false" — the exact
 	// confusion that made this knob one-way in the backend. "" means leave the
 	// backend default alone.
-	return store.initializeWithTuning(backend, dir, configuration.GetString(prefix+"syncWrites"), tuning)
+	return store.initialize(backend, dir, configuration.GetString(prefix+"syncWrites"))
 }
 
 func (store *LuxDBStore) initialize(backend, dir, syncWrites string) (err error) {
-	return store.initializeWithTuning(backend, dir, syncWrites, zapdbTuning{})
-}
-
-func buildZapDBConfig(syncWritesVal *bool, tuning zapdbTuning) ([]byte, error) {
-	// Bound zapdb's blockchain-sized defaults (5×64 MiB memtables, 256 MiB
-	// block cache, 100 MiB index cache, 1 GiB vlog) to filer-appropriate
-	// ceilings while leaving syncWrites untouched unless explicitly configured.
-	// Optional positive integer overrides from [luxdb] take precedence.
-	cfg := struct {
-		SyncWrites       *bool `json:"syncWrites,omitempty"`
-		NumCompactors    int   `json:"numCompactors,omitempty"`
-		NumMemtables     int   `json:"numMemtables"`
-		MemTableSize     int64 `json:"memTableSize"`
-		BlockCacheSize   int64 `json:"blockCacheSize"`
-		IndexCacheSize   int64 `json:"indexCacheSize"`
-		ValueLogFileSize int64 `json:"valueLogFileSize"`
-	}{
-		SyncWrites:       syncWritesVal,
-		NumMemtables:     3,
-		MemTableSize:     32 << 20,
-		BlockCacheSize:   128 << 20,
-		IndexCacheSize:   64 << 20,
-		ValueLogFileSize: 256 << 20,
-	}
-	if tuning.BlockCacheSize > 0 {
-		cfg.BlockCacheSize = tuning.BlockCacheSize
-	}
-	if tuning.IndexCacheSize > 0 {
-		cfg.IndexCacheSize = tuning.IndexCacheSize
-	}
-	if tuning.MemTableSize > 0 {
-		cfg.MemTableSize = tuning.MemTableSize
-	}
-	if tuning.NumMemtables > 0 {
-		cfg.NumMemtables = tuning.NumMemtables
-	}
-	if tuning.NumCompactors > 0 {
-		cfg.NumCompactors = tuning.NumCompactors
-	}
-	return json.Marshal(cfg)
-}
-
-func (store *LuxDBStore) initializeWithTuning(backend, dir, syncWrites string, tuning zapdbTuning) (err error) {
 	if backend == "" {
 		backend = defaultBackend
 	}
@@ -163,7 +133,11 @@ func (store *LuxDBStore) initializeWithTuning(backend, dir, syncWrites string, t
 
 	var cfgJSON []byte
 	if backend == "zapdb" {
-		cfgJSON, err = buildZapDBConfig(syncWritesVal, tuning)
+		// Bound zapdb's blockchain-sized defaults (4 compactors, 5×64 MiB
+		// memtables, 256 MiB block cache, 100 MiB index cache, 1 GiB vlog) to
+		// filer-appropriate ceilings while leaving syncWrites untouched unless
+		// explicitly configured.
+		cfgJSON, err = zapDBConfigBytes(syncWritesVal)
 		if err != nil {
 			return fmt.Errorf("marshal zapdb config: %w", err)
 		}

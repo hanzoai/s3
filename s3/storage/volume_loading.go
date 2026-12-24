@@ -69,10 +69,9 @@ func (v *Volume) reopenIdxForWrite() error {
 			return fmt.Errorf("rebuild memory needle map for volume %d: %v", v.Id, err)
 		}
 	case NeedleMapLevelDb, NeedleMapLevelDbMedium, NeedleMapLevelDbLarge:
-		// One zapdb-backed needle map serves all three sizes; the kind only
-		// selects the .ldb backend. zapdb manages its own caches, so the
-		// historical leveldb block-cache/write-buffer tuning is gone.
-		if newNm, err = NewLevelDbNeedleMap(v.FileName(".ldb"), indexFile, v.ldbTimeout, v.Version()); err != nil {
+		// All three sizes use bounded per-volume zapdb configs scaled to the
+		// selected needle-map tier.
+		if newNm, err = NewLevelDbNeedleMapWithKind(v.FileName(".ldb"), indexFile, v.ldbTimeout, v.Version(), v.needleMapKind); err != nil {
 			indexFile.Close()
 			return fmt.Errorf("rebuild leveldb needle map for volume %d: %v", v.Id, err)
 		}
@@ -259,16 +258,14 @@ func (v *Volume) load(alsoLoadIndex bool, createDatIfMissing bool, needleMapKind
 					}
 				}
 			case NeedleMapLevelDb, NeedleMapLevelDbMedium, NeedleMapLevelDbLarge:
-				// All three sizes share one zapdb-backed needle map. The
-				// historical small/medium/large split tuned goleveldb's block
-				// cache, write buffer, and open-file cache; zapdb manages those
-				// internally, so the kind only selects the .ldb backend here.
+				// All three sizes use bounded per-volume zapdb configs scaled
+				// to the selected needle-map tier.
 				if v.tmpNm != nil {
 					glog.V(0).Infoln("updating leveldb index", v.FileName(".ldb"))
 					err = v.tmpNm.UpdateNeedleMap(v, indexFile, v.ldbTimeout)
 				} else {
 					glog.V(0).Infoln("loading leveldb index", v.FileName(".ldb"))
-					if v.nm, err = NewLevelDbNeedleMap(v.FileName(".ldb"), indexFile, v.ldbTimeout, v.Version()); err != nil {
+					if v.nm, err = NewLevelDbNeedleMapWithKind(v.FileName(".ldb"), indexFile, v.ldbTimeout, v.Version(), needleMapKind); err != nil {
 						glog.V(0).Infof("loading leveldb %s error: %v", v.FileName(".ldb"), err)
 						v.nm = nil
 						indexFile.Close()

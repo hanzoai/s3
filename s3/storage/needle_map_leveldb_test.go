@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -263,5 +264,106 @@ func TestLevelDbNeedleMap_Concurrency(t *testing.T) {
 
 	for e := range errCh {
 		t.Errorf("Error encountered: %v", e)
+	}
+}
+
+func TestNeedleMapZapDBConfigBounded(t *testing.T) {
+	cases := []struct {
+		kind        NeedleMapKind
+		wantMem     int64
+		wantBlock   int64
+		wantIndex   int64
+	}{
+		{NeedleMapLevelDb, 2 << 20, 2 << 20, 1 << 20},
+		{NeedleMapLevelDbMedium, 4 << 20, 4 << 20, 2 << 20},
+		{NeedleMapLevelDbLarge, 8 << 20, 8 << 20, 4 << 20},
+	}
+	for _, tc := range cases {
+		raw := needleMapZapDBConfig(tc.kind)
+		var cfg struct {
+			SyncWrites       *bool `json:"syncWrites"`
+			NumCompactors    int   `json:"numCompactors"`
+			NumMemtables     int   `json:"numMemtables"`
+			MemTableSize     int64 `json:"memTableSize"`
+			BlockCacheSize   int64 `json:"blockCacheSize"`
+			IndexCacheSize   int64 `json:"indexCacheSize"`
+			ValueLogFileSize int64 `json:"valueLogFileSize"`
+			ValueThreshold   int   `json:"valueThreshold"`
+		}
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			t.Fatalf("kind %v unmarshal: %v", tc.kind, err)
+		}
+		if cfg.SyncWrites == nil || *cfg.SyncWrites {
+			t.Fatalf("kind %v SyncWrites must be explicitly false", tc.kind)
+		}
+		if cfg.NumCompactors != 2 || cfg.NumMemtables != 2 {
+			t.Fatalf("kind %v NumCompactors=%d NumMemtables=%d, want 2/2", tc.kind, cfg.NumCompactors, cfg.NumMemtables)
+		}
+		if cfg.MemTableSize != tc.wantMem || cfg.BlockCacheSize != tc.wantBlock || cfg.IndexCacheSize != tc.wantIndex {
+			t.Fatalf("kind %v sizes=(%d,%d,%d), want (%d,%d,%d)",
+				tc.kind, cfg.MemTableSize, cfg.BlockCacheSize, cfg.IndexCacheSize,
+				tc.wantMem, tc.wantBlock, tc.wantIndex)
+		}
+		if cfg.ValueLogFileSize != 4<<20 || cfg.ValueThreshold != 256 {
+			t.Fatalf("kind %v vlog=%d threshold=%d, want 4MiB/256", tc.kind, cfg.ValueLogFileSize, cfg.ValueThreshold)
+		}
+	}
+}
+
+// TestLevelDbNeedleMapLazyOpenAndWatermark verifies that:
+//  1. ldbTimeout > 0 defers opening the underlying zapdb until first access,
+//     avoiding thousands of eager DB opens at startup while still tracking recordCount.
+//  2. Non-boundary Puts do NOT overwrite the stored watermark with 0 (regression
+//     test for the inverted watermark == 0 check).
+func TestLevelDbNeedleMapLazyOpenAndWatermark(t *testing.T) {
+	dir := t.TempDir()
+	idxPath := filepath.Join(dir, "lazy.idx")
+	dbPath := filepath.Join(dir, "lazy.ldb")
+
+	indexFile, err := os.OpenFile(idxPath, os.O_RDWR|os.O_CREATE, 0644)
+	if err != nil {
+		t.Fatalf("create idx: %v", err)
+	}
+	// Pre-populate 10 entries in .idx.
+	for i := uint64(1); i <= 10; i++ {
+		entry := needle_map.ToBytes(types.Uint64ToNeedleId(i), types.ToOffset(int64(i)*types.NeedlePaddingSize), types.Size(64))
+		if _, err := indexFile.Write(entry); err != nil {
+			t.Fatalf("write idx: %v", err)
+		}
+	}
+	if err := indexFile.Sync(); err != nil {
+		t.Fatalf("sync idx: %v", err)
+	}
+
+	m, err := NewLevelDbNeedleMapWithKind(dbPath, indexFile, 1, needle.GetCurrentVersion(), NeedleMapLevelDbMedium)
+	if err != nil {
+		t.Fatalf("NewLevelDbNeedleMapWithKind: %v", err)
+	}
+	defer m.Close()
+
+	if m.db != nil {
+		t.Fatalf("expected lazy ldb (ldbTimeout=1) to keep m.db nil until first access")
+	}
+	if got := m.recordCount.Load(); got != 10 {
+		t.Fatalf("recordCount = %d, want 10", got)
+	}
+
+	// First Get triggers lazy open and finds pre-populated entries.
+	if nv, ok := m.Get(types.Uint64ToNeedleId(5)); !ok || nv.Size != types.Size(64) {
+		t.Fatalf("Get(5) = (%v, %v), want size 64", nv, ok)
+	}
+	if m.db == nil {
+		t.Fatalf("expected m.db to be loaded after Get")
+	}
+
+	// Seed a non-zero watermark and perform a non-boundary Put; watermark must NOT be zeroed.
+	if err := setWatermark(m.db, watermarkBatchSize); err != nil {
+		t.Fatalf("setWatermark: %v", err)
+	}
+	if err := m.Put(types.Uint64ToNeedleId(11), types.ToOffset(11*types.NeedlePaddingSize), types.Size(128)); err != nil {
+		t.Fatalf("Put(11): %v", err)
+	}
+	if wm := getWatermark(m.db); wm != watermarkBatchSize {
+		t.Fatalf("watermark after non-boundary Put = %d, want %d (must not be zeroed)", wm, watermarkBatchSize)
 	}
 }

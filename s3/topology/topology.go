@@ -45,6 +45,9 @@ type Topology struct {
 	vacuumDisabledByPlugin   atomic.Bool // true when disabled by the vacuum plugin monitor
 	adminServerConnectedFunc func() bool // optional callback to check admin server presence
 
+	underReplicatedSkipLock sync.Mutex
+	underReplicatedSkip     map[needle.VolumeId]underReplicatedSkipState
+
 	Sequence sequence.Sequencer
 
 	chanFullVolumes    chan storage.VolumeInfo

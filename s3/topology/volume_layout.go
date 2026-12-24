@@ -328,17 +328,20 @@ func (vl *VolumeLayout) ensureCorrectWritables(vid needle.VolumeId) {
 	if isEnoughCopies && isAllWritable && !isOversizedVolume {
 		vl.setVolumeWritable(vid)
 	} else {
-		if !isEnoughCopies {
-			glog.V(0).Infof("volume %d does not have enough copies", vid)
+		if vl.removeFromWritable(vid) {
+			if !isEnoughCopies {
+				glog.V(0).Infof("volume %d does not have enough copies", vid)
+			}
+			if !isAllWritable {
+				glog.V(0).Infof("volume %d are not all writable", vid)
+			}
+			if isOversizedVolume {
+				glog.V(1).Infof("volume %d are oversized", vid)
+			}
+			glog.V(0).Infof("volume %d remove from writable", vid)
+		} else {
+			glog.V(2).Infof("volume %d remains unwritable (enoughCopies=%v allWritable=%v oversized=%v)", vid, isEnoughCopies, isAllWritable, isOversizedVolume)
 		}
-		if !isAllWritable {
-			glog.V(0).Infof("volume %d are not all writable", vid)
-		}
-		if isOversizedVolume {
-			glog.V(1).Infof("volume %d are oversized", vid)
-		}
-		glog.V(0).Infof("volume %d remove from writable", vid)
-		vl.removeFromWritable(vid)
 	}
 }
 

@@ -260,14 +260,135 @@ func (t *Topology) Vacuum(grpcDialOption pb.DialOption, garbageThreshold float64
 	}
 }
 
+const (
+	underReplicatedInitialBackoff = 1 * time.Minute
+	underReplicatedMaxBackoff     = 30 * time.Minute
+	vacuumQuotaFallbackInterval   = 10 * time.Second
+)
+
+type underReplicatedSkipState struct {
+	replicaCount int
+	backoff      time.Duration
+	nextRetryAt  time.Time
+}
+
+// shouldSkipUnderReplicated records an under-replicated skip for vid and
+// returns true when the skip should be logged (first observation, replica count
+// changed, or exponential backoff window expired). Unchanged under-replicated
+// volumes back off from 1m up to 30m instead of hammering logs and quota.
+func (t *Topology) shouldSkipUnderReplicated(vid needle.VolumeId, replicaCount int, now time.Time) bool {
+	t.underReplicatedSkipLock.Lock()
+	defer t.underReplicatedSkipLock.Unlock()
+
+	if t.underReplicatedSkip == nil {
+		t.underReplicatedSkip = make(map[needle.VolumeId]underReplicatedSkipState)
+	}
+	state, ok := t.underReplicatedSkip[vid]
+	if !ok || state.replicaCount != replicaCount {
+		t.underReplicatedSkip[vid] = underReplicatedSkipState{
+			replicaCount: replicaCount,
+			backoff:      underReplicatedInitialBackoff,
+			nextRetryAt:  now.Add(underReplicatedInitialBackoff),
+		}
+		return true
+	}
+	if now.Before(state.nextRetryAt) {
+		return false
+	}
+	nextBackoff := state.backoff * 2
+	if nextBackoff <= 0 || nextBackoff > underReplicatedMaxBackoff {
+		nextBackoff = underReplicatedMaxBackoff
+	}
+	state.backoff = nextBackoff
+	state.nextRetryAt = now.Add(nextBackoff)
+	t.underReplicatedSkip[vid] = state
+	return true
+}
+
+func (t *Topology) clearUnderReplicatedSkip(vid needle.VolumeId) {
+	t.underReplicatedSkipLock.Lock()
+	defer t.underReplicatedSkipLock.Unlock()
+	if t.underReplicatedSkip != nil {
+		delete(t.underReplicatedSkip, vid)
+	}
+}
+
+// volumeNeedsVacuumCheck uses the heartbeat-reported VolumeInfo already held
+// in memory on the master to skip automatic VacuumVolumeCheck RPCs when every
+// replica is known to be strictly below garbageThreshold.
+func (t *Topology) volumeNeedsVacuumCheck(vid needle.VolumeId, locationList *VolumeLocationList, garbageThreshold float64) bool {
+	if locationList == nil || locationList.Length() == 0 {
+		return false
+	}
+	if garbageThreshold <= 0 {
+		return true
+	}
+	for _, dn := range locationList.list {
+		vInfo, err := dn.GetVolumesById(vid)
+		if err != nil {
+			// Unknown replica state: fall back to live RPC check.
+			return true
+		}
+		if vInfo.DeleteCount == 0 {
+			continue
+		}
+		// Match Volume.garbageLevel() fallback for .sdx-converted indexes
+		// where DeleteCount > 0 but DeletedByteCount == 0.
+		if vInfo.DeletedByteCount == 0 {
+			return true
+		}
+		if vInfo.Size == 0 {
+			continue
+		}
+		if float64(vInfo.DeletedByteCount)/float64(vInfo.Size) >= garbageThreshold {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *Topology) vacuumOneVolumeLayout(grpcDialOption pb.DialOption, volumeLayout *VolumeLayout, c *Collection, garbageThreshold float64, maxParallelVacuumPerServer int, preallocate int64, automatic bool) {
+	if maxParallelVacuumPerServer <= 0 {
+		maxParallelVacuumPerServer = 1
+	}
+
+	now := time.Now()
+	skippedUnderReplicated := 0
+	loggedUnderReplicated := 0
 
 	volumeLayout.accessLock.RLock()
 	todoVolumeMap := make(map[needle.VolumeId]*VolumeLocationList)
 	for vid, locationList := range volumeLayout.vid2location {
+		if locationList == nil || locationList.Length() == 0 {
+			continue
+		}
+		// Pre-filter read-only and under-replicated volumes BEFORE debiting
+		// per-server quota so ineligible volumes never trigger quota stalls
+		// or 10-second sleep loops.
+		if volumeLayout.readonlyVolumes.IsTrue(vid) {
+			continue
+		}
+		if !volumeLayout.enoughCopies(vid) {
+			skippedUnderReplicated++
+			if t.shouldSkipUnderReplicated(vid, locationList.Length(), now) {
+				loggedUnderReplicated++
+			}
+			continue
+		}
+		t.clearUnderReplicatedSkip(vid)
+		if automatic && !t.volumeNeedsVacuumCheck(vid, locationList, garbageThreshold) {
+			continue
+		}
 		todoVolumeMap[vid] = locationList.Copy()
 	}
 	volumeLayout.accessLock.RUnlock()
+
+	if loggedUnderReplicated > 0 {
+		glog.Warningf("skip vacuuming collection %q: %d under-replicated volume(s) (backing off unchanged volumes)", c.Name, skippedUnderReplicated)
+	}
+	if len(todoVolumeMap) == 0 {
+		return
+	}
 
 	// limiter for each volume server
 	limiter := make(map[NodeId]int)
@@ -281,54 +402,73 @@ func (t *Topology) vacuumOneVolumeLayout(grpcDialOption pb.DialOption, volumeLay
 	}
 
 	executor := util.NewLimitedConcurrentExecutor(100)
+	quotaFreed := make(chan struct{}, 1)
 
 	var wg sync.WaitGroup
 
 	for len(todoVolumeMap) > 0 {
 		pendingVolumeMap := make(map[needle.VolumeId]*VolumeLocationList)
 		for vid, locationList := range todoVolumeMap {
+			if automatic && (t.IsVacuumDisabled() || !t.IsWriter()) {
+				break
+			}
+
+			// Atomically check and debit quota across all replicas under a
+			// single lock acquisition.
+			limiterLock.Lock()
 			hasEnoughQuota := true
 			for _, dn := range locationList.list {
-				limiterLock.Lock()
-				quota := limiter[dn.Id()]
-				limiterLock.Unlock()
-				if quota <= 0 {
+				if limiter[dn.Id()] <= 0 {
 					hasEnoughQuota = false
 					break
 				}
 			}
+			if hasEnoughQuota {
+				for _, dn := range locationList.list {
+					limiter[dn.Id()]--
+				}
+			}
+			limiterLock.Unlock()
+
 			if !hasEnoughQuota {
 				pendingVolumeMap[vid] = locationList
 				continue
 			}
 
-			// debit the quota
-			for _, dn := range locationList.list {
-				limiterLock.Lock()
-				limiter[dn.Id()]--
-				limiterLock.Unlock()
-			}
-
 			wg.Add(1)
+			vidCopy := vid
+			locCopy := locationList
 			executor.Execute(func() {
-				defer wg.Done()
-				t.vacuumOneVolumeId(grpcDialOption, volumeLayout, c, garbageThreshold, locationList, vid, preallocate, true)
-				// credit the quota
-				for _, dn := range locationList.list {
+				defer func() {
 					limiterLock.Lock()
-					limiter[dn.Id()]++
+					for _, dn := range locCopy.list {
+						limiter[dn.Id()]++
+					}
 					limiterLock.Unlock()
-				}
+					select {
+					case quotaFreed <- struct{}{}:
+					default:
+					}
+					wg.Done()
+				}()
+				t.vacuumOneVolumeId(grpcDialOption, volumeLayout, c, garbageThreshold, locCopy, vidCopy, preallocate, true)
 			})
-			if automatic && t.IsVacuumDisabled() {
-				break
-			}
 		}
-		if automatic && t.IsVacuumDisabled() {
+		if automatic && (t.IsVacuumDisabled() || !t.IsWriter()) {
 			break
 		}
 		if len(todoVolumeMap) == len(pendingVolumeMap) {
-			time.Sleep(10 * time.Second)
+			fallback := time.NewTimer(vacuumQuotaFallbackInterval)
+			select {
+			case <-quotaFreed:
+				if !fallback.Stop() {
+					select {
+					case <-fallback.C:
+					default:
+					}
+				}
+			case <-fallback.C:
+			}
 		}
 		todoVolumeMap = pendingVolumeMap
 	}
@@ -353,9 +493,14 @@ func (t *Topology) vacuumOneVolumeId(grpcDialOption pb.DialOption, volumeLayout 
 		glog.V(0).Infof("vacuuming read-only volume %d on explicit request", vid)
 	}
 	if !isEnoughCopies {
-		glog.Warningf("skip vacuuming: not enough copies for volume:%d", vid)
+		if t.shouldSkipUnderReplicated(vid, locationList.Length(), time.Now()) {
+			glog.Warningf("skip vacuuming: not enough copies for volume:%d", vid)
+		} else {
+			glog.V(2).Infof("skip vacuuming (backed off): not enough copies for volume:%d", vid)
+		}
 		return
 	}
+	t.clearUnderReplicatedSkip(vid)
 
 	glog.V(1).Infof("check vacuum on collection:%s volume:%d", c.Name, vid)
 	if vacuumLocationList, needVacuum := t.batchVacuumVolumeCheck(
