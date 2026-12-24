@@ -2,10 +2,13 @@ package luxdb
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/spf13/viper"
 
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/pb"
@@ -115,4 +118,132 @@ func BenchmarkInsertEntry(b *testing.B) {
 		}
 		store.InsertEntry(ctx, entry)
 	}
+}
+
+func TestBuildZapDBConfigDefaults(t *testing.T) {
+	raw, err := buildZapDBConfig(nil, zapdbTuning{})
+	if err != nil {
+		t.Fatalf("buildZapDBConfig default: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("unmarshal default config: %v", err)
+	}
+	if _, ok := got["syncWrites"]; ok {
+		t.Errorf("expected syncWrites omitted when nil, got %v", got["syncWrites"])
+	}
+	if _, ok := got["numCompactors"]; ok {
+		t.Errorf("expected numCompactors omitted when unset, got %v", got["numCompactors"])
+	}
+	want := map[string]float64{
+		"numMemtables":     3,
+		"memTableSize":     32 << 20,
+		"blockCacheSize":   128 << 20,
+		"indexCacheSize":   64 << 20,
+		"valueLogFileSize": 256 << 20,
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("default %s = %v, want %v", k, got[k], w)
+		}
+	}
+
+	// Non-positive values must also leave existing defaults untouched.
+	rawNeg, err := buildZapDBConfig(nil, zapdbTuning{
+		BlockCacheSize: -1,
+		IndexCacheSize: 0,
+		MemTableSize:   -1024,
+		NumMemtables:   -2,
+		NumCompactors:  0,
+	})
+	if err != nil {
+		t.Fatalf("buildZapDBConfig non-positive: %v", err)
+	}
+	if string(rawNeg) != string(raw) {
+		t.Errorf("non-positive overrides altered default JSON:\ngot:  %s\nwant: %s", rawNeg, raw)
+	}
+}
+
+func TestBuildZapDBConfigOverrides(t *testing.T) {
+	syncFalse := false
+	raw, err := buildZapDBConfig(&syncFalse, zapdbTuning{
+		BlockCacheSize: 16 << 20,
+		IndexCacheSize: 8 << 20,
+		MemTableSize:   8 << 20,
+		NumMemtables:   2,
+		NumCompactors:  2,
+	})
+	if err != nil {
+		t.Fatalf("buildZapDBConfig overrides: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("unmarshal override config: %v", err)
+	}
+	if v, ok := got["syncWrites"].(bool); !ok || v {
+		t.Errorf("syncWrites = %v, want false", got["syncWrites"])
+	}
+	want := map[string]float64{
+		"blockCacheSize":   16 << 20,
+		"indexCacheSize":   8 << 20,
+		"memTableSize":     8 << 20,
+		"numMemtables":     2,
+		"numCompactors":    2,
+		"valueLogFileSize": 256 << 20,
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("override %s = %v, want %v", k, got[k], w)
+		}
+	}
+}
+
+func TestInitializeZapDBConfigTuning(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("defaults", func(t *testing.T) {
+		v := viper.New()
+		v.Set("luxdb.dir", t.TempDir())
+		v.Set("luxdb.backend", "zapdb")
+
+		store := &LuxDBStore{}
+		if err := store.Initialize(v, "luxdb."); err != nil {
+			t.Fatalf("Initialize default: %v", err)
+		}
+		defer store.Shutdown()
+
+		p := util.FullPath("/default/entry.txt")
+		if err := store.InsertEntry(ctx, &filer.Entry{FullPath: p, Attr: filer.Attr{Mode: 0644}}); err != nil {
+			t.Fatalf("InsertEntry: %v", err)
+		}
+		if _, err := store.FindEntry(ctx, p); err != nil {
+			t.Fatalf("FindEntry: %v", err)
+		}
+	})
+
+	t.Run("overrides", func(t *testing.T) {
+		v := viper.New()
+		v.Set("luxdb.dir", t.TempDir())
+		v.Set("luxdb.backend", "zapdb")
+		v.Set("luxdb.syncWrites", "false")
+		v.Set("luxdb.blockCacheSize", 16<<20)
+		v.Set("luxdb.indexCacheSize", 8<<20)
+		v.Set("luxdb.memTableSize", 8<<20)
+		v.Set("luxdb.numMemtables", 2)
+		v.Set("luxdb.numCompactors", 2)
+
+		store := &LuxDBStore{}
+		if err := store.Initialize(v, "luxdb."); err != nil {
+			t.Fatalf("Initialize with overrides: %v", err)
+		}
+		defer store.Shutdown()
+
+		p := util.FullPath("/tuned/entry.txt")
+		if err := store.InsertEntry(ctx, &filer.Entry{FullPath: p, Attr: filer.Attr{Mode: 0644}}); err != nil {
+			t.Fatalf("InsertEntry: %v", err)
+		}
+		if _, err := store.FindEntry(ctx, p); err != nil {
+			t.Fatalf("FindEntry: %v", err)
+		}
+	})
 }

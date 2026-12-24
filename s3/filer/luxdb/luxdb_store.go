@@ -49,17 +49,78 @@ func (store *LuxDBStore) GetName() string {
 	return "luxdb"
 }
 
+// zapdbTuning holds optional positive integer overrides for zapdb sizing knobs
+// read from [luxdb] in filer.toml (or S3_LUXDB_* environment variables).
+// Zero or negative values preserve the existing filer-tuned defaults.
+type zapdbTuning struct {
+	BlockCacheSize int64
+	IndexCacheSize int64
+	MemTableSize   int64
+	NumMemtables   int
+	NumCompactors  int
+}
+
 func (store *LuxDBStore) Initialize(configuration s3_util.Configuration, prefix string) (err error) {
 	dir := configuration.GetString(prefix + "dir")
 	backend := configuration.GetString(prefix + "backend")
+	tuning := zapdbTuning{
+		BlockCacheSize: int64(configuration.GetInt(prefix + "blockCacheSize")),
+		IndexCacheSize: int64(configuration.GetInt(prefix + "indexCacheSize")),
+		MemTableSize:   int64(configuration.GetInt(prefix + "memTableSize")),
+		NumMemtables:   configuration.GetInt(prefix + "numMemtables"),
+		NumCompactors:  configuration.GetInt(prefix + "numCompactors"),
+	}
 	// Read as a STRING, not GetBool: the Configuration interface has no IsSet,
 	// so a bool cannot distinguish "absent" from "explicitly false" — the exact
 	// confusion that made this knob one-way in the backend. "" means leave the
 	// backend default alone.
-	return store.initialize(backend, dir, configuration.GetString(prefix+"syncWrites"))
+	return store.initializeWithTuning(backend, dir, configuration.GetString(prefix+"syncWrites"), tuning)
 }
 
 func (store *LuxDBStore) initialize(backend, dir, syncWrites string) (err error) {
+	return store.initializeWithTuning(backend, dir, syncWrites, zapdbTuning{})
+}
+
+func buildZapDBConfig(syncWritesVal *bool, tuning zapdbTuning) ([]byte, error) {
+	// Bound zapdb's blockchain-sized defaults (5×64 MiB memtables, 256 MiB
+	// block cache, 100 MiB index cache, 1 GiB vlog) to filer-appropriate
+	// ceilings while leaving syncWrites untouched unless explicitly configured.
+	// Optional positive integer overrides from [luxdb] take precedence.
+	cfg := struct {
+		SyncWrites       *bool `json:"syncWrites,omitempty"`
+		NumCompactors    int   `json:"numCompactors,omitempty"`
+		NumMemtables     int   `json:"numMemtables"`
+		MemTableSize     int64 `json:"memTableSize"`
+		BlockCacheSize   int64 `json:"blockCacheSize"`
+		IndexCacheSize   int64 `json:"indexCacheSize"`
+		ValueLogFileSize int64 `json:"valueLogFileSize"`
+	}{
+		SyncWrites:       syncWritesVal,
+		NumMemtables:     3,
+		MemTableSize:     32 << 20,
+		BlockCacheSize:   128 << 20,
+		IndexCacheSize:   64 << 20,
+		ValueLogFileSize: 256 << 20,
+	}
+	if tuning.BlockCacheSize > 0 {
+		cfg.BlockCacheSize = tuning.BlockCacheSize
+	}
+	if tuning.IndexCacheSize > 0 {
+		cfg.IndexCacheSize = tuning.IndexCacheSize
+	}
+	if tuning.MemTableSize > 0 {
+		cfg.MemTableSize = tuning.MemTableSize
+	}
+	if tuning.NumMemtables > 0 {
+		cfg.NumMemtables = tuning.NumMemtables
+	}
+	if tuning.NumCompactors > 0 {
+		cfg.NumCompactors = tuning.NumCompactors
+	}
+	return json.Marshal(cfg)
+}
+
+func (store *LuxDBStore) initializeWithTuning(backend, dir, syncWrites string, tuning zapdbTuning) (err error) {
 	if backend == "" {
 		backend = defaultBackend
 	}
@@ -102,25 +163,7 @@ func (store *LuxDBStore) initialize(backend, dir, syncWrites string) (err error)
 
 	var cfgJSON []byte
 	if backend == "zapdb" {
-		// Bound zapdb's blockchain-sized defaults (5×64 MiB memtables, 256 MiB
-		// block cache, 100 MiB index cache, 1 GiB vlog) to filer-appropriate
-		// ceilings while leaving syncWrites untouched unless explicitly configured.
-		cfg := struct {
-			SyncWrites       *bool `json:"syncWrites,omitempty"`
-			NumMemtables     int   `json:"numMemtables"`
-			MemTableSize     int64 `json:"memTableSize"`
-			BlockCacheSize   int64 `json:"blockCacheSize"`
-			IndexCacheSize   int64 `json:"indexCacheSize"`
-			ValueLogFileSize int64 `json:"valueLogFileSize"`
-		}{
-			SyncWrites:       syncWritesVal,
-			NumMemtables:     3,
-			MemTableSize:     32 << 20,
-			BlockCacheSize:   128 << 20,
-			IndexCacheSize:   64 << 20,
-			ValueLogFileSize: 256 << 20,
-		}
-		cfgJSON, err = json.Marshal(cfg)
+		cfgJSON, err = buildZapDBConfig(syncWritesVal, tuning)
 		if err != nil {
 			return fmt.Errorf("marshal zapdb config: %w", err)
 		}
