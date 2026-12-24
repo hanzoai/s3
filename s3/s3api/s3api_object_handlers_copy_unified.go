@@ -70,9 +70,8 @@ func (s3a *S3ApiServer) mapCopyErrorToS3Error(err error) s3err.ErrorCode {
 	// Check for read-only errors (quota enforcement)
 	// Uses errors.Is() to properly detect wrapped errors
 	if errors.Is(err, s3server.ErrReadOnly) {
-		// Bucket is read-only due to quota enforcement or other configuration
-		// Return 403 Forbidden per S3 semantics
-		return s3err.ErrAccessDenied
+		// Bucket is read-only due to quota enforcement
+		return s3err.ErrQuotaExceeded
 	}
 
 	// Check for KMS errors first
