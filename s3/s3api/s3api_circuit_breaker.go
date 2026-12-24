@@ -26,6 +26,8 @@ type CircuitBreaker struct {
 	counters    map[string]*int64
 	limitations map[string]int64
 	s3a         *S3ApiServer
+	quotaOnce   sync.Once
+	quota       *bucketQuotaEnforcer
 
 	// Interceptor, if set, wraps the per-route handler ahead of ALL
 	// circuit-breaker logic (upload limiting and the breaker checks) and runs
@@ -103,8 +105,75 @@ func (cb *CircuitBreaker) loadCircuitBreakerConfig(cfg s3wire.CircuitBreakerConf
 	return nil
 }
 
+// quotaEnforcer returns the write-time bucket quota enforcer, lazily binding it
+// to cb.s3a when an explicit enforcer was not injected (e.g. by tests).
+func (cb *CircuitBreaker) quotaEnforcer() *bucketQuotaEnforcer {
+	if cb == nil {
+		return nil
+	}
+	cb.quotaOnce.Do(func() {
+		if cb.quota == nil && cb.s3a != nil {
+			cb.quota = newBucketQuotaEnforcer(&s3aQuotaSource{s3a: cb.s3a})
+		}
+	})
+	return cb.quota
+}
+
+func (cb *CircuitBreaker) syncBucketQuotas(buckets []*filer_pb.Entry, collectionInfos map[string]*CollectionInfo) {
+	qe := cb.quotaEnforcer()
+	if qe == nil || cb.s3a == nil {
+		return
+	}
+	qe.SyncFromMaster(buckets, collectionInfos, cb.s3a.getCollectionName)
+}
+
 func (cb *CircuitBreaker) Limit(f func(w http.ResponseWriter, r *http.Request), action string) (http.HandlerFunc, Action) {
 	inner := func(w http.ResponseWriter, r *http.Request) {
+		// Enforce per-bucket byte quotas at write time before accepting data,
+		// independent of whether the circuit breaker itself is enabled.
+		if qe := cb.quotaEnforcer(); qe != nil {
+			if isQuotaEnforcedWrite(r, action) {
+				bucket, _ := s3_constants.GetBucketAndObject(r)
+				if bucket == "" {
+					bucket = mux.Vars(r)["bucket"]
+				}
+				release, errCode := qe.CheckAndReserve(r.Context(), bucket, r.ContentLength)
+				if errCode != s3err.ErrNone {
+					s3err.WriteErrorResponse(w, r, errCode)
+					return
+				}
+				if release != nil {
+					var bodyCounter *countingReadCloser
+					if r.ContentLength < 0 && r.Body != nil {
+						bodyCounter = &countingReadCloser{rc: r.Body}
+						r.Body = bodyCounter
+					}
+					sw := &quotaStatusWriter{ResponseWriter: w}
+					w = sw
+					defer func() {
+						code := sw.statusCode()
+						var actual int64
+						if bodyCounter != nil {
+							actual = bodyCounter.BytesRead()
+						}
+						release(code >= 200 && code < 300, actual)
+					}()
+				}
+			} else if isQuotaFreeingDelete(r, action) {
+				bucket, _ := s3_constants.GetBucketAndObject(r)
+				if bucket == "" {
+					bucket = mux.Vars(r)["bucket"]
+				}
+				sw := &quotaStatusWriter{ResponseWriter: w}
+				w = sw
+				defer func() {
+					code := sw.statusCode()
+					if code >= 200 && code < 300 {
+						qe.MarkDirty(bucket)
+					}
+				}()
+			}
+		}
 		// Apply upload limiting for write actions if configured
 		if cb.s3a != nil && (action == s3_constants.ACTION_WRITE) &&
 			(cb.s3a.option.ConcurrentUploadLimit != 0 || cb.s3a.option.ConcurrentFileUploadLimit != 0) {
