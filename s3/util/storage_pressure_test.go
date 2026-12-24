@@ -1,6 +1,8 @@
 package util
 
 import (
+	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -100,5 +102,90 @@ func TestStoragePolicy_GrowthRateEarlyWarning(t *testing.T) {
 	a := policy.Evaluate(nextFree, total, 15.0, minFree, TierNormal, tracker, t0.Add(100*time.Second))
 	if a.Tier != TierEmergency || !a.ForceReadOnly {
 		t.Fatalf("expected growth rate (~512 MiB/s, TTE~5m) to trigger early TierEmergency even at 85%% used; got %s (%s)", a.Tier, a.Description)
+	}
+}
+
+func TestDurationFromTTESeconds_NoOverflow(t *testing.T) {
+	if got := durationFromTTESeconds(0); got != 0 {
+		t.Fatalf("expected 0, got %v", got)
+	}
+	if got := durationFromTTESeconds(900); got != 15*time.Minute {
+		t.Fatalf("expected 15m, got %v", got)
+	}
+
+	overflowInputs := []float64{
+		maxTTESeconds,
+		maxTTESeconds * 2,
+		float64(792<<30) / 50.0,   // ~1.7e10s: real s3-1 slow write overflow case
+		float64(792<<30) / 1e-12,  // ~8.5e23s: tiny positive rate
+		math.Inf(1),
+		math.Inf(-1),
+		math.NaN(),
+		-1.0,
+	}
+	for _, secs := range overflowInputs {
+		got := durationFromTTESeconds(secs)
+		if got != time.Duration(math.MaxInt64) {
+			t.Fatalf("durationFromTTESeconds(%g) = %v, want math.MaxInt64", secs, got)
+		}
+		if got <= 0 {
+			t.Fatalf("durationFromTTESeconds(%g) wrapped non-positive: %v", secs, got)
+		}
+	}
+}
+
+func TestStoragePolicy_TTEOverflowGuard(t *testing.T) {
+	policy := DefaultStoragePolicy()
+	minFree := MinFreeSpace{Type: AsPercent, Percent: 5, Raw: "5"}
+	now := time.Unix(1_700_000_000, 0)
+
+	// Reproduces s3-1 (evo): ~1585 GiB total, ~792.57 GiB free (50.01% used).
+	const total uint64 = 1585 << 30
+	const free uint64 = 792 << 30
+
+	cases := []struct {
+		name string
+		rate float64
+	}{
+		{"rate_zero", 0},
+		{"tiny_positive_1e-12", 1e-12},
+		{"slow_positive_50Bps", 50.0},
+		{"negative_rate", -1024.0},
+		{"nan_rate", math.NaN()},
+		{"pos_inf_rate", math.Inf(1)},
+		{"neg_inf_rate", math.Inf(-1)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Setting lastTime == now makes Update return bytesPerSec unchanged,
+			// letting us directly test edge-case rates inside Evaluate.
+			tracker := &GrowthTracker{
+				initialized: true,
+				lastFree:    free,
+				lastTime:    now,
+				bytesPerSec: tc.rate,
+			}
+			got := policy.Evaluate(free, total, 49.99, minFree, TierNormal, tracker, now)
+			if got.Tier != TierNormal {
+				t.Fatalf("rate=%g: got tier=%s want=normal (%s)", tc.rate, got.Tier, got.Description)
+			}
+			if got.ForceReadOnly || got.RestrictNewAlloc {
+				t.Fatalf("rate=%g: unexpected restriction/RO: %s", tc.rate, got.Description)
+			}
+			if strings.Contains(got.Description, "tte=-") {
+				t.Fatalf("rate=%g: negative TTE in description: %s", tc.rate, got.Description)
+			}
+			if !strings.Contains(got.Description, "tte=inf") {
+				t.Fatalf("rate=%g: expected tte=inf in description, got: %s", tc.rate, got.Description)
+			}
+		})
+	}
+
+	// Genuine low-disk emergency must still force read-only protection.
+	emergFree := uint64(10 << 30) // 10 GiB free (< 20 GiB emergency reserve, > 99% used)
+	emerg := policy.Evaluate(emergFree, total, 0.63, minFree, TierNormal, nil, now)
+	if emerg.Tier != TierEmergency || !emerg.ForceReadOnly || !emerg.RestrictNewAlloc {
+		t.Fatalf("genuine low disk must trigger TierEmergency read_only=true; got %s", emerg.Description)
 	}
 }

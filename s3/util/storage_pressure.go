@@ -154,9 +154,9 @@ func (g *GrowthTracker) Update(freeBytes uint64, now time.Time) float64 {
 		g.bytesPerSec = sample
 	} else {
 		g.bytesPerSec = alpha*sample + (1-alpha)*g.bytesPerSec
-		if g.bytesPerSec < 1 {
-			g.bytesPerSec = 0
-		}
+	}
+	if g.bytesPerSec < 1 || math.IsNaN(g.bytesPerSec) || math.IsInf(g.bytesPerSec, 0) {
+		g.bytesPerSec = 0
 	}
 	g.lastFree = freeBytes
 	g.lastTime = now
@@ -186,6 +186,21 @@ type PressureAssessment struct {
 	ThrottleNonEssent bool    // tier >= TierCritical (default 97%+)
 	ForceReadOnly     bool    // tier >= TierEmergency (default 99%+ or reserve/TTE emergency)
 	Description       string
+}
+
+// maxTTESeconds is the largest whole-second float64 that converts to
+// time.Duration (and survives Round(time.Second)) without overflowing int64.
+const maxTTESeconds = float64(math.MaxInt64/int64(time.Second) - 1)
+
+// durationFromTTESeconds safely converts a time-to-exhaustion in seconds to
+// time.Duration without int64 overflow. Non-finite, negative, or values
+// exceeding ~292 years clamp to math.MaxInt64 so they never wrap to
+// math.MinInt64 and falsely trigger emergency TTE thresholds.
+func durationFromTTESeconds(tteSecs float64) time.Duration {
+	if math.IsNaN(tteSecs) || math.IsInf(tteSecs, 0) || tteSecs < 0 || tteSecs >= maxTTESeconds {
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(tteSecs * float64(time.Second))
 }
 
 // Evaluate computes the current PressureTier using percentage utilization,
@@ -227,9 +242,15 @@ func (p StoragePolicy) Evaluate(
 	if tracker != nil {
 		rate = tracker.Update(freeBytes, now)
 	}
+	if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+		rate = 0
+	}
 	tteSecs := math.Inf(1)
 	if rate > 0 {
 		tteSecs = float64(freeBytes) / rate
+		if math.IsNaN(tteSecs) || math.IsInf(tteSecs, 0) || tteSecs < 0 {
+			tteSecs = math.Inf(1)
+		}
 	}
 
 	rawTier := TierNormal
@@ -247,8 +268,8 @@ func (p StoragePolicy) Evaluate(
 	}
 
 	// Escalate early if rapid disk growth predicts exhaustion before WarnTTE/EmergencyTTE.
-	if rate > 0 && !math.IsInf(tteSecs, 1) {
-		tte := time.Duration(tteSecs * float64(time.Second))
+	if rate > 0 && !math.IsNaN(tteSecs) && !math.IsInf(tteSecs, 0) && tteSecs >= 0 && tteSecs < maxTTESeconds {
+		tte := durationFromTTESeconds(tteSecs)
 		switch {
 		case p.EmergencyTTE > 0 && tte <= p.EmergencyTTE && rawTier < TierEmergency:
 			rawTier = TierEmergency
@@ -271,8 +292,8 @@ func (p StoragePolicy) Evaluate(
 	forceRO := tier >= TierEmergency
 
 	tteDesc := "inf"
-	if !math.IsInf(tteSecs, 1) {
-		tteDesc = (time.Duration(tteSecs * float64(time.Second))).Round(time.Second).String()
+	if !math.IsNaN(tteSecs) && !math.IsInf(tteSecs, 0) && tteSecs >= 0 && tteSecs < maxTTESeconds {
+		tteDesc = durationFromTTESeconds(tteSecs).Round(time.Second).String()
 	}
 	desc := fmt.Sprintf("tier=%s used=%.2f%% free=%s rate=%.1fMiB/s tte=%s alloc_restricted=%v read_only=%v",
 		tier.String(), usedPct, BytesToHumanReadable(freeBytes), rate/(1024*1024), tteDesc, restrictAlloc, forceRO)

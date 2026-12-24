@@ -705,7 +705,7 @@ func (l *DiskLocation) UpdateDiskPressure(freeBytes, totalBytes uint64, freePerc
 	stats.VolumeServerDiskPressureTierGauge.WithLabelValues(l.Directory).Set(float64(assessment.Tier))
 	stats.VolumeServerDiskGrowthBytesPerSecGauge.WithLabelValues(l.Directory).Set(assessment.GrowthBytesPerSec)
 	tteMetric := -1.0
-	if !math.IsInf(assessment.TTESeconds, 1) && !math.IsNaN(assessment.TTESeconds) {
+	if !math.IsInf(assessment.TTESeconds, 0) && !math.IsNaN(assessment.TTESeconds) && assessment.TTESeconds >= 0 {
 		tteMetric = assessment.TTESeconds
 	}
 	stats.VolumeServerDiskTTESecondsGauge.WithLabelValues(l.Directory).Set(tteMetric)
