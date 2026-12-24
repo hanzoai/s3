@@ -155,6 +155,9 @@ const (
 	ErrKeyTooLongError
 
 	ErrNoSuchConfiguration
+
+	// Bucket quota errors
+	ErrQuotaExceeded
 )
 
 // Error message constants for checksum validation
@@ -651,6 +654,12 @@ var errorCodeResponse = map[ErrorCode]APIError{
 		Code:           "NoSuchConfiguration",
 		Description:    "The specified configuration does not exist.",
 		HTTPStatusCode: http.StatusNotFound,
+	},
+
+	ErrQuotaExceeded: {
+		Code:           "QuotaExceeded",
+		Description:    "Bucket quota exceeded.",
+		HTTPStatusCode: http.StatusForbidden,
 	},
 }
 
