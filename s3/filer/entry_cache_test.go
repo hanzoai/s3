@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
+	"runtime/debug"
 	"sync"
 	"testing"
 	"time"
@@ -286,5 +288,27 @@ func TestFiler_EntryCacheInvalidatedOnRemoteMetadataEvent(t *testing.T) {
 	}
 	if _, stillKnown := f.knownDirs.Load().Load("/buckets/org-db"); stillKnown {
 		t.Fatalf("expected knownDirs to be invalidated on remote directory deletion")
+	}
+}
+
+func TestDefaultEntryCacheBytes_RespectsMemoryLimit(t *testing.T) {
+	if got := defaultEntryCacheBytes(math.MaxInt64); got != entryCacheMaxBytes {
+		t.Fatalf("unlimited: got %d, want %d", got, entryCacheMaxBytes)
+	}
+	if got := defaultEntryCacheBytes(512 << 20); got != 16<<20 {
+		t.Fatalf("512MiB: got %d, want %d", got, 16<<20)
+	}
+	if got := defaultEntryCacheBytes(2 << 30); got != entryCacheMaxBytes {
+		t.Fatalf("2GiB: got %d, want %d", got, entryCacheMaxBytes)
+	}
+	prev := debug.SetMemoryLimit(512 << 20)
+	t.Cleanup(func() { debug.SetMemoryLimit(prev) })
+	c := newCoherentEntryCache()
+	var total int64
+	for i := range c.shards {
+		total += c.shards[i].maxBytes
+	}
+	if total != 16<<20 {
+		t.Fatalf("newCoherentEntryCache under 512MiB limit: total=%d, want %d", total, 16<<20)
 	}
 }

@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"lux.network/database"
@@ -41,24 +43,7 @@ const (
 )
 
 func zapDBConfigBytes(syncWritesVal *bool) ([]byte, error) {
-	cfg := struct {
-		SyncWrites       *bool `json:"syncWrites,omitempty"`
-		NumCompactors    int   `json:"numCompactors"`
-		NumMemtables     int   `json:"numMemtables"`
-		MemTableSize     int64 `json:"memTableSize"`
-		BlockCacheSize   int64 `json:"blockCacheSize"`
-		IndexCacheSize   int64 `json:"indexCacheSize"`
-		ValueLogFileSize int64 `json:"valueLogFileSize"`
-	}{
-		SyncWrites:       syncWritesVal,
-		NumCompactors:    zapDBNumCompactors,
-		NumMemtables:     zapDBNumMemtables,
-		MemTableSize:     zapDBMemTableSize,
-		BlockCacheSize:   zapDBBlockCacheSize,
-		IndexCacheSize:   zapDBIndexCacheSize,
-		ValueLogFileSize: zapDBValueLogFileSize,
-	}
-	return json.Marshal(cfg)
+	return json.Marshal(zapdbConfigForMemoryLimit(math.MaxInt64, syncWritesVal))
 }
 
 var (
@@ -135,9 +120,11 @@ func (store *LuxDBStore) initialize(backend, dir, syncWrites string) (err error)
 	if backend == "zapdb" {
 		// Bound zapdb's blockchain-sized defaults (4 compactors, 5×64 MiB
 		// memtables, 256 MiB block cache, 100 MiB index cache, 1 GiB vlog) to
-		// filer-appropriate ceilings while leaving syncWrites untouched unless
-		// explicitly configured.
-		cfgJSON, err = zapDBConfigBytes(syncWritesVal)
+		// filer-appropriate ceilings and scale down further under a tight
+		// GOMEMLIMIT so caches cannot exceed the soft memory limit and trigger
+		// continuous GC thrashing.
+		cfg := zapdbConfigForMemoryLimit(debug.SetMemoryLimit(-1), syncWritesVal)
+		cfgJSON, err = json.Marshal(cfg)
 		if err != nil {
 			return fmt.Errorf("marshal zapdb config: %w", err)
 		}
@@ -159,6 +146,45 @@ func (store *LuxDBStore) initialize(backend, dir, syncWrites string) (err error)
 	}
 	store.db = db
 	return nil
+}
+
+type zapdbConfig struct {
+	SyncWrites       *bool `json:"syncWrites,omitempty"`
+	NumCompactors    int   `json:"numCompactors"`
+	NumMemtables     int   `json:"numMemtables"`
+	MemTableSize     int64 `json:"memTableSize"`
+	BlockCacheSize   int64 `json:"blockCacheSize"`
+	IndexCacheSize   int64 `json:"indexCacheSize"`
+	ValueLogFileSize int64 `json:"valueLogFileSize"`
+}
+
+func clampInt64(v, lo, hi int64) int64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func zapdbConfigForMemoryLimit(memLimit int64, syncWrites *bool) zapdbConfig {
+	cfg := zapdbConfig{
+		SyncWrites:       syncWrites,
+		NumCompactors:    zapDBNumCompactors,
+		NumMemtables:     zapDBNumMemtables,
+		MemTableSize:     zapDBMemTableSize,
+		BlockCacheSize:   zapDBBlockCacheSize,
+		IndexCacheSize:   zapDBIndexCacheSize,
+		ValueLogFileSize: zapDBValueLogFileSize,
+	}
+	if memLimit <= 0 || memLimit == math.MaxInt64 {
+		return cfg
+	}
+	cfg.BlockCacheSize = clampInt64(memLimit/8, 8<<20, zapDBBlockCacheSize)
+	cfg.IndexCacheSize = clampInt64(memLimit/16, 4<<20, zapDBIndexCacheSize)
+	cfg.MemTableSize = clampInt64(memLimit/32, 8<<20, zapDBMemTableSize)
+	return cfg
 }
 
 func (store *LuxDBStore) BeginTransaction(ctx context.Context) (context.Context, error) {

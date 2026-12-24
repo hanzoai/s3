@@ -5,6 +5,8 @@ package filer
 
 import (
 	"container/list"
+	"math"
+	"runtime/debug"
 	"sync"
 
 	"hanzo.ai/s3/s3/pb/filer_pb"
@@ -14,9 +16,24 @@ import (
 const (
 	entryCacheShards     = 16
 	entryCacheMaxBytes   = 32 << 20 // 32 MiB bounded coherent entry cache
+	entryCacheMinBytes   = 4 << 20  // 4 MiB floor under tight GOMEMLIMIT
 	entryCacheMaxEntries = 8192
 	entryCacheMaxInline  = 64 << 10 // cache entries with <= 64 KiB inline content
 )
+
+func defaultEntryCacheBytes(memLimit int64) int64 {
+	if memLimit <= 0 || memLimit == math.MaxInt64 {
+		return entryCacheMaxBytes
+	}
+	budget := memLimit / 32
+	if budget < entryCacheMinBytes {
+		return entryCacheMinBytes
+	}
+	if budget > entryCacheMaxBytes {
+		return entryCacheMaxBytes
+	}
+	return budget
+}
 
 // coherentEntryCache is a bounded, sharded LRU metadata/inline-content cache
 // owned by a Filer instance. Every write, update, delete, folder deletion,
@@ -43,8 +60,15 @@ type entryCacheItem struct {
 }
 
 func newCoherentEntryCache() *coherentEntryCache {
+	return newCoherentEntryCacheWithBytes(defaultEntryCacheBytes(debug.SetMemoryLimit(-1)))
+}
+
+func newCoherentEntryCacheWithBytes(totalBytes int64) *coherentEntryCache {
 	c := &coherentEntryCache{}
-	perBytes := int64(entryCacheMaxBytes / entryCacheShards)
+	perBytes := totalBytes / entryCacheShards
+	if perBytes < 64<<10 {
+		perBytes = 64 << 10
+	}
 	perEntries := entryCacheMaxEntries / entryCacheShards
 	for i := range c.shards {
 		c.shards[i] = entryCacheShard{

@@ -221,7 +221,7 @@ func NewFilerStoreWithOptions(opts FilerStoreOptions) *FilerStore {
 	if fs.readerCache == nil {
 		fs.readerCache = filer.NewReaderCache(64, (*chunk_cache.TieredChunkCache)(nil), fs.lookupFileIdFn)
 	}
-	fs.chunkCache = newFidChunkCache(chunkCacheMaxBytes)
+	fs.chunkCache = newFidChunkCache(0)
 	return fs
 }
 

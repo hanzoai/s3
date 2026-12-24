@@ -3,6 +3,7 @@ package luxdb
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -90,6 +91,25 @@ func TestEmptyRoot(t *testing.T) {
 		return
 	}
 
+}
+
+func TestZapdbConfigForMemoryLimit(t *testing.T) {
+	unlimited := zapdbConfigForMemoryLimit(math.MaxInt64, nil)
+	if unlimited.BlockCacheSize != 64<<20 || unlimited.IndexCacheSize != 32<<20 || unlimited.MemTableSize != 32<<20 || unlimited.NumMemtables != 2 || unlimited.NumCompactors != 2 || unlimited.ValueLogFileSize != 128<<20 {
+		t.Fatalf("unexpected unlimited config: %+v", unlimited)
+	}
+	tight := zapdbConfigForMemoryLimit(256<<20, nil)
+	if tight.BlockCacheSize != 32<<20 || tight.IndexCacheSize != 16<<20 || tight.MemTableSize != 8<<20 || tight.NumMemtables != 2 {
+		t.Fatalf("unexpected 256MiB config: %+v", tight)
+	}
+	med := zapdbConfigForMemoryLimit(512<<20, nil)
+	if med.BlockCacheSize != 64<<20 || med.IndexCacheSize != 32<<20 || med.MemTableSize != 16<<20 || med.NumMemtables != 2 {
+		t.Fatalf("unexpected 512MiB config: %+v", med)
+	}
+	large := zapdbConfigForMemoryLimit(2400<<20, nil)
+	if large.BlockCacheSize != 64<<20 || large.IndexCacheSize != 32<<20 || large.MemTableSize != 32<<20 || large.NumMemtables != 2 {
+		t.Fatalf("unexpected 2400MiB config: %+v", large)
+	}
 }
 
 func BenchmarkInsertEntry(b *testing.B) {

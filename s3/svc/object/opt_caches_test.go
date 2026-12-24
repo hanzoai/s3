@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"math"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -127,5 +129,34 @@ func TestAdaptiveStripedConn_PinsSingleStreamAndStripesConcurrent(t *testing.T) 
 	}
 	if !sc.IsClosed() {
 		t.Fatalf("expected IsClosed() == true after Close()")
+	}
+}
+
+func TestDefaultChunkCacheBytes_RespectsMemoryLimit(t *testing.T) {
+	if got := defaultChunkCacheBytes(math.MaxInt64); got != chunkCacheMaxBytes {
+		t.Fatalf("unlimited memLimit: got %d, want %d", got, chunkCacheMaxBytes)
+	}
+	if got := defaultChunkCacheBytes(512 << 20); got != 64<<20 {
+		t.Fatalf("512MiB memLimit: got %d, want %d", got, 64<<20)
+	}
+	if got := defaultChunkCacheBytes(4 << 30); got != chunkCacheMaxBytes {
+		t.Fatalf("4GiB memLimit: got %d, want %d", got, chunkCacheMaxBytes)
+	}
+	if got := defaultChunkCacheBytes(16 << 20); got != chunkCacheMinBytes {
+		t.Fatalf("tiny memLimit: got %d, want floor %d", got, chunkCacheMinBytes)
+	}
+
+	prev := debug.SetMemoryLimit(512 << 20)
+	t.Cleanup(func() { debug.SetMemoryLimit(prev) })
+	c := newFidChunkCache(0)
+	var total int64
+	for i := range c.shards {
+		total += c.shards[i].maxBytes
+	}
+	if total != 64<<20 {
+		t.Fatalf("newFidChunkCache(0) under 512MiB limit: total=%d, want %d", total, 64<<20)
+	}
+	if c.maxSingle != 4<<20 {
+		t.Fatalf("maxSingle under 512MiB limit: got %d, want %d", c.maxSingle, 4<<20)
 	}
 }

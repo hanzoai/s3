@@ -5,21 +5,42 @@ package object
 
 import (
 	"container/list"
+	"math"
+	"runtime/debug"
 	"sync"
 )
 
 const (
 	chunkCacheShards    = 16
 	chunkCacheMaxBytes  = 384 << 20 // 384 MiB bounded immutable FID cache
+	chunkCacheMinBytes  = 8 << 20   // 8 MiB floor under tight GOMEMLIMIT
 	chunkCacheMaxSingle = 8 << 20   // cache chunks <= 8 MiB
 )
+
+// defaultChunkCacheBytes scales the immutable FID cache ceiling to GOMEMLIMIT
+// so a constrained container (e.g. GOMEMLIMIT=512MiB) cannot pin 384 MiB of
+// cached chunks and drive the Go GC into a continuous mark-worker CPU storm.
+func defaultChunkCacheBytes(memLimit int64) int64 {
+	if memLimit <= 0 || memLimit == math.MaxInt64 {
+		return chunkCacheMaxBytes
+	}
+	budget := memLimit / 8
+	if budget < chunkCacheMinBytes {
+		return chunkCacheMinBytes
+	}
+	if budget > chunkCacheMaxBytes {
+		return chunkCacheMaxBytes
+	}
+	return budget
+}
 
 // fidChunkCache is a bounded, sharded LRU cache for immutable volume chunk
 // payloads keyed by volume file ID ("volumeId,needleId_cookie"). Because volume
 // FIDs are strictly write-once (overwrites always allocate a new FID), cached
 // slices can never go stale.
 type fidChunkCache struct {
-	shards [chunkCacheShards]chunkCacheShard
+	maxSingle int64
+	shards    [chunkCacheShards]chunkCacheShard
 }
 
 type chunkCacheShard struct {
@@ -37,13 +58,17 @@ type chunkCacheEntry struct {
 
 func newFidChunkCache(totalBytes int64) *fidChunkCache {
 	if totalBytes <= 0 {
-		totalBytes = chunkCacheMaxBytes
+		totalBytes = defaultChunkCacheBytes(debug.SetMemoryLimit(-1))
 	}
 	perShard := totalBytes / chunkCacheShards
-	if perShard < chunkCacheMaxSingle {
-		perShard = chunkCacheMaxSingle
+	if perShard < 64<<10 {
+		perShard = 64 << 10
 	}
-	c := &fidChunkCache{}
+	maxSingle := int64(chunkCacheMaxSingle)
+	if perShard < maxSingle {
+		maxSingle = perShard
+	}
+	c := &fidChunkCache{maxSingle: maxSingle}
 	for i := range c.shards {
 		c.shards[i] = chunkCacheShard{
 			maxBytes: perShard,
@@ -81,7 +106,7 @@ func (c *fidChunkCache) Get(fid string) ([]byte, bool) {
 }
 
 func (c *fidChunkCache) Put(fid string, data []byte) {
-	if c == nil || fid == "" || len(data) == 0 || len(data) > chunkCacheMaxSingle {
+	if c == nil || fid == "" || len(data) == 0 || int64(len(data)) > c.maxSingle {
 		return
 	}
 	s := c.shard(fid)
