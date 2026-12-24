@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	bucketSizeMetricsInterval = 1 * time.Minute
+	bucketSizeMetricsInterval = 5 * time.Second
 	listBucketPageSize        = 1000 // Page size for paginated bucket listing
 	s3MetricsLockName         = "s3.leader"
 )
@@ -114,6 +114,9 @@ func (s3a *S3ApiServer) collectAndUpdateBucketSizeMetrics(ctx context.Context) {
 		}
 	}
 
+	if s3a.cb != nil {
+		s3a.cb.syncBucketQuotas(buckets, collectionInfos)
+	}
 	s3a.enforceBucketQuotas(ctx, buckets, collectionInfos)
 }
 
