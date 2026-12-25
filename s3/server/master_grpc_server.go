@@ -12,6 +12,7 @@ import (
 
 	"hanzo.ai/s3/s3/cluster/maintenance"
 	"hanzo.ai/s3/s3/pb"
+	"hanzo.ai/s3/s3/server/constants"
 	"hanzo.ai/s3/s3/stats"
 	"hanzo.ai/s3/s3/storage/backend"
 	"hanzo.ai/s3/s3/util"
@@ -22,6 +23,11 @@ import (
 	"hanzo.ai/s3/s3/topology"
 )
 
+// volumeServerSilence is how long a volume server may send no heartbeat before
+// it is taken for gone: four pulses, and never under 20 seconds, so a server
+// whose disk stalls stays registered.
+const volumeServerSilence = max(20*time.Second, 4*constants.VolumePulsePeriod)
+
 func (ms *MasterServer) RegisterUuids(heartbeat *master_pb.Heartbeat) (duplicated_uuids []string, err error) {
 	ms.Topo.UuidAccessLock.Lock()
 	defer ms.Topo.UuidAccessLock.Unlock()
@@ -31,6 +37,10 @@ func (ms *MasterServer) RegisterUuids(heartbeat *master_pb.Heartbeat) (duplicate
 	}
 	// find whether new uuid exists
 	for k, v := range ms.Topo.UuidMap {
+		if k == key {
+			// the same server again, on a new stream
+			continue
+		}
 		sort.Strings(v)
 		for _, id := range heartbeat.LocationUuids {
 			index := sort.SearchStrings(v, id)
@@ -57,44 +67,110 @@ func (ms *MasterServer) UnRegisterUuids(ip string, port int) {
 	glog.V(0).Infof("remove volume server %v, online volume server: %v", key, ms.Topo.UuidMap)
 }
 
+// addVolumeServer finds or creates the node a heartbeat stream speaks for and
+// counts the stream on it.
+func (ms *MasterServer) addVolumeServer(heartbeat *master_pb.Heartbeat) (dn *topology.DataNode, duplicated []string, err error) {
+	ms.volumeServerLock.Lock()
+	defer ms.volumeServerLock.Unlock()
+
+	dcName, rackName := ms.Topo.Configuration.Locate(heartbeat.Ip, heartbeat.DataCenter, heartbeat.Rack)
+	rack := ms.Topo.GetOrCreateDataCenter(dcName).GetOrCreateRack(rackName)
+	dn = rack.GetOrCreateDataNode(heartbeat.Ip, int(heartbeat.Port), int(heartbeat.GrpcPort), heartbeat.PublicUrl, heartbeat.Id, heartbeat.MaxVolumeCounts)
+	if duplicated, err = ms.RegisterUuids(heartbeat); err != nil {
+		return nil, duplicated, err
+	}
+	dn.Counter++
+	glog.V(0).Infof("added volume server %d: %v (id=%s, ip=%v:%d) %v", dn.Counter, dn.Id(), heartbeat.Id, heartbeat.GetIp(), heartbeat.GetPort(), heartbeat.LocationUuids)
+	return dn, nil, nil
+}
+
+// removeVolumeServer ends one stream's claim on dn and unregisters dn with the
+// last one. A server that opened a new stream before the old one ended stays.
+func (ms *MasterServer) removeVolumeServer(dn *topology.DataNode) {
+	ms.volumeServerLock.Lock()
+	defer ms.volumeServerLock.Unlock()
+
+	dn.Counter--
+	if dn.Counter > 0 {
+		glog.V(0).Infof("disconnect phantom volume server %s:%d remaining %d", dn.Ip, dn.Port, dn.Counter)
+		return
+	}
+
+	message := &master_pb.VolumeLocation{
+		DataCenter: dn.GetDataCenterId(),
+		Url:        dn.Url(),
+		PublicUrl:  dn.PublicUrl,
+		GrpcPort:   uint32(dn.GrpcPort),
+	}
+	for _, v := range dn.GetVolumes() {
+		message.DeletedVids = append(message.DeletedVids, uint32(v.Id))
+	}
+	for _, s := range dn.GetEcShards() {
+		message.DeletedEcVids = append(message.DeletedEcVids, uint32(s.VolumeId))
+	}
+
+	ms.Topo.UnRegisterDataNode(dn)
+	glog.V(0).Infof("unregister disconnected volume server %s:%d", dn.Ip, dn.Port)
+	ms.UnRegisterUuids(dn.Ip, dn.Port)
+
+	if ms.Topo.IsWriter() && (len(message.DeletedVids) > 0 || len(message.DeletedEcVids) > 0) {
+		ms.broadcastToClients(&master_pb.KeepConnectedResponse{VolumeLocation: message})
+	}
+}
+
+// heartbeats reads stream on the side, so the caller can stop waiting for a
+// server that went silent. The reader ends with the stream: at its error, or at
+// the first frame after done is closed.
+func heartbeats(stream master_pb.Hanzo_SendHeartbeatServer, done <-chan struct{}) <-chan received {
+	ch := make(chan received)
+	go func() {
+		for {
+			heartbeat, err := stream.Recv()
+			select {
+			case ch <- received{heartbeat, err}:
+			case <-done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return ch
+}
+
+type received struct {
+	heartbeat *master_pb.Heartbeat
+	err       error
+}
+
 func (ms *MasterServer) SendHeartbeat(stream master_pb.Hanzo_SendHeartbeatServer) error {
 	var dn *topology.DataNode
 
 	defer func() {
 		if dn != nil {
-			dn.Counter--
-			if dn.Counter > 0 {
-				glog.V(0).Infof("disconnect phantom volume server %s:%d remaining %d", dn.Ip, dn.Port, dn.Counter)
-				return
-			}
-
-			message := &master_pb.VolumeLocation{
-				DataCenter: dn.GetDataCenterId(),
-				Url:        dn.Url(),
-				PublicUrl:  dn.PublicUrl,
-				GrpcPort:   uint32(dn.GrpcPort),
-			}
-			for _, v := range dn.GetVolumes() {
-				message.DeletedVids = append(message.DeletedVids, uint32(v.Id))
-			}
-			for _, s := range dn.GetEcShards() {
-				message.DeletedEcVids = append(message.DeletedEcVids, uint32(s.VolumeId))
-			}
-
-			// if the volume server disconnects and reconnects quickly
-			//  the unregister and register can race with each other
-			ms.Topo.UnRegisterDataNode(dn)
-			glog.V(0).Infof("unregister disconnected volume server %s:%d", dn.Ip, dn.Port)
-			ms.UnRegisterUuids(dn.Ip, dn.Port)
-
-			if ms.Topo.IsWriter() && (len(message.DeletedVids) > 0 || len(message.DeletedEcVids) > 0) {
-				ms.broadcastToClients(&master_pb.KeepConnectedResponse{VolumeLocation: message})
-			}
+			ms.removeVolumeServer(dn)
 		}
 	}()
 
+	done := make(chan struct{})
+	defer close(done)
+	incoming := heartbeats(stream, done)
+	silence := time.NewTimer(volumeServerSilence)
+	defer silence.Stop()
+
 	for {
-		heartbeat, err := stream.Recv()
+		// Only the wait counts: the time this loop takes over a heartbeat is
+		// not the server's silence.
+		silence.Reset(volumeServerSilence)
+		var heartbeat *master_pb.Heartbeat
+		var err error
+		select {
+		case r := <-incoming:
+			heartbeat, err = r.heartbeat, r.err
+		case <-silence.C:
+			err = fmt.Errorf("no heartbeat for %v", volumeServerSilence)
+		}
 		if err != nil {
 			// Graceful shutdown on either side cancels the stream; don't warn.
 			canceled := errors.Is(err, context.Canceled)
@@ -138,21 +214,17 @@ func (ms *MasterServer) SendHeartbeat(stream master_pb.Hanzo_SendHeartbeatServer
 			if heartbeat.Ip == "" {
 				continue
 			} // ToDo must be removed after update major version
-			dcName, rackName := ms.Topo.Configuration.Locate(heartbeat.Ip, heartbeat.DataCenter, heartbeat.Rack)
-			dc := ms.Topo.GetOrCreateDataCenter(dcName)
-			rack := dc.GetOrCreateRack(rackName)
-			dn = rack.GetOrCreateDataNode(heartbeat.Ip, int(heartbeat.Port), int(heartbeat.GrpcPort), heartbeat.PublicUrl, heartbeat.Id, heartbeat.MaxVolumeCounts)
-			glog.V(0).Infof("added volume server %d: %v (id=%s, ip=%v:%d) %v", dn.Counter, dn.Id(), heartbeat.Id, heartbeat.GetIp(), heartbeat.GetPort(), heartbeat.LocationUuids)
-			uuidlist, err := ms.RegisterUuids(heartbeat)
+			node, uuidlist, err := ms.addVolumeServer(heartbeat)
 			if err != nil {
 				if stream_err := stream.Send(&master_pb.HeartbeatResponse{
 					DuplicatedUuids: uuidlist,
 				}); stream_err != nil {
-					glog.Warningf("SendHeartbeat.Send DuplicatedDirectory response to %s:%d %v", dn.Ip, dn.Port, stream_err)
+					glog.Warningf("SendHeartbeat.Send DuplicatedDirectory response to %s:%d %v", heartbeat.Ip, heartbeat.Port, stream_err)
 					return stream_err
 				}
 				return err
 			}
+			dn = node
 
 			if err := stream.Send(&master_pb.HeartbeatResponse{
 				VolumeSizeLimit: uint64(ms.option.VolumeSizeLimitMB) * 1024 * 1024,
@@ -162,7 +234,6 @@ func (ms *MasterServer) SendHeartbeat(stream master_pb.Hanzo_SendHeartbeatServer
 				return err
 			}
 			stats.MasterReceivedHeartbeatCounter.WithLabelValues("dataNode").Inc()
-			dn.Counter++
 		}
 
 		dn.AdjustMaxVolumeCounts(heartbeat.MaxVolumeCounts)

@@ -17,8 +17,7 @@ func (t *Topology) StartRefreshWritableVolumes(grpcDialOption pb.DialOption, gar
 	go func() {
 		for {
 			if t.IsWriter() {
-				freshThreshHold := time.Now().Unix() - 3*t.pulse //3 times of sleep interval
-				t.CollectDeadNodeAndFullVolumes(freshThreshHold, t.volumeSizeLimit, growThreshold)
+				t.CollectFullVolumes(t.volumeSizeLimit, growThreshold)
 			}
 			time.Sleep(time.Duration(float32(t.pulse*1e3)*(1+rand.Float32())) * time.Millisecond)
 		}

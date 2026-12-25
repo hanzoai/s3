@@ -375,7 +375,7 @@ func (vl *VolumeLayout) isOversized(v *storage.VolumeInfo) bool {
 //     disk-usage accounting done by Topology.SetVolumeCapacityFull.
 //
 // Removing eagerly here avoids waiting for the heartbeat-driven
-// CollectDeadNodeAndFullVolumes cycle (5–15s detection latency) during
+// CollectFullVolumes cycle (5–15s detection latency) during
 // which a fast writer could push the volume far past the configured limit.
 func (vl *VolumeLayout) RecordAssign(vid needle.VolumeId, pendingDelta int64) (reachedCapacity bool) {
 	vl.accessLock.Lock()

@@ -48,13 +48,6 @@ type WebDavServer struct {
 	Handler        *webdav.Handler
 }
 
-func max(x, y int64) int64 {
-	if x <= y {
-		return y
-	}
-	return x
-}
-
 func NewWebDavServer(option *WebDavOption) (ws *WebDavServer, err error) {
 
 	fs, _ := NewWebDavFileSystem(option)

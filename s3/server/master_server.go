@@ -60,6 +60,10 @@ type MasterOption struct {
 }
 
 type MasterServer struct {
+	// volumeServerLock orders the heartbeat streams that add and remove a
+	// volume server.
+	volumeServerLock sync.Mutex
+
 	option *MasterOption
 	guard  *security.Guard
 
