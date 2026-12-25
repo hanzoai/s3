@@ -37,6 +37,7 @@ type VolumeServer struct {
 	whiteList         []string
 	currentMaster     pb.ServerAddress
 	currentMasterLock sync.RWMutex
+	collectLock       sync.Mutex // one heartbeat collection at a time
 	pulsePeriod       time.Duration
 	dataCenter        string
 	rack              string

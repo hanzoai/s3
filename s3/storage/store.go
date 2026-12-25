@@ -426,8 +426,7 @@ func (s *Store) CollectHeartbeat() *master_pb.Heartbeat {
 			effectiveMaxCount = 0
 		}
 		maxVolumeCounts[string(location.DiskType)] += uint32(effectiveMaxCount)
-		location.volumesLock.RLock()
-		for _, v := range location.volumes {
+		for _, v := range location.snapshot() {
 			curMaxFileKey, volumeMessage := v.ToVolumeInformationMessage()
 			if volumeMessage == nil {
 				continue
@@ -509,7 +508,6 @@ func (s *Store) CollectHeartbeat() *master_pb.Heartbeat {
 				}
 			}
 		}
-		location.volumesLock.RUnlock()
 
 		if len(deleteVids) > 0 {
 			// delete expired volumes.

@@ -163,6 +163,7 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 	vs.setCurrentMaster(masterAddress)
 
 	doneChan := make(chan error, 1)
+	refresh := make(chan struct{}, 1)
 
 	go func() {
 		for {
@@ -208,11 +209,9 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 				volumeOptsChanged = true
 			}
 			if volumeOptsChanged {
-				if vs.store.MaybeAdjustVolumeMax() {
-					if err = stream.Send(vs.store.CollectHeartbeat()); err != nil {
-						glog.V(0).Infof("Volume Server Failed to talk with master %s: %v", vs.getCurrentMaster(), err)
-						return
-					}
+				select {
+				case refresh <- struct{}{}:
+				default:
 				}
 			}
 			if in.GetLeader() != "" {
@@ -227,15 +226,9 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 		}
 	}()
 
-	if err = stream.Send(vs.store.CollectHeartbeat()); err != nil {
-		glog.V(0).Infof("Volume Server Failed to talk with master %s: %v", masterAddress, err)
-		return "", err
-	}
-
-	if err = stream.Send(vs.store.CollectErasureCodingHeartbeat()); err != nil {
-		glog.V(0).Infof("Volume Server Failed to talk with master %s: %v", masterAddress, err)
-		return "", err
-	}
+	// which heartbeats are due, and the collection that is running, if any
+	fullDue, ecDue := true, true
+	var collected <-chan []*master_pb.Heartbeat
 
 	volumeTickChan := time.NewTicker(sleepInterval)
 	defer volumeTickChan.Stop()
@@ -246,7 +239,28 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 	ip := vs.store.Ip
 	port := uint32(vs.store.Port)
 	for {
+		if collected == nil && (fullDue || ecDue) {
+			collected = vs.collectHeartbeats(ctx, fullDue, ecDue)
+			fullDue, ecDue = false, false
+		}
+		// Changes wait while a collection runs, so that what was collected
+		// before a change never reaches the master after it.
+		newVolumes, newEcShards := vs.store.NewVolumesChan, vs.store.NewEcShardsChan
+		deletedVolumes, deletedEcShards := vs.store.DeletedVolumesChan, vs.store.DeletedEcShardsChan
+		if collected != nil {
+			newVolumes, newEcShards, deletedVolumes, deletedEcShards = nil, nil, nil, nil
+		}
 		select {
+		case beats := <-collected:
+			collected = nil
+			for _, beat := range beats {
+				if err = stream.Send(beat); err != nil {
+					glog.V(0).Infof("Volume Server Failed to talk with master %s: %v", masterAddress, err)
+					return "", err
+				}
+			}
+		case <-refresh:
+			fullDue = true
 		case stateMessage, ok := <-vs.store.StateUpdateChan:
 			if !ok || stateMessage == nil {
 				return "", nil
@@ -263,7 +277,7 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 				glog.V(0).Infof("Volume Server Failed to update state to master %s: %v", masterAddress, err)
 				return "", err
 			}
-		case first, ok := <-vs.store.NewVolumesChan:
+		case first, ok := <-newVolumes:
 			if !ok || first == nil {
 				return "", nil
 			}
@@ -282,7 +296,7 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 				glog.V(0).Infof("Volume Server Failed to update to master %s: %v", masterAddress, err)
 				return "", err
 			}
-		case first, ok := <-vs.store.NewEcShardsChan:
+		case first, ok := <-newEcShards:
 			if !ok || first == nil {
 				return "", nil
 			}
@@ -302,7 +316,7 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 				glog.V(0).Infof("Volume Server Failed to update to master %s: %v", masterAddress, err)
 				return "", err
 			}
-		case first, ok := <-vs.store.DeletedVolumesChan:
+		case first, ok := <-deletedVolumes:
 			if !ok || first == nil {
 				return "", nil
 			}
@@ -321,7 +335,7 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 				glog.V(0).Infof("Volume Server Failed to update to master %s: %v", masterAddress, err)
 				return "", err
 			}
-		case first, ok := <-vs.store.DeletedEcShardsChan:
+		case first, ok := <-deletedEcShards:
 			if !ok || first == nil {
 				return "", nil
 			}
@@ -343,17 +357,17 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 			}
 		case <-volumeTickChan.C:
 			glog.V(4).Infof("volume server %s:%d heartbeat", vs.store.Ip, vs.store.Port)
-			vs.store.MaybeAdjustVolumeMax()
-			if err = stream.Send(vs.store.CollectHeartbeat()); err != nil {
+			if collected == nil {
+				fullDue = true
+			} else if err = stream.Send(&master_pb.Heartbeat{}); err != nil {
+				// An empty heartbeat changes nothing on the master; it says
+				// the server is here while its disks are slow to answer.
 				glog.V(0).Infof("Volume Server Failed to talk with master %s: %v", masterAddress, err)
 				return "", err
 			}
 		case <-ecShardTickChan.C:
 			glog.V(4).Infof("volume server %s:%d ec heartbeat", vs.store.Ip, vs.store.Port)
-			if err = stream.Send(vs.store.CollectErasureCodingHeartbeat()); err != nil {
-				glog.V(0).Infof("Volume Server Failed to talk with master %s: %v", masterAddress, err)
-				return "", err
-			}
+			ecDue = true
 		case err = <-doneChan:
 			return
 		case <-vs.stopChan:
@@ -376,4 +390,29 @@ func (vs *VolumeServer) runHeartbeatStream(ctx context.Context, client master_pb
 			return
 		}
 	}
+}
+
+// collectHeartbeats gathers the heartbeats that are due, beside the stream loop:
+// collecting waits on the lock of every volume, and a stalling disk must not
+// silence the server. One collection runs at a time, across streams too.
+func (vs *VolumeServer) collectHeartbeats(ctx context.Context, full, ec bool) <-chan []*master_pb.Heartbeat {
+	collected := make(chan []*master_pb.Heartbeat, 1)
+	go func() {
+		vs.collectLock.Lock()
+		defer vs.collectLock.Unlock()
+		if ctx.Err() != nil {
+			// the stream that asked has ended
+			return
+		}
+		var beats []*master_pb.Heartbeat
+		if full {
+			vs.store.MaybeAdjustVolumeMax()
+			beats = append(beats, vs.store.CollectHeartbeat())
+		}
+		if ec {
+			beats = append(beats, vs.store.CollectErasureCodingHeartbeat())
+		}
+		collected <- beats
+	}()
+	return collected
 }

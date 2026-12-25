@@ -2,6 +2,7 @@ package storage
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -586,6 +587,16 @@ func (l *DiskLocation) EcVolumeIds() []needle.VolumeId {
 	return vids
 }
 
+// snapshot returns the volumes mounted now. A caller that waits on each volume's
+// own lock must not hold the location's: a mount or a delete queued behind it
+// would stop every lookup on the location.
+func (l *DiskLocation) snapshot() []*Volume {
+	l.volumesLock.RLock()
+	defer l.volumesLock.RUnlock()
+
+	return slices.Collect(maps.Values(l.volumes))
+}
+
 func (l *DiskLocation) VolumesLen() int {
 	l.volumesLock.RLock()
 	defer l.volumesLock.RUnlock()
@@ -650,10 +661,7 @@ func (l *DiskLocation) LocateVolume(vid needle.VolumeId) (os.DirEntry, bool) {
 }
 
 func (l *DiskLocation) UnUsedSpace(volumeSizeLimit uint64) (unUsedSpace uint64) {
-	l.volumesLock.RLock()
-	defer l.volumesLock.RUnlock()
-
-	for _, vol := range l.volumes {
+	for _, vol := range l.snapshot() {
 		if vol.IsReadOnly() {
 			continue
 		}
