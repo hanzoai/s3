@@ -71,6 +71,7 @@ type Store struct {
 	connected           bool
 	NeedleMapKind       NeedleMapKind
 	State               *State
+	compaction          sync.Mutex // held by the one compaction that runs
 	StateUpdateChan     chan *volume_server_pb.VolumeServerState
 	NewVolumesChan      chan *master_pb.VolumeShortInformationMessage
 	DeletedVolumesChan  chan *master_pb.VolumeShortInformationMessage

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/stats"
 	"hanzo.ai/s3/s3/storage/backend"
 	idx2 "hanzo.ai/s3/s3/storage/idx"
@@ -57,6 +59,7 @@ func (v *Volume) garbageLevel() float64 {
 }
 
 type CompactOptions struct {
+	Context          context.Context // cancelling it stops the compaction; nil never does
 	PreallocateBytes int64
 	Pace             *util.Pace // shared with every other writer at this pace; nil is unlimited
 	ProgressCallback ProgressFunc
@@ -86,8 +89,7 @@ func (v *Volume) CompactByVolumeData(opts *CompactOptions) error {
 	//defer v.accessLock.Unlock()
 	//glog.V(3).Infof("Got Compaction lock...")
 	if !v.isCompactionInProgress.CompareAndSwap(false, true) {
-		glog.V(0).Infof("Volume %d is already compacting...", v.Id)
-		return nil
+		return fmt.Errorf("volume %d: %w", v.Id, volume_server_pb.ErrCompacting)
 	}
 	defer v.isCompactionInProgress.Store(false)
 
@@ -129,8 +131,7 @@ func (v *Volume) CompactByIndex(opts *CompactOptions) error {
 	glog.V(3).Infof("Compact2 volume %d ...", v.Id)
 
 	if !v.isCompactionInProgress.CompareAndSwap(false, true) {
-		glog.V(0).Infof("Volume %d is already compacting2 ...", v.Id)
-		return nil
+		return fmt.Errorf("volume %d: %w", v.Id, volume_server_pb.ErrCompacting)
 	}
 	defer v.isCompactionInProgress.Store(false)
 
@@ -158,9 +159,24 @@ func (v *Volume) CompactByIndex(opts *CompactOptions) error {
 	opts.destIdxPath = v.FileName(".cpx")
 	opts.superBlock = v.SuperBlock
 	opts.version = v.Version()
-	return v.copyDataBasedOnIndexFile(opts)
+	if opts.Context == nil {
+		opts.Context = context.Background()
+	}
+	err := v.copyDataBasedOnIndexFile(opts)
+	if err == nil {
+		err = opts.Context.Err()
+	}
+	if err != nil {
+		// a partial copy must never be committed
+		if removeErr := v.removeCompactFiles(); removeErr != nil {
+			glog.Errorf("volume %d: remove the unfinished copy: %v", v.Id, removeErr)
+		}
+	}
+	return err
 }
 
+// CommitCompact swaps the compacted copy in. Whenever it fails with the old
+// files intact, the volume is loaded again on them.
 func (v *Volume) CommitCompact() error {
 	if v.MemoryMapMaxSizeMb != 0 { //it makes no sense to compact in memory
 		return nil
@@ -168,13 +184,18 @@ func (v *Volume) CommitCompact() error {
 	glog.V(0).Infof("Committing volume %d vacuuming...", v.Id)
 
 	if !v.isCompactionInProgress.CompareAndSwap(false, true) {
-		glog.V(0).Infof("Volume %d is already compacting ...", v.Id)
-		return nil
+		return fmt.Errorf("volume %d: %w", v.Id, volume_server_pb.ErrCompacting)
 	}
 	defer v.isCompactionInProgress.Store(false)
 
 	v.dataFileAccessLock.Lock()
 	defer v.dataFileAccessLock.Unlock()
+
+	// Checked before anything is closed: a commit may follow a compaction that
+	// never ran or did not finish.
+	if !util.FileExists(v.FileName(".cpd")) || !util.FileExists(v.FileName(".cpx")) {
+		return fmt.Errorf("volume %d has no compacted copy to commit", v.Id)
+	}
 
 	glog.V(3).Infof("Got volume %d committing lock...", v.Id)
 	if v.nm != nil {
@@ -189,40 +210,71 @@ func (v *Volume) CommitCompact() error {
 	v.DataBackend = nil
 	stats.VolumeServerVolumeGauge.WithLabelValues(v.Collection, "volume").Dec()
 
-	var e error
-	if e = v.makeupDiff(v.FileName(".cpd"), v.FileName(".cpx"), v.FileName(".dat"), v.FileName(".idx")); e != nil {
-		glog.V(0).Infof("makeupDiff in CommitCompact volume %d failed %v", v.Id, e)
-		e = os.Remove(v.FileName(".cpd"))
-		if e != nil {
-			return e
+	intact, err := v.swapCompacted()
+	if err != nil {
+		if intact {
+			// load must read the old index, not lay the compacted one over it
+			v.dropCompactedIndex()
 		}
-		e = os.Remove(v.FileName(".cpx"))
-		if e != nil {
-			return e
+		if !intact {
+			// The swap is decided and part done: a restart finishes it.
+			return fmt.Errorf("volume %d is left unloaded: %w", v.Id, err)
 		}
-	} else {
-		// makeupDiff has fsynced the .cpd/.cpx contents. Persist a durable .cpc
-		// commit marker BEFORE renaming so the two renames are atomic across a
-		// crash: a marker on disk means the swap is decided and reconcile rolls
-		// forward; no marker means roll back. Without it, a crash between the
-		// two renames leaves a stale .idx that a later vacuum compacts to empty.
-		if e = v.writeCompactCommitMarker(); e != nil {
-			return e
-		}
-		if e = v.applyCompactSwap(); e != nil {
-			return e
+		glog.Errorf("volume %d: commit failed, keeping the old files: %v", v.Id, err)
+		if removeErr := v.removeCompactFiles(); removeErr != nil {
+			glog.Errorf("volume %d: remove the compacted copy: %v", v.Id, removeErr)
 		}
 	}
-
-	//glog.V(3).Infof("Pretending to be vacuuming...")
-	//time.Sleep(20 * time.Second)
 
 	glog.V(3).Infof("Loading volume %d commit file...", v.Id)
-	if e = v.load(true, false, v.needleMapKind, 0, v.Version()); e != nil {
-		return e
+	if loadErr := v.load(true, false, v.needleMapKind, 0, v.Version()); loadErr != nil {
+		return errors.Join(err, loadErr)
 	}
 	glog.V(3).Infof("Finish committing volume %d", v.Id)
-	return nil
+	return err
+}
+
+// swapCompacted brings the compacted copy up to date and puts it in the place of
+// the old files. When it fails, intact reports that the old files still stand
+// and no commit marker will swap them away later.
+func (v *Volume) swapCompacted() (intact bool, err error) {
+	if err = v.makeupDiff(v.FileName(".cpd"), v.FileName(".cpx"), v.FileName(".dat"), v.FileName(".idx")); err != nil {
+		return true, fmt.Errorf("add what arrived during compaction: %w", err)
+	}
+	// makeupDiff has fsynced the .cpd/.cpx contents. Persist a durable .cpc
+	// commit marker BEFORE renaming so the two renames are atomic across a
+	// crash: a marker on disk means the swap is decided and reconcile rolls
+	// forward; no marker means roll back. Without it, a crash between the
+	// two renames leaves a stale .idx that a later vacuum compacts to empty.
+	if err = v.writeCompactCommitMarker(); err != nil {
+		return v.removeCompactCommitMarker(), err
+	}
+	if err = v.applyCompactSwap(); err == nil {
+		return false, nil
+	}
+	if util.FileExists(v.FileName(".cpd")) && util.FileExists(v.FileName(".cpx")) &&
+		util.FileExists(v.FileName(".dat")) && util.FileExists(v.FileName(".idx")) {
+		// neither rename happened
+		return v.removeCompactCommitMarker(), err
+	}
+	if again := v.finishCompactSwap(); again != nil {
+		return false, errors.Join(err, again)
+	}
+	return false, nil
+}
+
+// removeCompactCommitMarker takes back a decision to swap, and reports whether
+// it is gone for good.
+func (v *Volume) removeCompactCommitMarker() bool {
+	if err := os.Remove(v.FileName(".cpc")); err != nil && !os.IsNotExist(err) {
+		glog.Errorf("volume %d: remove commit marker: %v", v.Id, err)
+		return false
+	}
+	if err := fsyncDir(filepath.Dir(v.FileName(".cpc"))); err != nil {
+		glog.Errorf("volume %d: %v", v.Id, err)
+		return false
+	}
+	return true
 }
 
 // writeCompactCommitMarker writes and fsyncs the .cpc marker, then fsyncs the
@@ -347,35 +399,47 @@ func (v *Volume) reconcileCompactState() error {
 	return nil
 }
 
+// cleanupCompact removes the compacted copy of a volume that is not being
+// compacted or committed.
 func (v *Volume) cleanupCompact() error {
+	if !v.isCompactionInProgress.CompareAndSwap(false, true) {
+		return fmt.Errorf("volume %d: %w", v.Id, volume_server_pb.ErrCompacting)
+	}
+	defer v.isCompactionInProgress.Store(false)
 	glog.V(0).Infof("Cleaning up volume %d vacuuming...", v.Id)
 
-	// Serialize with CommitCompact's swap and refuse to unlink .cpd/.cpx while a
-	// .cpc marker exists: those temp files are the only inputs reconcile can roll
-	// forward to, so removing them mid-commit would strand a decided swap.
 	v.dataFileAccessLock.Lock()
 	defer v.dataFileAccessLock.Unlock()
+	return v.removeCompactFiles()
+}
+
+// dropCompactedIndex forgets the needle map a compaction built for its copy. A
+// load installs whatever is there, so none may outlive the copy.
+func (v *Volume) dropCompactedIndex() {
+	if v.tmpNm != nil {
+		v.tmpNm.Close()
+		v.tmpNm = nil
+	}
+}
+
+// removeCompactFiles unlinks the compacted copy, unless a .cpc marker exists:
+// those files are then the only inputs reconcile can roll forward to, and
+// removing them mid-commit would strand a decided swap.
+func (v *Volume) removeCompactFiles() error {
 	if util.FileExists(v.FileName(".cpc")) {
 		return fmt.Errorf("volume %d: refusing cleanup while commit marker present", v.Id)
 	}
-
-	e1 := os.Remove(v.FileName(".cpd"))
-	e2 := os.Remove(v.FileName(".cpx"))
-	e3 := os.RemoveAll(v.FileName(".cpldb"))
-	e4 := os.Remove(v.FileName(".cpc"))
-	if e1 != nil && !os.IsNotExist(e1) {
-		return e1
+	v.dropCompactedIndex()
+	var errs []error
+	for _, ext := range []string{".cpd", ".cpx"} {
+		if err := os.Remove(v.FileName(ext)); err != nil && !os.IsNotExist(err) {
+			errs = append(errs, err)
+		}
 	}
-	if e2 != nil && !os.IsNotExist(e2) {
-		return e2
+	if err := os.RemoveAll(v.FileName(".cpldb")); err != nil {
+		errs = append(errs, err)
 	}
-	if e3 != nil && !os.IsNotExist(e3) {
-		return e3
-	}
-	if e4 != nil && !os.IsNotExist(e4) {
-		return e4
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // fsyncDir fsyncs a directory so a rename/create/unlink inside it is durable.
@@ -587,6 +651,7 @@ const compactSyncBytes = 32 << 20
 
 // compactPace holds a copy to the pace and syncs it as it grows.
 type compactPace struct {
+	ctx       context.Context
 	dst       backend.BackendStorageFile
 	pace      *util.Pace
 	syncEvery int64
@@ -595,12 +660,12 @@ type compactPace struct {
 
 // A paced copy is synced every second of its pace at the latest, so that a flush
 // hands the disk no more than the pace allows in a second.
-func newCompactPace(dst backend.BackendStorageFile, pace *util.Pace) *compactPace {
+func newCompactPace(ctx context.Context, dst backend.BackendStorageFile, pace *util.Pace) *compactPace {
 	syncEvery := int64(compactSyncBytes)
 	if rate := pace.Rate(); rate > 0 {
 		syncEvery = min(syncEvery, rate)
 	}
-	return &compactPace{dst: dst, pace: pace, syncEvery: syncEvery}
+	return &compactPace{ctx: ctx, dst: dst, pace: pace, syncEvery: syncEvery}
 }
 
 // wrote is called after each needle with the bytes it took.
@@ -611,8 +676,22 @@ func (p *compactPace) wrote(n int64) error {
 		}
 		p.unsynced = 0
 	}
-	p.pace.Wait(n)
-	return nil
+	return p.wait(n)
+}
+
+// wait books n bytes and sleeps until they are due, or until the compaction is
+// cancelled.
+func (p *compactPace) wait(n int64) error {
+	due := p.pace.Charge(n)
+	if due <= 0 {
+		return nil
+	}
+	select {
+	case <-time.After(due):
+		return nil
+	case <-p.ctx.Done():
+		return p.ctx.Err()
+	}
 }
 
 func (scanner *VolumeFileScanner4Vacuum) VisitSuperBlock(superBlock super_block.SuperBlock) error {
@@ -665,7 +744,7 @@ func (v *Volume) copyDataAndGenerateIndexFile(opts *CompactOptions) (err error) 
 		now:        uint64(time.Now().Unix()),
 		nm:         nm,
 		dstBackend: dst,
-		pace:       newCompactPace(dst, opts.Pace),
+		pace:       newCompactPace(context.Background(), dst, opts.Pace),
 	}
 	err = ScanVolumeFile(v.dir, v.Collection, v.Id, v.needleMapKind, scanner)
 	if err != nil {
@@ -676,15 +755,16 @@ func (v *Volume) copyDataAndGenerateIndexFile(opts *CompactOptions) (err error) 
 	if err = nm.SaveToIdx(opts.destIdxPath); err != nil {
 		return err
 	}
-	waitForIndex(opts)
-	return nil
+	return waitForIndex(scanner.pace, opts.destIdxPath)
 }
 
 // waitForIndex counts the compacted index against the pace.
-func waitForIndex(opts *CompactOptions) {
-	if stat, err := os.Stat(opts.destIdxPath); err == nil {
-		opts.Pace.Wait(stat.Size())
+func waitForIndex(pace *compactPace, path string) error {
+	stat, err := os.Stat(path)
+	if err != nil {
+		return nil
 	}
+	return pace.wait(stat.Size())
 }
 
 func (v *Volume) copyDataBasedOnIndexFile(opts *CompactOptions) (err error) {
@@ -726,7 +806,7 @@ func (v *Volume) copyDataBasedOnIndexFile(opts *CompactOptions) (err error) {
 		return fmt.Errorf("failed to write superblock: %v", err)
 	}
 
-	pace := newCompactPace(dstDatBackend, opts.Pace)
+	pace := newCompactPace(opts.Context, dstDatBackend, opts.Pace)
 	var (
 		skippedNeedles   int
 		skippedDataBytes uint64
@@ -739,8 +819,12 @@ func (v *Volume) copyDataBasedOnIndexFile(opts *CompactOptions) (err error) {
 			return nil
 		}
 
+		if err := opts.Context.Err(); err != nil {
+			return err
+		}
 		if opts.ProgressCallback != nil {
-			if !opts.ProgressCallback(offset.ToActualOffset()) {
+			// bytes copied so far, which only grows
+			if !opts.ProgressCallback(newOffset) {
 				return fmt.Errorf("interrupted")
 			}
 		}
@@ -819,7 +903,9 @@ func (v *Volume) copyDataBasedOnIndexFile(opts *CompactOptions) (err error) {
 	if err != nil {
 		return err
 	}
-	waitForIndex(opts)
+	if err = waitForIndex(pace, opts.destIdxPath); err != nil {
+		return err
+	}
 
 	indexFile, err := os.OpenFile(opts.destIdxPath, os.O_RDWR|os.O_CREATE, 0644)
 	if err != nil {

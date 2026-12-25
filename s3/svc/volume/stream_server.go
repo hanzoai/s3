@@ -42,7 +42,7 @@ func (b serverBackend) VacuumVolumeCompact(s vsw.VacuumVolumeCompactServerStream
 	if err != nil {
 		return err
 	}
-	return b.vs.VacuumVolumeCompact(VacuumVolumeCompactReqFromView(v), &vacuumVolumeCompactSend{out: s})
+	return compactServe(b.vs, VacuumVolumeCompactReqFromView(v), s)
 }
 
 func (b serverBackend) VolumeIncrementalCopy(s vsw.VolumeIncrementalCopyServerStream) error {
@@ -130,12 +130,13 @@ func (b serverBackend) ReceiveFile(s vsw.ReceiveFileServerStream) error {
 
 type vacuumVolumeCompactSend struct {
 	out vsw.VacuumVolumeCompactServerStream
+	ctx context.Context
 }
 
 func (a *vacuumVolumeCompactSend) Send(resp *volume_server_pb.VacuumVolumeCompactResponse) error {
 	return a.out.Send(VacuumVolumeCompactRespToInput(resp))
 }
-func (a *vacuumVolumeCompactSend) Context() context.Context { return a.out.Context() }
+func (a *vacuumVolumeCompactSend) Context() context.Context { return a.ctx }
 
 type volumeIncrementalCopySend struct {
 	out vsw.VolumeIncrementalCopyServerStream

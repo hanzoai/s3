@@ -1,11 +1,13 @@
 package storage
 
 import (
+	"context"
 	"fmt"
 
 	"hanzo.ai/s3/s3/stats"
 
 	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/util"
 )
@@ -18,12 +20,20 @@ func (s *Store) CheckCompactVolume(volumeId needle.VolumeId) (float64, error) {
 	return 0, fmt.Errorf("volume id %d is not found during check compact", volumeId)
 }
 
-func (s *Store) CompactVolume(vid needle.VolumeId, preallocate int64, pace *util.Pace, progressFn ProgressFunc) error {
+// CompactVolume compacts vid. A store runs one compaction at a time and refuses
+// the next with volume_server_pb.ErrCompacting. Cancelling ctx stops it.
+func (s *Store) CompactVolume(ctx context.Context, vid needle.VolumeId, preallocate int64, pace *util.Pace, progressFn ProgressFunc) error {
+	if !s.compaction.TryLock() {
+		return fmt.Errorf("compact volume %d: %w", vid, volume_server_pb.ErrCompacting)
+	}
+	defer s.compaction.Unlock()
+
 	if v := s.findVolume(vid); v != nil {
 		if err := ensureCompactVolumeSpace(v, preallocate); err != nil {
 			return err
 		}
 		return v.CompactByIndex(&CompactOptions{
+			Context:          ctx,
 			PreallocateBytes: preallocate,
 			Pace:             pace,
 			ProgressCallback: progressFn,

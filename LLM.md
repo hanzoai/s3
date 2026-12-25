@@ -222,6 +222,15 @@ prefix. The live `server -filer -s3` process runs none of these routes.
   waits on volume locks; while one runs it sends an empty heartbeat each pulse,
   which the master takes nothing from.
 - A compaction commit flushes the added needles once, before the commit marker.
-- Not guaranteed: one compaction per server. When the master's wait for a
-  compaction expires (3 min per 1000 MB of volume size limit, plus one), the
-  volume server goes on compacting and the master may start the next.
+- A volume server runs one compaction at a time (`Store.CompactVolume`) and refuses
+  the next with `ErrCompacting`, as does a commit or cleanup of a volume being
+  compacted. Erasure coding decode compacts its own temporary volume outside this.
+- Callers compact through `operation.CompactVolume`: given up after 10 minutes without
+  a report, which also stops the server. A server reports every 128 MiB or every
+  minute of copying.
+- The `VacuumVolumeCompact` stream has no error frame: `svc/volume/compaction.go`
+  says started, done, refused or failed in `processed_bytes` 0, -1, -2, -3. An older
+  peer sees only an end of stream, as before.
+- A vacuum that does not commit on every replica gives a volume that was writable
+  back to writers. A failed commit reloads the old files.
+- `v.tmpNm` is the compacted needle map and `load` installs it: drop it with the copy.

@@ -356,12 +356,12 @@ func (a *zapVolumeClient) Ping(ctx context.Context, in *volume_server_pb.PingReq
 
 // --- server-streaming RPCs -------------------------------------------------
 
-func (a *zapVolumeClient) VacuumVolumeCompact(_ context.Context, in *volume_server_pb.VacuumVolumeCompactRequest) (rpc.ServerStream[volume_server_pb.VacuumVolumeCompactResponse], error) {
+func (a *zapVolumeClient) VacuumVolumeCompact(ctx context.Context, in *volume_server_pb.VacuumVolumeCompactRequest) (rpc.ServerStream[volume_server_pb.VacuumVolumeCompactResponse], error) {
 	s, err := a.stream.VacuumVolumeCompact(VacuumVolumeCompactReqInput(in))
 	if err != nil {
 		return nil, err
 	}
-	return &vacuumVolumeCompactClientStream{s: s}, nil
+	return newCompactClientStream(ctx, s), nil
 }
 
 func (a *zapVolumeClient) VolumeIncrementalCopy(_ context.Context, in *volume_server_pb.VolumeIncrementalCopyRequest) (rpc.ServerStream[volume_server_pb.VolumeIncrementalCopyResponse], error) {
@@ -446,18 +446,6 @@ func (a *zapVolumeClient) ReceiveFile(_ context.Context) (rpc.ClientStream[volum
 	// request does. There is no empty opener: an opener with Data=0 (oneof-unset)
 	// would surface to the handler's oneof switch as "unknown message type".
 	return &receiveFileClientStream{open: a.stream.ReceiveFile}, nil
-}
-
-type vacuumVolumeCompactClientStream struct {
-	s *vsw.VacuumVolumeCompactClientStream
-}
-
-func (x *vacuumVolumeCompactClientStream) Recv() (*volume_server_pb.VacuumVolumeCompactResponse, error) {
-	v, err := x.s.Recv()
-	if err != nil {
-		return nil, err
-	}
-	return VacuumVolumeCompactRespFromView(v), nil
 }
 
 type volumeIncrementalCopyClientStream struct {

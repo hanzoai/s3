@@ -3,7 +3,6 @@ package vacuum
 import (
 	"context"
 	"fmt"
-	"io"
 	"time"
 
 	"hanzo.ai/s3/s3/glog"
@@ -314,23 +313,13 @@ func (t *VacuumTask) compactOne(ctx context.Context, server string) error {
 	return operation.WithVolumeServerClient(false, pb.ServerAddress(server), t.grpcDialOption,
 		func(client volume_server_pb.VolumeServerClient) error {
 			t.GetLogger().Info("Compacting volume on %s", server)
-			compactCtx, cancel := context.WithTimeout(ctx, t.vacuumTimeout(3*time.Minute))
-			defer cancel()
-			stream, err := client.VacuumVolumeCompact(compactCtx, &volume_server_pb.VacuumVolumeCompactRequest{
+			err := operation.CompactVolume(ctx, client, &volume_server_pb.VacuumVolumeCompactRequest{
 				VolumeId: t.volumeID,
+			}, t.vacuumTimeout(3*time.Minute), func(resp *volume_server_pb.VacuumVolumeCompactResponse) {
+				glog.V(2).Infof("Volume %d on %s compact progress: %d bytes", t.volumeID, server, resp.ProcessedBytes)
 			})
 			if err != nil {
-				return fmt.Errorf("vacuum compact start: %v", err)
-			}
-			for {
-				resp, recvErr := stream.Recv()
-				if recvErr != nil {
-					if recvErr == io.EOF {
-						break
-					}
-					return fmt.Errorf("vacuum compact stream: %v", recvErr)
-				}
-				glog.V(2).Infof("Volume %d on %s compact progress: %d bytes", t.volumeID, server, resp.ProcessedBytes)
+				return fmt.Errorf("vacuum compact: %w", err)
 			}
 			return nil
 		})

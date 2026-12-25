@@ -41,6 +41,7 @@ package volume_serverwire
 
 import (
 	"context"
+	"io"
 
 	"zap-proto.io/go/rpc"
 	"zap-proto.io/go/transport"
@@ -281,6 +282,14 @@ func (s VacuumVolumeCompactServerStream) Init() (VacuumVolumeCompactRequest, err
 		return VacuumVolumeCompactRequest{}, err
 	}
 	return WrapVacuumVolumeCompactRequest(b)
+}
+
+// AwaitCancel blocks while the stream is open and reports whether the client
+// asked to stop: it sent a frame, or its connection dropped. A client that only
+// half-closed, after the open, did not. Call it after Init.
+func (s VacuumVolumeCompactServerStream) AwaitCancel() bool {
+	_, err := s.z.s.Recv()
+	return err != io.EOF
 }
 
 // Send streams one VacuumVolumeCompactResponse item.
@@ -867,13 +876,22 @@ func (r *VacuumVolumeCompactClientStream) Recv() (VacuumVolumeCompactResponse, e
 	return WrapVacuumVolumeCompactResponse(b)
 }
 
-// VacuumVolumeCompact opens the server-stream; the request rides as init.
+// Cancel asks the server to stop compacting.
+func (r *VacuumVolumeCompactClientStream) Cancel() {
+	_ = r.s.Send(NewVacuumVolumeCompactRequest(VacuumVolumeCompactRequestInput{}))
+	_ = r.s.CloseSend()
+}
+
+// Done releases the stream. It is called once the stream has ended.
+func (r *VacuumVolumeCompactClientStream) Done() { _ = r.s.CloseSend() }
+
+// VacuumVolumeCompact opens the server-stream; the request rides as init. The
+// send side stays open, so that Cancel can speak on it.
 func (c *Client) VacuumVolumeCompact(in VacuumVolumeCompactRequestInput) (*VacuumVolumeCompactClientStream, error) {
 	s, err := c.conn.OpenStream(VolumeServerVacuumVolumeCompactOrdinal, NewVacuumVolumeCompactRequest(in))
 	if err != nil {
 		return nil, err
 	}
-	_ = s.CloseSend()
 	return &VacuumVolumeCompactClientStream{s: s}, nil
 }
 

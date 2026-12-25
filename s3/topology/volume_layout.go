@@ -480,12 +480,13 @@ func (vl *VolumeLayout) waitForPendingDrain(ctx context.Context, vid needle.Volu
 
 // DrainAndRemoveFromWritable removes the volume from the writable list
 // immediately, then waits for pending assigned bytes to decay.
-// Used by vacuum before compaction.
-func (vl *VolumeLayout) DrainAndRemoveFromWritable(vid needle.VolumeId) {
+// Used by vacuum before compaction. It reports whether the volume was writable.
+func (vl *VolumeLayout) DrainAndRemoveFromWritable(vid needle.VolumeId) (wasWritable bool) {
 	vl.accessLock.Lock()
-	vl.removeFromWritable(vid)
+	wasWritable = vl.removeFromWritable(vid)
 	vl.accessLock.Unlock()
 	vl.waitForPendingDrain(context.Background(), vid)
+	return
 }
 
 func (vl *VolumeLayout) isEmpty() bool {

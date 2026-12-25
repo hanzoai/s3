@@ -2,7 +2,6 @@ package topology
 
 import (
 	"context"
-	"io"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -11,6 +10,7 @@ import (
 
 	"hanzo.ai/s3/s3/pb"
 
+	"hanzo.ai/s3/s3/storage"
 	"hanzo.ai/s3/s3/storage/needle"
 
 	"hanzo.ai/s3/s3/glog"
@@ -65,34 +65,24 @@ func (t *Topology) batchVacuumVolumeCheck(grpcDialOption pb.DialOption, vid need
 
 func (t *Topology) batchVacuumVolumeCompact(grpcDialOption pb.DialOption, vl *VolumeLayout, vid needle.VolumeId,
 	locationlist *VolumeLocationList, preallocate int64) bool {
-	vl.DrainAndRemoveFromWritable(vid)
+	// One replica that fails ends the others: a partly compacted volume is
+	// never committed.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	total := 3 * time.Minute * time.Duration(t.volumeSizeLimit/1024/1024/1000+1)
 
 	ch := make(chan bool, locationlist.Length())
 	for index, dn := range locationlist.list {
 		go func(index int, url pb.ServerAddress, vid needle.VolumeId) {
 			glog.V(0).Infoln(index, "Start vacuuming", vid, "on", url)
 			err := operation.WithVolumeServerClient(true, url, grpcDialOption, func(volumeServerClient volume_server_pb.VolumeServerClient) error {
-				stream, err := volumeServerClient.VacuumVolumeCompact(context.Background(), &volume_server_pb.VacuumVolumeCompactRequest{
+				return operation.CompactVolume(ctx, volumeServerClient, &volume_server_pb.VacuumVolumeCompactRequest{
 					VolumeId:    uint32(vid),
 					Preallocate: preallocate,
-				})
-				if err != nil {
-					return err
-				}
-
-				for {
-					resp, recvErr := stream.Recv()
-					if recvErr != nil {
-						if recvErr == io.EOF {
-							break
-						} else {
-							return recvErr
-						}
-					}
+				}, total, func(resp *volume_server_pb.VacuumVolumeCompactResponse) {
 					glog.V(0).Infof("%d vacuum %d on %s processed %d bytes, loadAvg %.02f%%",
 						index, vid, url, resp.ProcessedBytes, resp.LoadAvg_1M*100)
-				}
-				return nil
+				})
 			})
 			if err != nil {
 				glog.Errorf("Error when vacuuming %d on %s: %v", vid, url, err)
@@ -104,16 +94,10 @@ func (t *Topology) batchVacuumVolumeCompact(grpcDialOption pb.DialOption, vl *Vo
 		}(index, dn.ServerAddress(), vid)
 	}
 	isVacuumSuccess := true
-
-	waitTimeout := time.NewTimer(3 * time.Minute * time.Duration(t.volumeSizeLimit/1024/1024/1000+1))
-	defer waitTimeout.Stop()
-
 	for range locationlist.list {
-		select {
-		case canCommit := <-ch:
-			isVacuumSuccess = isVacuumSuccess && canCommit
-		case <-waitTimeout.C:
-			return false
+		if !<-ch {
+			isVacuumSuccess = false
+			cancel()
 		}
 	}
 	return isVacuumSuccess
@@ -505,10 +489,17 @@ func (t *Topology) vacuumOneVolumeId(grpcDialOption pb.DialOption, volumeLayout 
 	glog.V(1).Infof("check vacuum on collection:%s volume:%d", c.Name, vid)
 	if vacuumLocationList, needVacuum := t.batchVacuumVolumeCheck(
 		grpcDialOption, vid, locationList, garbageThreshold); needVacuum {
+		// no new writes while the volume is compacted
+		wasWritable := volumeLayout.DrainAndRemoveFromWritable(vid)
+		done := false
 		if t.batchVacuumVolumeCompact(grpcDialOption, volumeLayout, vid, vacuumLocationList, preallocate) {
-			t.batchVacuumVolumeCommit(grpcDialOption, volumeLayout, vid, vacuumLocationList, locationList)
+			done = t.batchVacuumVolumeCommit(grpcDialOption, volumeLayout, vid, vacuumLocationList, locationList)
 		} else {
 			t.batchVacuumVolumeCleanup(grpcDialOption, volumeLayout, vid, vacuumLocationList)
+		}
+		if !done && wasWritable {
+			// nothing else would give it back: heartbeats only report changes
+			volumeLayout.EnsureCorrectWritables(&storage.VolumeInfo{Id: vid})
 		}
 	}
 }

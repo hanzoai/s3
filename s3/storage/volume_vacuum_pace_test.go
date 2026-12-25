@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -19,7 +20,7 @@ func (s *syncCounter) Sync() error { s.syncs++; return s.err }
 func TestCompactPaceSyncsAsTheCopyGrows(t *testing.T) {
 	const needle = 3 << 20
 	dst := &syncCounter{}
-	pace := newCompactPace(dst, nil)
+	pace := newCompactPace(context.Background(), dst, nil)
 	var sinceSync, most int64
 	for range 100 {
 		before := dst.syncs
@@ -42,7 +43,7 @@ func TestCompactPaceSyncsAsTheCopyGrows(t *testing.T) {
 
 func TestCompactPaceReportsAFailedSync(t *testing.T) {
 	full := errors.New("no space left")
-	pace := newCompactPace(&syncCounter{err: full}, nil)
+	pace := newCompactPace(context.Background(), &syncCounter{err: full}, nil)
 	if err := pace.wrote(compactSyncBytes); !errors.Is(err, full) {
 		t.Fatalf("got %v, want the sync's own error", err)
 	}

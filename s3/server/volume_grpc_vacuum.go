@@ -33,6 +33,9 @@ func (vs *VolumeServer) VacuumVolumeCheck(ctx context.Context, req *volume_serve
 
 }
 
+// compactReportBytes is how much a compaction copies between two reports.
+const compactReportBytes = 128 << 20
+
 func (vs *VolumeServer) VacuumVolumeCompact(req *volume_server_pb.VacuumVolumeCompactRequest, stream volume_server_pb.VolumeServer_VacuumVolumeCompactServer) error {
 	if err := vs.checkGrpcAdminAuth(stream.Context()); err != nil {
 		return err
@@ -47,13 +50,14 @@ func (vs *VolumeServer) VacuumVolumeCompact(req *volume_server_pb.VacuumVolumeCo
 	}(start)
 
 	resp := &volume_server_pb.VacuumVolumeCompactResponse{}
-	reportInterval := int64(1024 * 1024 * 128)
-	nextReportTarget := reportInterval
+	var reported int64
+	reportedAt := time.Now()
 	fs, fsErr := procfs.NewDefaultFS()
 	var sendErr error
-	err := vs.store.CompactVolume(needle.VolumeId(req.VolumeId), req.Preallocate, vs.compactionPace, func(processed int64) bool {
-		if processed > nextReportTarget {
-			resp.ProcessedBytes = processed
+	err := vs.store.CompactVolume(stream.Context(), needle.VolumeId(req.VolumeId), req.Preallocate, vs.compactionPace, func(copied int64) bool {
+		// the master gives up on a compaction it does not hear from
+		if copied > reported && (copied-reported >= compactReportBytes || time.Since(reportedAt) >= time.Minute) {
+			resp.ProcessedBytes = copied
 			if fsErr == nil && numCPU > 0 {
 				if fsLa, err := fs.LoadAvg(); err == nil {
 					resp.LoadAvg_1M = float32(fsLa.Load1 / float64(numCPU))
@@ -62,7 +66,7 @@ func (vs *VolumeServer) VacuumVolumeCompact(req *volume_server_pb.VacuumVolumeCo
 			if sendErr = stream.Send(resp); sendErr != nil {
 				return false
 			}
-			nextReportTarget = processed + reportInterval
+			reported, reportedAt = copied, time.Now()
 		}
 		return true
 	})
