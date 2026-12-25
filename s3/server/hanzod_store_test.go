@@ -259,7 +259,11 @@ func TestS3HanzodStoreQuasarCoordinatorFailoverAndWriterProbe(t *testing.T) {
 	if _, err := qc1.Reconcile(ctx); err == nil {
 		t.Fatal("expected quorum loss error on qc1")
 	}
-	if qc1.IsWriter() {
-		t.Fatal("expected qc1 demoted fail-closed on quorum loss")
+	if !qc1.IsWriter() {
+		t.Fatal("a lease that stands must outlive a question without an answer")
+	}
+	advance(12 * time.Second)
+	if _, err := qc1.Reconcile(ctx); err == nil || qc1.IsWriter() {
+		t.Fatalf("writer=%t err=%v: a writer stops when its lease runs out", qc1.IsWriter(), err)
 	}
 }

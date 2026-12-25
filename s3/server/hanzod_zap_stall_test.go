@@ -3,6 +3,7 @@ package s3server
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -170,11 +171,19 @@ func TestQuasarCoordinator_LeaseServersFreezeAndRestart(t *testing.T) {
 		s.frozen.Store(true)
 	}
 	began := time.Now()
-	if id, err := c.NextFileId(1); err == nil {
-		t.Errorf("file id %d was given while no lease server answered", id)
+	if id, _, err := c.AllocateVolumeId(1); err == nil {
+		t.Errorf("volume id %d was given while no lease server answered", id)
 	}
 	if took := time.Since(began); took > 3*timeout {
 		t.Errorf("refusing took %v, want at most one timeout per server", took)
+	}
+	if err := renew(); !errors.Is(err, ErrQuasarQuorumLost) || !c.IsWriter() {
+		t.Errorf("writer=%t err=%v, want the lease to stand without its servers", c.IsWriter(), err)
+	}
+	if id, err := c.NextFileId(1); err != nil {
+		t.Errorf("a file id was refused while the lease stands: %v", err)
+	} else {
+		ids.add(t, id)
 	}
 	for _, s := range servers {
 		s.hangUp()

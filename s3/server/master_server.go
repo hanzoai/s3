@@ -186,7 +186,7 @@ func NewMasterServer(r *mux.Router, option *MasterOption, peers map[string]pb.Se
 	r.HandleFunc("/", ms.proxyToLeader(requestIDMiddleware(ms.uiStatusHandler)))
 	r.HandleFunc("/ui/index.html", requestIDMiddleware(ms.uiStatusHandler))
 	if !ms.option.DisableHttp {
-		r.HandleFunc("/dir/assign", ms.proxyWriteToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.dirAssignHandler))))
+		r.HandleFunc("/dir/assign", ms.proxyFenced(ms.requireLease, ms.guard.WhiteList(requestIDMiddleware(ms.dirAssignHandler))))
 		r.HandleFunc("/dir/lookup", ms.guard.WhiteList(requestIDMiddleware(ms.dirLookupHandler)))
 		r.HandleFunc("/dir/status", ms.proxyToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.dirStatusHandler))))
 		r.HandleFunc("/col/delete", ms.proxyWriteToLeader(ms.guard.WhiteList(requestIDMiddleware(ms.collectionDeleteHandler))))
@@ -280,6 +280,16 @@ func (ms *MasterServer) StartCoordinator(ctx context.Context) {
 	}
 }
 
+// requireLease is what an assignment needs: this master holds the lease. The file id
+// it hands out comes from a run already committed under that lease, so nothing is
+// asked of the lease store for it.
+func (ms *MasterServer) requireLease(context.Context) error {
+	if !ms.Topo.IsWriter() {
+		return topology.ErrNotWriter
+	}
+	return nil
+}
+
 // requireWriterAuthority verifies local writer status and, when backed by a
 // linearizable Quasar authority, verifies the live epoch fence before allowing
 // any protected master mutation.
@@ -314,9 +324,13 @@ func (ms *MasterServer) ensureTopologyId() {
 // execute locally when no writer is available or when live Quasar epoch
 // verification fails (returning 503 Service Unavailable).
 func (ms *MasterServer) proxyWriteToLeader(f http.HandlerFunc) http.HandlerFunc {
+	return ms.proxyFenced(ms.requireWriterAuthority, f)
+}
+
+func (ms *MasterServer) proxyFenced(require func(context.Context) error, f http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if ms.Topo.IsWriter() {
-			if err := ms.requireWriterAuthority(r.Context()); err != nil {
+			if err := require(r.Context()); err != nil {
 				writeJsonError(w, r, http.StatusServiceUnavailable, err)
 				return
 			}

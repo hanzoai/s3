@@ -348,11 +348,15 @@ func TestQuasarCoordinator_KineStoreZeroRaftElectionAndFailover(t *testing.T) {
 	if _, err := coords[newWriterIdx].Reconcile(ctx); !errors.Is(err, ErrQuasarQuorumLost) {
 		t.Fatalf("expected ErrQuasarQuorumLost on :2379 outage, got %v", err)
 	}
-	if coords[newWriterIdx].IsWriter() {
-		t.Fatal("writer must step down immediately (fail-closed) when :2379 quorum is lost")
+	if !coords[newWriterIdx].IsWriter() {
+		t.Fatal("a lease that stands must outlive a question without an answer")
 	}
-	if _, _, err := coords[newWriterIdx].AllocateVolumeId(1); !errors.Is(err, s3topo.ErrNotWriter) {
-		t.Fatalf("AllocateVolumeId during quorum loss = %v, want ErrNotWriter", err)
+	if _, _, err := coords[newWriterIdx].AllocateVolumeId(1); !errors.Is(err, s3topo.ErrNotWriter) || !errors.Is(err, ErrQuasarQuorumLost) {
+		t.Fatalf("AllocateVolumeId during quorum loss = %v, want ErrNotWriter and ErrQuasarQuorumLost", err)
+	}
+	advance(30 * time.Second)
+	if _, err := coords[newWriterIdx].Reconcile(ctx); !errors.Is(err, ErrQuasarQuorumLost) || coords[newWriterIdx].IsWriter() {
+		t.Fatalf("writer=%t err=%v: a writer stops when its lease runs out", coords[newWriterIdx].IsWriter(), err)
 	}
 }
 
@@ -435,6 +439,7 @@ func TestQuasarCoordinator_BFT4QuorumLossFailClosedAndRecovery(t *testing.T) {
 
 	// Drop another peer (ra): only 2/4 remain (< 3/4 BFT4 quorum) -> MUST fail closed.
 	storePeers[3].SetAvailable(false)
+	advance(9 * time.Second)
 	for _, m := range []*QuasarCoordinator{m0, m1} {
 		_, err := m.Reconcile(ctx)
 		if !errors.Is(err, ErrQuasarQuorumLost) {
@@ -786,8 +791,8 @@ func TestQuasarCoordinator_AllocationHistoryAndSupersededWriterRejection(t *test
 		t.Fatalf("new writer NextVolumeId = (%d,%v), want 5 (monotonic after 4)", vNext, err)
 	}
 	fNext, err := newCoord.NextFileId(2)
-	if err != nil || fNext != 6 {
-		t.Fatalf("new writer NextFileId(2) = (%d,%v), want 6 (monotonic after 5)", fNext, err)
+	if err != nil || fNext != f1+fileIDRun {
+		t.Fatalf("new writer NextFileId(2) = (%d,%v), want %d, behind the former writer's run", fNext, err, f1+fileIDRun)
 	}
 	if _, err := newMS.CollectionDelete(ctx, &master_pb.CollectionDeleteRequest{Name: "empty"}); err != nil {
 		t.Fatalf("active Epoch 2 writer CollectionDelete: %v", err)
@@ -973,7 +978,9 @@ func TestQuasarCoordinator_DemoteOnQuorumLossHook(t *testing.T) {
 	_, auth := buildS3BFT4Authority(t)
 
 	var demoteCount atomic.Int32
+	var late atomic.Int64
 	c, err := NewQuasarCoordinator(QuasarCoordinatorConfig{
+		Now:       func() time.Time { return time.Now().Add(time.Duration(late.Load())) },
 		Topo:      newQuasarTestTopology(),
 		Self:      "10.0.0.19:9333",
 		Endpoints: []string{"127.0.0.1:2379"},
@@ -996,8 +1003,9 @@ func TestQuasarCoordinator_DemoteOnQuorumLossHook(t *testing.T) {
 		t.Fatalf("expected 0 demotions while healthy, got %d", got)
 	}
 
-	// Quorum loss triggers adapters.S3Coordinator.DemoteOnQuorumLoss() and steps down.
+	// Quorum lost for longer than the lease lasts: the writer steps down.
 	fk.SetFailErr(errors.New("quorum unreachable"))
+	late.Store(int64(time.Minute))
 	if _, err := c.Reconcile(ctx); !errors.Is(err, ErrQuasarQuorumLost) {
 		t.Fatalf("expected ErrQuasarQuorumLost, got %v", err)
 	}

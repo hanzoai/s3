@@ -175,8 +175,8 @@ func TestQuasarQualification_CertifiedEpochMonotonicAllocationAndConditionalPubl
 		t.Fatalf("w2 AllocateVolumeId(3) = (%d,%d,%v), want (6,8,nil) monotonic continuation", vs2, ve2, err)
 	}
 	fid2, err := w2.NextFileId(10)
-	if err != nil || fid2 != 101 {
-		t.Fatalf("w2 NextFileId(10) = (%d,%v), want (101,nil) monotonic continuation", fid2, err)
+	if err != nil || fid2 != 1+fileIDRun {
+		t.Fatalf("w2 NextFileId(10) = (%d,%v), want (%d,nil), behind the first writer's run", fid2, err, fid1+fileIDRun)
 	}
 	gen2, ep2, err := w2.CommitPlacementGeneration(ctx, 1)
 	if err != nil || gen2 != 2 || ep2 != wl2.Epoch {
@@ -196,6 +196,7 @@ func TestQuasarQualification_CertifiedEpochMonotonicAllocationAndConditionalPubl
 
 	// 5. Quorum loss: w2 MUST fail closed on both RPC and HTTP proxyWriteToLeader (503 Service Unavailable).
 	fk.SetFailErr(errors.New("quasar quorum unavailable"))
+	advance(30 * time.Second)
 	if _, err := w2.Reconcile(ctx); !errors.Is(err, ErrQuasarQuorumLost) {
 		t.Fatalf("expected ErrQuasarQuorumLost on quorum outage, got %v", err)
 	}
@@ -493,10 +494,10 @@ func TestQuasarQualification_LifecycleReconcileRollbackAndMetrics(t *testing.T) 
 	if _, _, err := c2.CommitPlacementGeneration(ctx, 3); !errors.Is(err, s3topo.ErrNotWriter) {
 		t.Fatalf("post-rollback stale c2 CommitPlacementGeneration must be rejected, got %v", err)
 	}
-	// Rolled-back c1 continues monotonically at gen=4 and fileID=51.
+	// Rolled-back c1 continues at gen=4, behind every run handed out before.
 	fidAfterRollback, err := c1.NextFileId(1)
-	if err != nil || fidAfterRollback != 51 {
-		t.Fatalf("post-rollback c1 NextFileId = (%d,%v), want (51,nil)", fidAfterRollback, err)
+	if err != nil || (fidAfterRollback-1)%fileIDRun != 0 || fidAfterRollback <= fileIDRun {
+		t.Fatalf("post-rollback c1 NextFileId = (%d,%v), want the start of a later run", fidAfterRollback, err)
 	}
 	gen4, ep4, err := c1.CommitPlacementGeneration(ctx, 3)
 	if err != nil || gen4 != 4 || ep4 != epoch3 {

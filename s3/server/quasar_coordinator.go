@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,6 +40,10 @@ const (
 	quasarStateSuffix           = "/state"
 	quasarDialTimeout           = 2 * time.Second
 	quasarRPCTimeout            = 2500 * time.Millisecond
+	// fileIDRun is how many file ids one commit reserves. They are handed out from
+	// memory, so an upload does not wait for the lease store. What a writer has not
+	// used when it stops is skipped, never given out again.
+	fileIDRun = 1 << 16
 )
 
 // CanonicalS3DataPlane returns the canonical hanzo.ai/ha DataPlaneSpec for S3
@@ -577,6 +582,11 @@ type QuasarCoordinator struct {
 
 	allocMu sync.Mutex
 
+	runMu    sync.Mutex // taken before allocMu
+	run      fileRun
+	reserved atomic.Uint64 // reservations that have ended, either way
+	runErr   error         // how the last one ended
+
 	mu                  sync.RWMutex
 	self                pb.ServerAddress
 	members             []pb.ServerAddress
@@ -585,6 +595,7 @@ type QuasarCoordinator struct {
 	activeLease         *lease.WriterLease
 	epoch               uint64
 	maxFileID           uint64
+	seenFileID          uint64 // the highest id reported from outside
 	placementGeneration uint64
 	lastErr             error
 	started             bool
@@ -594,6 +605,14 @@ type QuasarCoordinator struct {
 }
 
 var _ topology.Coordinator = (*QuasarCoordinator)(nil)
+
+// fileRun is a run of file ids committed to the shared record and not handed out
+// yet. It belongs to the epoch it was committed under: a writer of a later epoch
+// starts behind it, so an id is unique whoever hands it out and whenever.
+type fileRun struct {
+	epoch     uint64
+	next, end uint64 // next to hand out; end is past the last
+}
 
 // NewQuasarCoordinator constructs a zero-Raft Quasar master coordinator.
 func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, error) {
@@ -865,13 +884,20 @@ func (c *QuasarCoordinator) reconcileLoop(ctx context.Context) {
 	defer c.wg.Done()
 	ticker := time.NewTicker(c.renewInterval)
 	defer ticker.Stop()
+	was := c.IsWriter()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if _, err := c.Reconcile(ctx); err != nil {
-				glog.V(1).Infof("quasar coordinator reconcile: %v", err)
+			began := time.Now()
+			dec, err := c.Reconcile(ctx)
+			switch is := c.IsWriter(); {
+			case is != was:
+				glog.Warningf("master writer=%t epoch=%d after %s: %s, %v", is, c.FencingEpoch(), time.Since(began).Round(time.Millisecond), dec.Source, err)
+				was = is
+			case err != nil:
+				glog.Warningf("master lease not renewed after %s, writer=%t until %s: %v", time.Since(began).Round(time.Millisecond), is, dec.Lease.ExpiresAt.Format(time.TimeOnly), err)
 			}
 		}
 	}
@@ -915,6 +941,13 @@ func (c *QuasarCoordinator) Reconcile(ctx context.Context) (lease.Decision, erro
 		return lease.Decision{WriteAuthorized: false, Source: "stopped"}, ErrQuasarQuorumLost
 	}
 
+	if err != nil && dec.QuorumDegraded && c.standsLocked() {
+		// The store did not answer. The lease it granted still stands: nobody else can
+		// take it before it runs out, and this writer stops by itself when it does.
+		c.lastErr = err
+		return lease.Decision{Lease: *c.activeLease, WriteAuthorized: true, QuorumDegraded: true, Source: "lease-stands"},
+			fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
+	}
 	if err != nil {
 		// Fail closed on store/quorum/cert/epoch errors: revoke local writer authority.
 		c.isWriter = false
@@ -936,6 +969,15 @@ func (c *QuasarCoordinator) Reconcile(ctx context.Context) (lease.Decision, erro
 		return dec, err
 	}
 
+	if stateErr != nil && errors.Is(stateErr, ErrQuasarQuorumLost) && c.standsLocked() &&
+		dec.WriteAuthorized && dec.Lease.Epoch == c.activeLease.Epoch {
+		// Renewed, and only the shared record could not be read. This writer is the one
+		// that writes it, so it has nothing to learn from it before its next change.
+		renewed := dec.Lease
+		c.activeLease = &renewed
+		c.lastErr = stateErr
+		return dec, stateErr
+	}
 	if stateErr != nil {
 		c.isWriter = false
 		c.activeLease = nil
@@ -1104,6 +1146,11 @@ func (c *QuasarCoordinator) verifyWriteLocked() (lease.WriterLease, error) {
 	return *c.activeLease, nil
 }
 
+// standsLocked reports whether this master holds a lease that has not run out.
+func (c *QuasarCoordinator) standsLocked() bool {
+	return !c.stopped && c.isWriter && c.activeLease != nil && c.now().UTC().Before(c.activeLease.ExpiresAt)
+}
+
 func (c *QuasarCoordinator) stepDownLocked(newWriter pb.ServerAddress) {
 	c.isWriter = false
 	c.activeLease = nil
@@ -1134,7 +1181,7 @@ func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
 	if c.store != nil {
 		lrec, lerr := c.store.Get(ctx, c.leaseKey)
 		if lerr != nil {
-			c.DemoteOnQuorumLoss()
+			// This change fails. The lease ends when it runs out, not here.
 			return QuasarMasterState{}, fmt.Errorf("%w: %w: %v", topology.ErrNotWriter, ErrQuasarQuorumLost, lerr)
 		}
 		if !lrec.Exists || lrec.Lease.Node != string(selfAddr) || lrec.Lease.Epoch > wl.Epoch {
@@ -1173,8 +1220,7 @@ func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
 	for attempt := 0; attempt < maxCASAttempts; attempt++ {
 		rec, rerr := c.stateStore.Load(ctx, c.stateKey)
 		if rerr != nil {
-			c.DemoteOnQuorumLoss()
-			return QuasarMasterState{}, fmt.Errorf("%w: %v", topology.ErrNotWriter, rerr)
+			return QuasarMasterState{}, fmt.Errorf("%w: %w", topology.ErrNotWriter, rerr)
 		}
 		if rec.Exists && (rec.State.Epoch > wl.Epoch || (rec.State.Epoch == wl.Epoch && rec.State.Writer != "" && rec.State.Writer != string(selfAddr))) {
 			c.mu.Lock()
@@ -1230,10 +1276,8 @@ func (c *QuasarCoordinator) verifyAuthorityAndMutateState(
 				c.stepDownLocked(nw)
 				c.mu.Unlock()
 				c.s3Coord.DemoteOnQuorumLoss()
-			} else if errors.Is(cerr, ErrQuasarQuorumLost) {
-				c.DemoteOnQuorumLoss()
 			}
-			return QuasarMasterState{}, fmt.Errorf("%w: %v", topology.ErrNotWriter, cerr)
+			return QuasarMasterState{}, fmt.Errorf("%w: %w", topology.ErrNotWriter, cerr)
 		}
 		if ok {
 			return next, nil
@@ -1397,32 +1441,63 @@ func (c *QuasarCoordinator) AllocateVolumeId(count uint64) (start, end needle.Vo
 	return allocStart, allocEnd, nil
 }
 
-// NextFileId reserves `count` file IDs through the shared Quasar authority iff
-// this master holds an active, unfenced Quasar writer lease.
+// NextFileId hands out `count` file ids iff this master holds an active, unfenced
+// Quasar writer lease. They come from a run it committed to the shared record
+// before; only an empty run asks the store, once for everybody who waits for it.
 func (c *QuasarCoordinator) NextFileId(count uint64) (uint64, error) {
-	c.allocMu.Lock()
-	defer c.allocMu.Unlock()
-
 	if count == 0 {
 		count = 1
 	}
-	var start uint64
-	_, err := c.verifyAuthorityAndMutateState(context.Background(), func(cur QuasarMasterState) (QuasarMasterState, error) {
-		c.topo.Sequence.SetMax(cur.MaxFileID)
-		start = cur.MaxFileID + 1
-		cur.MaxFileID += count
-		return cur, nil
-	})
+	before := c.reserved.Load()
+	c.runMu.Lock()
+	defer c.runMu.Unlock()
+
+	wl, err := c.VerifyWrite()
 	if err != nil {
 		return 0, err
 	}
-	c.mu.Lock()
-	if start+count-1 > c.maxFileID {
-		c.maxFileID = start + count - 1
+	c.mu.RLock()
+	seen := c.seenFileID
+	c.mu.RUnlock()
+	if c.run.next <= seen {
+		c.run.next = min(seen+1, c.run.end)
 	}
-	c.mu.Unlock()
+	if c.run.epoch != wl.Epoch || c.run.end-c.run.next < count {
+		if c.reserved.Load() != before && c.runErr != nil {
+			return 0, c.runErr // asked for while this caller waited
+		}
+		c.runErr = c.reserveFileIDs(count)
+		c.reserved.Add(1)
+		if c.runErr != nil {
+			return 0, c.runErr
+		}
+	}
+	start := c.run.next
+	c.run.next += count
 	c.topo.Sequence.SetMax(start + count - 1)
 	return start, nil
+}
+
+// reserveFileIDs commits a fresh run of at least count file ids. What is left of the
+// old run is skipped. The caller holds runMu.
+func (c *QuasarCoordinator) reserveFileIDs(count uint64) error {
+	c.allocMu.Lock()
+	defer c.allocMu.Unlock()
+	size := max(count, fileIDRun)
+	var start uint64
+	st, err := c.verifyAuthorityAndMutateState(context.Background(), func(cur QuasarMasterState) (QuasarMasterState, error) {
+		start = cur.MaxFileID + 1
+		cur.MaxFileID += size
+		return cur, nil
+	})
+	if err != nil {
+		return err
+	}
+	c.run = fileRun{epoch: st.Epoch, next: start, end: start + size}
+	c.mu.Lock()
+	c.maxFileID = max(c.maxFileID, start+size-1)
+	c.mu.Unlock()
+	return nil
 }
 
 // ObserveMaxVolumeId raises the local volume ID allocation floor from heartbeats/recovery.
@@ -1433,9 +1508,8 @@ func (c *QuasarCoordinator) ObserveMaxVolumeId(vid needle.VolumeId) {
 // ObserveMaxFileId raises the local file ID floor from heartbeats/recovery.
 func (c *QuasarCoordinator) ObserveMaxFileId(v uint64) {
 	c.mu.Lock()
-	if v > c.maxFileID {
-		c.maxFileID = v
-	}
+	c.maxFileID = max(c.maxFileID, v)
+	c.seenFileID = max(c.seenFileID, v)
 	c.mu.Unlock()
 	c.topo.Sequence.SetMax(v)
 }

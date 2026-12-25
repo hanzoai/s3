@@ -44,7 +44,7 @@ func (ms *MasterServer) StreamAssign(server master_pb.Hanzo_StreamAssignServer) 
 }
 func (ms *MasterServer) Assign(ctx context.Context, req *master_pb.AssignRequest) (*master_pb.AssignResponse, error) {
 
-	if err := ms.requireWriterAuthority(ctx); err != nil {
+	if err := ms.requireLease(ctx); err != nil {
 		return nil, err
 	}
 
