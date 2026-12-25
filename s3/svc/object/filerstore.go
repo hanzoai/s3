@@ -1232,7 +1232,7 @@ func (f *FilerStore) uploadBytesToVolumes(ctx context.Context, filePath, bucket,
 			return nil, sum, fmt.Errorf("assign volume: %w", err)
 		}
 
-		uploadOnce := func(ar *operation.AssignResult) (*operation.UploadResult, error) {
+		uploadOnce := func(ctx context.Context, ar *operation.AssignResult) (*operation.UploadResult, error) {
 			if f.uploadFunc == nil && !f.cipher {
 				if lv := operation.LookupLocalVolume(ar.Url); lv != nil {
 					if localRes, handled, localErr := lv.WriteLocalChunk(ctx, ar.Fid, data, mimeType, md5B64, ar.Auth); handled {
@@ -1257,15 +1257,22 @@ func (f *FilerStore) uploadBytesToVolumes(ctx context.Context, filePath, bucket,
 			return uploader.UploadData(ctx, data, uploadOpt)
 		}
 
-		uploadResult, upErr := uploadOnce(assignResult)
-		if upErr != nil && fromBatch {
-			// Cached batch volume may have filled or gone read-only; drop cache
-			// and retry once with a fresh master assignment.
-			f.invalidateFidBatch(collection)
-			if _, fresh, aerr := f.assignVolumeFunc(filePath, collection)(ctx, 1, uint64(len(data))); aerr == nil {
-				assignResult = fresh
-				uploadResult, upErr = uploadOnce(assignResult)
+		// The first assignment is the one in hand; any further one is fresh from
+		// the master, as the cached batch names the volume that just refused.
+		next := assignResult
+		assign := func(ctx context.Context) (*operation.AssignResult, error) {
+			if ar := next; ar != nil {
+				next = nil
+				return ar, nil
 			}
+			f.invalidateFidBatch(collection)
+			_, fresh, err := f.assignVolumeFunc(filePath, collection)(ctx, 1, uint64(len(data)))
+			return fresh, err
+		}
+		assignResult, uploadResult, upErr := operation.UploadToVolume(ctx, len(data), assign, uploadOnce)
+		if upErr != nil && fromBatch {
+			// whatever the cached volume said, a fresh assignment is owed
+			assignResult, uploadResult, upErr = operation.UploadToVolume(ctx, len(data), assign, uploadOnce)
 		}
 		if upErr != nil {
 			return nil, sum, fmt.Errorf("upload chunk: %w", upErr)

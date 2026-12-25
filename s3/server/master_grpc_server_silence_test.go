@@ -18,7 +18,7 @@ type beatStream struct {
 }
 
 func (s *beatStream) Send(*master_pb.HeartbeatResponse) error { return nil }
-func (s *beatStream) Context() context.Context               { return context.Background() }
+func (s *beatStream) Context() context.Context                { return context.Background() }
 func (s *beatStream) Recv() (*master_pb.Heartbeat, error) {
 	if heartbeat, ok := <-s.beats; ok {
 		return heartbeat, nil

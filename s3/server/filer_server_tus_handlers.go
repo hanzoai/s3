@@ -382,27 +382,28 @@ func (fs *FilerServer) tusWriteData(ctx context.Context, session *TusSession, of
 
 		chunkData := chunkBuf[:n]
 
-		// Assign file ID from master for this sub-chunk
-		fileId, urlLocation, auth, assignErr := fs.assignNewFileInfo(ctx, so, uint64(n))
-		if assignErr != nil {
-			uploadErr = fmt.Errorf("assign volume: %w", assignErr)
-			break
-		}
-
 		// Upload to volume server using BytesReader (avoids double buffering in uploader)
-		uploadResult, uploadResultErr, _ := uploader.Upload(ctx, util.NewBytesReader(chunkData), &operation.UploadOption{
-			UploadUrl:         urlLocation,
-			Filename:          "",
-			Cipher:            fs.option.Cipher,
-			IsInputCompressed: false,
-			MimeType:          mimeType,
-			PairMap:           nil,
-			Jwt:               auth,
-		})
+		assigned, uploadResult, uploadResultErr := operation.UploadToVolume(ctx, n,
+			func(context.Context) (*operation.AssignResult, error) {
+				return fs.assignChunk(ctx, so, uint64(n))
+			},
+			func(attempt context.Context, assigned *operation.AssignResult) (*operation.UploadResult, error) {
+				result, err, _ := uploader.Upload(attempt, util.NewBytesReader(chunkData), &operation.UploadOption{
+					UploadUrl:         assigned.Url,
+					Filename:          "",
+					Cipher:            fs.option.Cipher,
+					IsInputCompressed: false,
+					MimeType:          mimeType,
+					PairMap:           nil,
+					Jwt:               assigned.Auth,
+				})
+				return result, err
+			})
 		if uploadResultErr != nil {
 			uploadErr = fmt.Errorf("upload data: %w", uploadResultErr)
 			break
 		}
+		fileId := assigned.Fid
 
 		// Create chunk info and save it
 		chunk := &TusChunkInfo{

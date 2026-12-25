@@ -351,45 +351,35 @@ func (fs *FilerServer) saveMetaData(ctx context.Context, r *http.Request, fileNa
 func (fs *FilerServer) saveAsChunk(ctx context.Context, so *operation.StorageOption) filer.SaveDataAsChunkFunctionType {
 
 	return func(reader io.Reader, name string, offset int64, tsNs int64, expectedDataSize uint64) (*filer_pb.FileChunk, error) {
-		var fileId string
-		var uploadResult *operation.UploadResult
-
-		err := util.Retry("saveAsChunk", func() error {
-			// assign one file id for one chunk
-			assignedFileId, urlLocation, auth, assignErr := fs.assignNewFileInfo(ctx, so, expectedDataSize)
-			if assignErr != nil {
-				return assignErr
-			}
-
-			fileId = assignedFileId
-
-			// upload the chunk to the volume server
-			uploadOption := &operation.UploadOption{
-				UploadUrl:         urlLocation,
-				Filename:          name,
-				Cipher:            fs.option.Cipher,
-				IsInputCompressed: false,
-				MimeType:          "",
-				PairMap:           nil,
-				Jwt:               auth,
-			}
-
-			uploader, uploaderErr := operation.NewUploader()
-			if uploaderErr != nil {
-				return uploaderErr
-			}
-
-			var uploadErr error
-			uploadCtx := context.WithoutCancel(ctx)
-			uploadResult, uploadErr, _ = uploader.Upload(uploadCtx, reader, uploadOption)
-			if uploadErr != nil {
-				return uploadErr
-			}
-			return nil
-		})
+		data, err := io.ReadAll(reader)
+		if err != nil {
+			return nil, fmt.Errorf("read input: %w", err)
+		}
+		uploader, err := operation.NewUploader()
 		if err != nil {
 			return nil, err
 		}
+
+		assigned, uploadResult, err := operation.UploadToVolume(context.WithoutCancel(ctx), len(data),
+			func(context.Context) (*operation.AssignResult, error) {
+				return fs.assignChunk(ctx, so, expectedDataSize)
+			},
+			func(attempt context.Context, assigned *operation.AssignResult) (*operation.UploadResult, error) {
+				// upload the chunk to the volume server
+				return uploader.UploadData(attempt, data, &operation.UploadOption{
+					UploadUrl:         assigned.Url,
+					Filename:          name,
+					Cipher:            fs.option.Cipher,
+					IsInputCompressed: false,
+					MimeType:          "",
+					PairMap:           nil,
+					Jwt:               assigned.Auth,
+				})
+			})
+		if err != nil {
+			return nil, err
+		}
+		fileId := assigned.Fid
 
 		return uploadResult.ToPbFileChunk(fileId, offset, tsNs), nil
 	}

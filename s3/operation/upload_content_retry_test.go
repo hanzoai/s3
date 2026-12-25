@@ -15,14 +15,14 @@ import (
 	"hanzo.ai/s3/s3/security"
 )
 
-func TestUploadRetryStopsWhenSameVolumeDegraded(t *testing.T) {
+func TestUploadRetryNeverResendsToAnUnavailableVolume(t *testing.T) {
 	var hits atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "replica breaker open: volume 1695 replica 10.0.0.235:8080 temporarily unavailable",
+			"error": "replica breaker open: volume 1695 replica 192.0.2.1:8080 temporarily unavailable",
 		})
 	}))
 	defer srv.Close()
@@ -55,13 +55,13 @@ func TestUploadRetryStopsWhenSameVolumeDegraded(t *testing.T) {
 	if !strings.Contains(uploadErr.Error(), "still unavailable") && !strings.Contains(uploadErr.Error(), "replica breaker open") {
 		t.Fatalf("unexpected upload error: %v", uploadErr)
 	}
-	// First attempt tries upload and fails with "replica breaker open" on vol 1695;
-	// second assign returns the same vol 1695 and fails fast BEFORE issuing a 2nd HTTP POST.
-	if assignCount != 2 {
-		t.Fatalf("expected 2 assigns before aborting degraded volume loop, got %d", assignCount)
+	// Further assignments of the same volume are not sent to it again; the upload
+	// gives up once it has had its share of tries.
+	if assignCount != maxUploadTries {
+		t.Fatalf("assigns = %d, want %d", assignCount, maxUploadTries)
 	}
 	if gotHits := hits.Load(); gotHits != 1 {
-		t.Fatalf("expected 1 HTTP upload attempt (second aborted pre-POST), got %d", gotHits)
+		t.Fatalf("expected 1 HTTP upload attempt, got %d", gotHits)
 	}
 }
 
@@ -71,7 +71,7 @@ func TestUploadRetryStopsWhenSameVolumeDegraded(t *testing.T) {
 func TestUploadDataFastFailsOnStoragePressureWithoutRetries(t *testing.T) {
 	for _, errMsg := range []string{
 		"failed to write to local disk: volume 1695 is read only",
-		"replica breaker open: volume 1695 replica 10.0.0.235:8080 temporarily unavailable",
+		"replica breaker open: volume 1695 replica 192.0.2.1:8080 temporarily unavailable",
 		"write /data: no space left on device",
 		"durability threshold not met for volume 1695: have 0 remote replicas + 1 local, require 2 copies",
 	} {
@@ -203,7 +203,7 @@ func TestUploadContentNoHiddenInnerRetryWhenMaxAttemptsOne(t *testing.T) {
 func TestIsStoragePressureOrBreakerErrClassification(t *testing.T) {
 	for _, msg := range []string{
 		"failed to write to local disk: volume 1695 is read only",
-		"replica breaker open: volume 1695 replica 10.0.0.235:8080 temporarily unavailable",
+		"replica breaker open: volume 1695 replica 192.0.2.1:8080 temporarily unavailable",
 		"write /data: no space left on device",
 		"durability threshold not met for volume 42",
 		"insufficient writable replicas for volume 42",

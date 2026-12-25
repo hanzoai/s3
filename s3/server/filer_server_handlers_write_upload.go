@@ -186,10 +186,7 @@ func (fs *FilerServer) doUpload(ctx context.Context, urlLocation string, limited
 		return nil, err, []byte{}
 	}
 
-	// Use a context that ignores cancellation from the request context
-	uploadCtx := context.WithoutCancel(ctx)
-
-	uploadResult, err, data := uploader.Upload(uploadCtx, limitedReader, uploadOption)
+	uploadResult, err, data := uploader.Upload(ctx, limitedReader, uploadOption)
 	if uploadResult != nil && uploadResult.RetryCount > 0 {
 		stats.FilerHandlerCounter.WithLabelValues(stats.ChunkUploadRetry).Add(float64(uploadResult.RetryCount))
 	}
@@ -198,44 +195,35 @@ func (fs *FilerServer) doUpload(ctx context.Context, urlLocation string, limited
 
 func (fs *FilerServer) dataToChunkWithSSE(ctx context.Context, r *http.Request, fileName, contentType string, data []byte, chunkOffset int64, so *operation.StorageOption) ([]*filer_pb.FileChunk, error) {
 	dataReader := util.NewBytesReader(data)
+	chunkMd5 := md5.Sum(data)
+	chunkMd5B64 := base64.StdEncoding.EncodeToString(chunkMd5[:])
 
-	// retry to assign a different file id
-	var fileId, urlLocation string
-	var auth security.EncodedJwt
-	var uploadErr error
-	var uploadResult *operation.UploadResult
 	var failedFileChunks []*filer_pb.FileChunk
 
-	err := util.RetryCtx(ctx, "filerDataToChunk", func() error {
-		// assign one file id for one chunk
-		fileId, urlLocation, auth, uploadErr = fs.assignNewFileInfo(ctx, so, uint64(len(data)))
-		if uploadErr != nil {
-			glog.V(4).InfofCtx(ctx, "retry later due to assign error: %v", uploadErr)
-			stats.FilerHandlerCounter.WithLabelValues(stats.ChunkAssignRetry).Inc()
-			return uploadErr
-		}
-		chunkMd5 := md5.Sum(data)
-		chunkMd5B64 := base64.StdEncoding.EncodeToString(chunkMd5[:])
-		// upload the chunk to the volume server
-		uploadResult, uploadErr, _ = fs.doUpload(ctx, urlLocation, dataReader, fileName, contentType, nil, auth, chunkMd5B64)
-		if uploadErr != nil {
-			glog.V(4).InfofCtx(ctx, "retry later due to upload error: %v", uploadErr)
-			stats.FilerHandlerCounter.WithLabelValues(stats.ChunkDoUploadRetry).Inc()
-			fid, _ := filer_pb.ToFileIdObject(fileId)
-			fileChunk := filer_pb.FileChunk{
-				FileId: fileId,
-				Offset: chunkOffset,
-				Fid:    fid,
+	// The chunk is written to the end even if the request is cancelled.
+	assigned, uploadResult, err := operation.UploadToVolume(context.WithoutCancel(ctx), len(data),
+		func(context.Context) (*operation.AssignResult, error) {
+			return fs.assignChunk(ctx, so, uint64(len(data)))
+		},
+		func(attempt context.Context, assigned *operation.AssignResult) (*operation.UploadResult, error) {
+			// upload the chunk to the volume server
+			result, uploadErr, _ := fs.doUpload(attempt, assigned.Url, dataReader, fileName, contentType, nil, assigned.Auth, chunkMd5B64)
+			if uploadErr != nil {
+				stats.FilerHandlerCounter.WithLabelValues(stats.ChunkDoUploadRetry).Inc()
+				fid, _ := filer_pb.ToFileIdObject(assigned.Fid)
+				failedFileChunks = append(failedFileChunks, &filer_pb.FileChunk{
+					FileId: assigned.Fid,
+					Offset: chunkOffset,
+					Fid:    fid,
+				})
 			}
-			failedFileChunks = append(failedFileChunks, &fileChunk)
-			return uploadErr
-		}
-		return nil
-	})
+			return result, uploadErr
+		})
 	if err != nil {
 		glog.ErrorfCtx(ctx, "upload error: %v", err)
 		return failedFileChunks, err
 	}
+	fileId := assigned.Fid
 
 	// if last chunk exhausted the reader exactly at the border
 	if uploadResult.Size == 0 {

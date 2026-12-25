@@ -240,7 +240,10 @@ func replicatedWriteWithLocations(ctx context.Context, s *storage.Store, remoteL
 				breaker.LogFailure(volumeId, location.Url, err)
 				return err
 			}
-			_, err = uploader.UploadData(opCtx, n.Data, uploadOption)
+			// a silent peer must not hold the write open
+			sendCtx, cancel := context.WithTimeout(opCtx, operation.ReplicaTimeout(len(n.Data)))
+			defer cancel()
+			_, err = uploader.UploadData(sendCtx, n.Data, uploadOption)
 			if err != nil {
 				if errors.Is(err, context.Canceled) && ctx.Err() == nil {
 					// Sibling replica failed first and cancelled opCtx; release any

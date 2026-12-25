@@ -77,6 +77,17 @@ func (fs *FilerServer) assignNewFileInfo(ctx context.Context, so *operation.Stor
 	return
 }
 
+// assignChunk is assignNewFileInfo as operation.UploadToVolume takes it, with the
+// upload URL as the assigned Url.
+func (fs *FilerServer) assignChunk(ctx context.Context, so *operation.StorageOption, expectedDataSize uint64) (*operation.AssignResult, error) {
+	fileId, urlLocation, auth, err := fs.assignNewFileInfo(ctx, so, expectedDataSize)
+	if err != nil {
+		stats.FilerHandlerCounter.WithLabelValues(stats.ChunkAssignRetry).Inc()
+		return nil, err
+	}
+	return &operation.AssignResult{Fid: fileId, Url: urlLocation, Auth: auth}, nil
+}
+
 func (fs *FilerServer) PostHandler(w http.ResponseWriter, r *http.Request, contentLength int64) {
 	ctx := r.Context()
 

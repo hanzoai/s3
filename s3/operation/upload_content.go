@@ -107,6 +107,10 @@ var uploadRetryableAssignErrList = []string{
 	"transport",
 	"is read only",
 	"replica breaker open",
+	"durability threshold not met",
+	"insufficient writable replicas",
+	"replicating lookup",
+	"failed to write to replicas",
 	"failed to write to local disk",
 	"Volume Size ",
 }
@@ -151,15 +155,8 @@ func NewUploaderWithHttpClient(httpClient HTTPClient) *Uploader {
 	}
 }
 
-type errSameVolumeDegraded struct {
-	err error
-}
-
-func (e errSameVolumeDegraded) Error() string { return e.err.Error() }
-func (e errSameVolumeDegraded) Unwrap() error { return e.err }
-
-// maxDegradedVolumeRetries caps how many distinct degraded/read-only volumes
-// UploadWithRetry will attempt before failing fast under cluster-wide storage pressure.
+// maxDegradedVolumeRetries caps how many distinct full or read-only volumes an
+// upload tries before it fails under cluster-wide storage pressure.
 const maxDegradedVolumeRetries = 2
 
 func (uploader *Uploader) uploadWithRetryData(assignFn func() (fileId string, host string, auth security.EncodedJwt, err error), uploadOption *UploadOption, genFileUrlFn func(host, fileId string) string, data []byte) (fileId string, uploadResult *UploadResult, err error) {
@@ -167,69 +164,29 @@ func (uploader *Uploader) uploadWithRetryData(assignFn func() (fileId string, ho
 }
 
 func (uploader *Uploader) uploadWithRetryDataCtx(ctx context.Context, assignFn func() (fileId string, host string, auth security.EncodedJwt, err error), uploadOption *UploadOption, genFileUrlFn func(host, fileId string) string, data []byte) (fileId string, uploadResult *UploadResult, err error) {
-	failedVids := make(map[string]struct{})
-	doUploadFunc := func() error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		var host string
-		var auth security.EncodedJwt
-		fileId, host, auth, err = assignFn()
-		if err != nil {
-			return err
-		}
-		vid, _, _ := strings.Cut(fileId, ",")
-
-		// Replicating into a previously failed degraded/read-only volume only
-		// multiplies churn; fail fast so the caller isn't amplified.
-		if vid != "" {
-			if _, seen := failedVids[vid]; seen {
-				return errSameVolumeDegraded{err: fmt.Errorf("volume %s replica still unavailable", vid)}
-			}
-		}
-
-		uploadOption.UploadUrl = genFileUrlFn(host, fileId)
-		uploadOption.Jwt = auth
-
-		uploadResult, err = uploader.retriedUploadData(ctx, data, uploadOption)
-		if err != nil && IsStoragePressureError(err) {
-			if vid != "" {
-				failedVids[vid] = struct{}{}
-			}
-			// If multiple distinct volumes are hitting storage pressure or
-			// durability failures, fail fast instead of amplifying across the cluster.
-			if len(failedVids) >= maxDegradedVolumeRetries {
-				return errSameVolumeDegraded{err: err}
-			}
-		}
-		return err
+	assign := func(context.Context) (*AssignResult, error) {
+		fid, host, auth, assignErr := assignFn()
+		fileId = fid
+		return &AssignResult{Fid: fid, Url: host, Auth: auth}, assignErr
+	}
+	upload := func(attempt context.Context, assigned *AssignResult) (*UploadResult, error) {
+		uploadOption.UploadUrl = genFileUrlFn(assigned.Url, assigned.Fid)
+		uploadOption.Jwt = assigned.Auth
+		return uploader.retriedUploadData(attempt, data, uploadOption)
 	}
 
 	if uploadOption.RetryForever {
-		err = util.RetryUntilCtx(ctx, "uploadWithRetryForever", doUploadFunc, func(err error) (shouldContinue bool) {
+		err = util.RetryUntilCtx(ctx, "uploadWithRetryForever", func() (tryErr error) {
+			// nothing is remembered: every volume may come back
+			_, uploadResult, _, tryErr = newVolumeSearch().try(ctx, len(data), assign, upload)
+			return tryErr
+		}, func(err error) (shouldContinue bool) {
 			glog.V(0).Infof("upload content: %v", err)
 			return ctx.Err() == nil
 		})
-	} else {
-		err = util.MultiRetryIfCtx(ctx, "uploadWithRetry", func(retryErr error) bool {
-			var degraded errSameVolumeDegraded
-			if errors.As(retryErr, &degraded) {
-				return false
-			}
-			msg := retryErr.Error()
-			for _, pattern := range uploadRetryableAssignErrList {
-				if strings.Contains(msg, pattern) {
-					return true
-				}
-			}
-			return false
-		}, doUploadFunc)
-		var degraded errSameVolumeDegraded
-		if errors.As(err, &degraded) {
-			err = degraded.err
-		}
+		return
 	}
-
+	_, uploadResult, err = UploadToVolume(ctx, len(data), assign, upload)
 	return
 }
 
@@ -676,7 +633,7 @@ func (uploader *Uploader) doUploadRequest(ctx context.Context, req *http.Request
 	}
 	if post_err != nil {
 		stats.UploadErrorCounter.WithLabelValues("0").Inc()
-		return nil, fmt.Errorf("upload %s %d bytes to %v: %v", option.Filename, originalDataSize, option.UploadUrl, post_err)
+		return nil, fmt.Errorf("upload %s %d bytes to %v: %w", option.Filename, originalDataSize, option.UploadUrl, post_err)
 	}
 	// print("-")
 

@@ -181,66 +181,49 @@ uploadLoop:
 				wg.Done()
 			}()
 
-			// Assign volume for this chunk
-			_, assignResult, assignErr := opt.AssignFunc(uploadCtx, 1, uint64(size))
-			if assignErr != nil {
-				uploadErrLock.Lock()
-				if uploadErr == nil {
-					uploadErr = fmt.Errorf("assign volume: %w", assignErr)
-				}
-				uploadErrLock.Unlock()
-				cancelUploads()
-				return
-			}
-
-			// Upload chunk data
-			uploadUrl := fmt.Sprintf("http://%s/%s", assignResult.Url, assignResult.Fid)
-
-			// Use per-assignment JWT if present, otherwise fall back to the original JWT
-			// This is critical for secured clusters where each volume assignment has its own JWT
-			jwt := opt.Jwt
-			if assignResult.Auth != "" {
-				jwt = assignResult.Auth
-			}
-
 			// Calculate MD5 for the chunk
 			chunkMd5 := md5.Sum(buf.Bytes())
 			chunkMd5B64 := base64.StdEncoding.EncodeToString(chunkMd5[:])
 
-			uploadOption := &UploadOption{
-				UploadUrl:         uploadUrl,
-				Cipher:            opt.Cipher,
-				IsInputCompressed: false,
-				MimeType:          opt.MimeType,
-				PairMap:           nil,
-				Jwt:               jwt,
-				Md5:               chunkMd5B64,
-			}
-
-			var uploadResult *UploadResult
-			var uploadResultErr error
-
-			// Use mock upload function if provided (for testing), otherwise use real uploader
-			if opt.UploadFunc != nil {
-				uploadResult, uploadResultErr = opt.UploadFunc(uploadCtx, buf.Bytes(), uploadOption)
-			} else {
-				uploader, uploaderErr := NewUploader()
-				if uploaderErr != nil {
-					uploadErrLock.Lock()
-					if uploadErr == nil {
-						uploadErr = fmt.Errorf("create uploader: %w", uploaderErr)
-					}
-					uploadErrLock.Unlock()
-					cancelUploads()
-					return
+			assign := func(ctx context.Context) (*AssignResult, error) {
+				_, assigned, err := opt.AssignFunc(ctx, 1, uint64(size))
+				if err != nil {
+					return nil, fmt.Errorf("assign volume: %w", err)
 				}
-				uploadResult, uploadResultErr = uploader.UploadData(uploadCtx, buf.Bytes(), uploadOption)
+				return assigned, nil
+			}
+			upload := func(ctx context.Context, assigned *AssignResult) (*UploadResult, error) {
+				// Use per-assignment JWT if present, otherwise fall back to the original JWT
+				// This is critical for secured clusters where each volume assignment has its own JWT
+				jwt := opt.Jwt
+				if assigned.Auth != "" {
+					jwt = assigned.Auth
+				}
+				uploadOption := &UploadOption{
+					UploadUrl:         fmt.Sprintf("http://%s/%s", assigned.Url, assigned.Fid),
+					Cipher:            opt.Cipher,
+					IsInputCompressed: false,
+					MimeType:          opt.MimeType,
+					PairMap:           nil,
+					Jwt:               jwt,
+					Md5:               chunkMd5B64,
+				}
+				// Use mock upload function if provided (for testing), otherwise use real uploader
+				if opt.UploadFunc != nil {
+					return opt.UploadFunc(ctx, buf.Bytes(), uploadOption)
+				}
+				uploader, err := NewUploader()
+				if err != nil {
+					return nil, fmt.Errorf("create uploader: %w", err)
+				}
+				return uploader.UploadData(ctx, buf.Bytes(), uploadOption)
 			}
 
-			if uploadResultErr != nil {
+			assignResult, uploadResult, err := UploadToVolume(uploadCtx, int(size), assign, upload)
+			if err != nil {
 				uploadErrLock.Lock()
 				if uploadErr == nil {
-					uploadErr = fmt.Errorf("upload chunk: %w", uploadResultErr)
+					uploadErr = fmt.Errorf("upload chunk: %w", err)
 				}
 				uploadErrLock.Unlock()
 				cancelUploads()
