@@ -47,6 +47,16 @@ func newVolumeSearch() *volumeSearch {
 	return &volumeSearch{full: map[string]bool{}, failed: map[string]bool{}, down: map[string]bool{}}
 }
 
+// serverOf is the host:port of an assignment's Url, which is either that already
+// or the whole upload address of one file.
+func serverOf(url string) string {
+	if _, rest, found := strings.Cut(url, "://"); found {
+		url = rest
+	}
+	server, _, _ := strings.Cut(url, "/")
+	return server
+}
+
 // try assigns once and uploads to what was assigned. again reports whether
 // another volume may fare better.
 func (s *volumeSearch) try(ctx context.Context, size int,
@@ -60,7 +70,7 @@ func (s *volumeSearch) try(ctx context.Context, size int,
 	switch {
 	case s.full[vid]:
 		return nil, nil, false, fmt.Errorf("volume %s still unavailable: %w", vid, s.last)
-	case s.failed[vid] || s.down[assigned.Url]:
+	case s.failed[vid] || s.down[serverOf(assigned.Url)]:
 		return nil, nil, true, fmt.Errorf("volume %s still unavailable: %w", vid, s.last)
 	}
 
@@ -82,7 +92,7 @@ func (s *volumeSearch) try(ctx context.Context, size int,
 		s.full[vid] = true
 		return nil, nil, len(s.full) < maxDegradedVolumeRetries, err
 	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unsent):
-		s.failed[vid], s.down[assigned.Url] = true, true
+		s.failed[vid], s.down[serverOf(assigned.Url)] = true, true
 		return nil, nil, true, err
 	}
 	s.failed[vid] = true
