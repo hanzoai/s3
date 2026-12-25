@@ -734,6 +734,13 @@ func (l *DiskLocation) CheckDiskSpace(config stats.DiskIOProbeConfig) {
 			l.isDiskUnavailable.Store(false)
 			stats.VolumeServerDiskErrorGauge.WithLabelValues(l.Directory, "error").Set(0)
 		}
+		// A disk that did not answer carries no reading: its zeros mean unknown,
+		// not full. Counted as a reading they would turn every volume read-only
+		// and enter the growth rate, so the last assessment stands.
+		if s.All == 0 {
+			glog.Warningf("dir %s: no free space reading, keeping tier %s: %s", dir, l.PressureTier(), s.Error)
+			return
+		}
 		available := l.MinFreeSpace.AvailableSpace(s.Free, s.All)
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "all").Set(float64(s.All))
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "used").Set(float64(s.Used))
