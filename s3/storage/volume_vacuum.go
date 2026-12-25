@@ -527,12 +527,11 @@ func (v *Volume) makeupDiff(newDatFileName, newIdxFileName, oldDatFileName, oldI
 				v.checkReadWriteError(err)
 				return fmt.Errorf("ReadNeedleBlob %s key %d offset %d size %d failed: %w", oldDatFile.Name(), key, increIdxEntry.offset.ToActualOffset(), increIdxEntry.size, err)
 			}
-			dstDatBackend.Write(needleBytes)
+			if _, err = dstDatBackend.Write(needleBytes); err != nil {
+				return fmt.Errorf("cannot write needle %s: %w", dst.Name(), err)
+			}
 			// The volume is locked here: charge the pace, never wait for it.
 			v.lastCompactPace.Charge(int64(len(needleBytes)))
-			if err := dstDatBackend.Sync(); err != nil {
-				return fmt.Errorf("cannot sync needle %s: %v", dstDatBackend.File.Name(), err)
-			}
 			util.Uint32toBytes(idxEntryBytes[8:12], uint32(offset/NeedlePaddingSize))
 		} else { //deleted needle
 			//fakeDelNeedle's default Data field is nil
@@ -560,6 +559,12 @@ func (v *Volume) makeupDiff(newDatFileName, newIdxFileName, oldDatFileName, oldI
 		if err != nil {
 			return fmt.Errorf("cannot write indexfile %s: %v", newIdxFileName, err)
 		}
+	}
+
+	// One flush for all that was added: nothing is swapped before the commit
+	// marker, and this and the .cpx flush above both come before it.
+	if err = dstDatBackend.Sync(); err != nil {
+		return fmt.Errorf("sync dat %s: %w", newDatFileName, err)
 	}
 
 	return v.tmpNm.DoOffsetLoading(v, idx, uint64(idxSize)/NeedleMapEntrySize)
