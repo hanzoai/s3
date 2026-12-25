@@ -218,7 +218,7 @@ func TestCompactVolumeFilesOffline(t *testing.T) {
 	v.Close()
 
 	store := &Store{}
-	if err := store.CompactVolumeFiles(needle.VolumeId(1), "", location, NeedleMapInMemory, 0, 0, 0); err != nil {
+	if err := store.CompactVolumeFiles(needle.VolumeId(1), "", location, NeedleMapInMemory, 0, 0, nil); err != nil {
 		t.Fatalf("CompactVolumeFiles: %v", err)
 	}
 

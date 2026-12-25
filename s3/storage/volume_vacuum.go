@@ -57,9 +57,9 @@ func (v *Volume) garbageLevel() float64 {
 }
 
 type CompactOptions struct {
-	PreallocateBytes  int64
-	MaxBytesPerSecond int64
-	ProgressCallback  ProgressFunc
+	PreallocateBytes int64
+	Pace             *util.Pace // shared with every other writer at this pace; nil is unlimited
+	ProgressCallback ProgressFunc
 
 	// internal state settings
 	srcDatPath  string
@@ -93,6 +93,7 @@ func (v *Volume) CompactByVolumeData(opts *CompactOptions) error {
 
 	v.lastCompactIndexOffset = v.IndexFileSize()
 	v.lastCompactRevision = v.SuperBlock.CompactionRevision
+	v.lastCompactPace = opts.Pace
 	glog.V(3).Infof("creating copies for volume %d ,last offset %d...", v.Id, v.lastCompactIndexOffset)
 	if v.DataBackend == nil {
 		return fmt.Errorf("volume %d backend is empty remote:%v", v.Id, v.HasRemoteFile())
@@ -135,6 +136,7 @@ func (v *Volume) CompactByIndex(opts *CompactOptions) error {
 
 	v.lastCompactIndexOffset = v.IndexFileSize()
 	v.lastCompactRevision = v.SuperBlock.CompactionRevision
+	v.lastCompactPace = opts.Pace
 	glog.V(3).Infof("creating copies for volume %d ...", v.Id)
 	if v.DataBackend == nil {
 		return fmt.Errorf("volume %d backend is empty remote:%v", v.Id, v.HasRemoteFile())
@@ -526,6 +528,8 @@ func (v *Volume) makeupDiff(newDatFileName, newIdxFileName, oldDatFileName, oldI
 				return fmt.Errorf("ReadNeedleBlob %s key %d offset %d size %d failed: %w", oldDatFile.Name(), key, increIdxEntry.offset.ToActualOffset(), increIdxEntry.size, err)
 			}
 			dstDatBackend.Write(needleBytes)
+			// The volume is locked here: charge the pace, never wait for it.
+			v.lastCompactPace.Charge(int64(len(needleBytes)))
 			if err := dstDatBackend.Sync(); err != nil {
 				return fmt.Errorf("cannot sync needle %s: %v", dstDatBackend.File.Name(), err)
 			}
@@ -551,6 +555,7 @@ func (v *Volume) makeupDiff(newDatFileName, newIdxFileName, oldDatFileName, oldI
 			return fmt.Errorf("cannot seek end of indexfile %s: %v",
 				newIdxFileName, err)
 		}
+		v.lastCompactPace.Charge(int64(len(idxEntryBytes)))
 		_, err = idx.Write(idxEntryBytes)
 		if err != nil {
 			return fmt.Errorf("cannot write indexfile %s: %v", newIdxFileName, err)
@@ -570,31 +575,38 @@ type VolumeFileScanner4Vacuum struct {
 	pace       *compactPace
 }
 
-// compactSyncBytes is how much of a compacted copy may wait in memory. Synced only
+// compactSyncBytes is the most of a compacted copy that may wait in memory. Synced only
 // at its end, a copy hands the disk gigabytes at once, and every other fsync on
 // that disk waits for them.
 const compactSyncBytes = 32 << 20
 
-// compactPace holds a copy to its bytes per second and syncs it as it grows.
+// compactPace holds a copy to the pace and syncs it as it grows.
 type compactPace struct {
 	dst       backend.BackendStorageFile
-	throttler *util.WriteThrottler
+	pace      *util.Pace
+	syncEvery int64
 	unsynced  int64
 }
 
-func newCompactPace(dst backend.BackendStorageFile, bytesPerSecond int64) *compactPace {
-	return &compactPace{dst: dst, throttler: util.NewWriteThrottler(bytesPerSecond)}
+// A paced copy is synced every second of its pace at the latest, so that a flush
+// hands the disk no more than the pace allows in a second.
+func newCompactPace(dst backend.BackendStorageFile, pace *util.Pace) *compactPace {
+	syncEvery := int64(compactSyncBytes)
+	if rate := pace.Rate(); rate > 0 {
+		syncEvery = min(syncEvery, rate)
+	}
+	return &compactPace{dst: dst, pace: pace, syncEvery: syncEvery}
 }
 
 // wrote is called after each needle with the bytes it took.
 func (p *compactPace) wrote(n int64) error {
-	if p.unsynced += n; p.unsynced >= compactSyncBytes {
+	if p.unsynced += n; p.unsynced >= p.syncEvery {
 		if err := p.dst.Sync(); err != nil {
 			return fmt.Errorf("cannot sync compacted copy: %w", err)
 		}
 		p.unsynced = 0
 	}
-	p.throttler.MaybeSlowdown(n)
+	p.pace.Wait(n)
 	return nil
 }
 
@@ -648,7 +660,7 @@ func (v *Volume) copyDataAndGenerateIndexFile(opts *CompactOptions) (err error) 
 		now:        uint64(time.Now().Unix()),
 		nm:         nm,
 		dstBackend: dst,
-		pace:       newCompactPace(dst, opts.MaxBytesPerSecond),
+		pace:       newCompactPace(dst, opts.Pace),
 	}
 	err = ScanVolumeFile(v.dir, v.Collection, v.Id, v.needleMapKind, scanner)
 	if err != nil {
@@ -656,7 +668,18 @@ func (v *Volume) copyDataAndGenerateIndexFile(opts *CompactOptions) (err error) 
 		return err
 	}
 
-	return nm.SaveToIdx(opts.destIdxPath)
+	if err = nm.SaveToIdx(opts.destIdxPath); err != nil {
+		return err
+	}
+	waitForIndex(opts)
+	return nil
+}
+
+// waitForIndex counts the compacted index against the pace.
+func waitForIndex(opts *CompactOptions) {
+	if stat, err := os.Stat(opts.destIdxPath); err == nil {
+		opts.Pace.Wait(stat.Size())
+	}
 }
 
 func (v *Volume) copyDataBasedOnIndexFile(opts *CompactOptions) (err error) {
@@ -698,7 +721,7 @@ func (v *Volume) copyDataBasedOnIndexFile(opts *CompactOptions) (err error) {
 		return fmt.Errorf("failed to write superblock: %v", err)
 	}
 
-	pace := newCompactPace(dstDatBackend, opts.MaxBytesPerSecond)
+	pace := newCompactPace(dstDatBackend, opts.Pace)
 	var (
 		skippedNeedles   int
 		skippedDataBytes uint64
@@ -791,6 +814,7 @@ func (v *Volume) copyDataBasedOnIndexFile(opts *CompactOptions) (err error) {
 	if err != nil {
 		return err
 	}
+	waitForIndex(opts)
 
 	indexFile, err := os.OpenFile(opts.destIdxPath, os.O_RDWR|os.O_CREATE, 0644)
 	if err != nil {

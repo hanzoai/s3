@@ -49,8 +49,8 @@ type VolumeServer struct {
 	FixJpgOrientation             bool
 	ReadMode                      string
 	AllowUntrustedRemoteEndpoints bool
-	compactionBytePerSecond       int64
-	maintenanceBytePerSecond      int64
+	compactionPace                *util.Pace // one for all compactions and their commits
+	maintenancePace               *util.Pace // one for all maintenance copies
 	metricsAddress                string
 	metricsIntervalSec            int
 	fileSizeLimitBytes            int64
@@ -100,8 +100,8 @@ func NewVolumeServer(adminMux, publicMux *http.ServeMux, ip string,
 		FixJpgOrientation:             fixJpgOrientation,
 		ReadMode:                      readMode,
 		grpcDialOption:                security.LoadClientTLS(util.GetViper(), "grpc.volume"),
-		compactionBytePerSecond:       int64(compactionMBPerSecond) * 1024 * 1024,
-		maintenanceBytePerSecond:      int64(maintenanceMBPerSecond) * 1024 * 1024,
+		compactionPace:                util.NewPace(int64(compactionMBPerSecond) * 1024 * 1024),
+		maintenancePace:               util.NewPace(int64(maintenanceMBPerSecond) * 1024 * 1024),
 		fileSizeLimitBytes:            int64(fileSizeLimitMB) * 1024 * 1024,
 		isHeartbeating:                true,
 		stopChan:                      make(chan bool),

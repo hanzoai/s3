@@ -7,6 +7,7 @@ import (
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/storage/needle"
+	"hanzo.ai/s3/s3/util"
 )
 
 func (s *Store) CheckCompactVolume(volumeId needle.VolumeId) (float64, error) {
@@ -17,15 +18,15 @@ func (s *Store) CheckCompactVolume(volumeId needle.VolumeId) (float64, error) {
 	return 0, fmt.Errorf("volume id %d is not found during check compact", volumeId)
 }
 
-func (s *Store) CompactVolume(vid needle.VolumeId, preallocate int64, compactionBytePerSecond int64, progressFn ProgressFunc) error {
+func (s *Store) CompactVolume(vid needle.VolumeId, preallocate int64, pace *util.Pace, progressFn ProgressFunc) error {
 	if v := s.findVolume(vid); v != nil {
 		if err := ensureCompactVolumeSpace(v, preallocate); err != nil {
 			return err
 		}
 		return v.CompactByIndex(&CompactOptions{
-			PreallocateBytes:  preallocate,
-			MaxBytesPerSecond: compactionBytePerSecond,
-			ProgressCallback:  progressFn,
+			PreallocateBytes: preallocate,
+			Pace:             pace,
+			ProgressCallback: progressFn,
 		})
 	}
 	return fmt.Errorf("volume id %d is not found during compact", vid)
@@ -79,7 +80,7 @@ func ensureCompactVolumeSpace(v *Volume, preallocate int64) error {
 	return nil
 }
 
-func (s *Store) CompactVolumeFiles(vid needle.VolumeId, collection string, location *DiskLocation, needleMapKind NeedleMapKind, ldbTimeout int64, preallocate int64, compactionBytePerSecond int64) (err error) {
+func (s *Store) CompactVolumeFiles(vid needle.VolumeId, collection string, location *DiskLocation, needleMapKind NeedleMapKind, ldbTimeout int64, preallocate int64, pace *util.Pace) (err error) {
 	if location == nil {
 		return fmt.Errorf("volume %d compaction location is nil", vid)
 	}
@@ -103,8 +104,8 @@ func (s *Store) CompactVolumeFiles(vid needle.VolumeId, collection string, locat
 	}
 
 	if err := tempVolume.CompactByIndex(&CompactOptions{
-		PreallocateBytes:  preallocate,
-		MaxBytesPerSecond: compactionBytePerSecond,
+		PreallocateBytes: preallocate,
+		Pace:             pace,
 	}); err != nil {
 		if cleanupErr := tempVolume.cleanupCompact(); cleanupErr != nil {
 			return fmt.Errorf("compact volume %d: %v (cleanup failed: %v)", vid, err, cleanupErr)

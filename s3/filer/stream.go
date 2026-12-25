@@ -170,7 +170,7 @@ func PrepareStreamContentWithThrottler(ctx context.Context, masterClient wdclien
 	}
 
 	return func(writer io.Writer) error {
-		downloadThrottler := util.NewWriteThrottler(downloadMaxBytesPs)
+		downloadPace := util.NewPace(downloadMaxBytesPs)
 		remaining := size
 		for x := chunkViews.Front(); x != nil; x = x.Next {
 			chunkView := x.Value
@@ -231,7 +231,7 @@ func PrepareStreamContentWithThrottler(ctx context.Context, masterClient wdclien
 				return fmt.Errorf("read chunk: %w", err)
 			}
 			stats.FilerHandlerCounter.WithLabelValues("chunkDownload").Inc()
-			downloadThrottler.MaybeSlowdown(int64(chunkView.ViewSize))
+			downloadPace.Wait(int64(chunkView.ViewSize))
 		}
 		if remaining > 0 {
 			glog.V(4).InfofCtx(ctx, "zero [%d,%d)", offset, offset+remaining)

@@ -52,7 +52,6 @@ func runCompact(cmd *Command, args []string) bool {
 
 	opts := &storage.CompactOptions{
 		PreallocateBytes:  preallocateBytes,
-		MaxBytesPerSecond: 0, // unlimited
 	}
 	switch strings.ToLower(*compactMethod) {
 	case "data":

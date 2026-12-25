@@ -963,7 +963,7 @@ func (vs *VolumeServer) VolumeEcShardsToVolume(ctx context.Context, req *volume_
 		vs.needleMapKind,
 		vs.ldbTimout,
 		0,
-		vs.compactionBytePerSecond,
+		vs.compactionPace,
 	); err != nil {
 		glog.Errorf("CompactVolumeFiles %s: %v", dataBaseFileName, err)
 	}

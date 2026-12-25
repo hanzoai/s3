@@ -45,7 +45,7 @@ func streamChunksPrefetched(
 	downloadMaxBytesPs int64,
 	prefetchAhead int,
 ) error {
-	downloadThrottler := util.NewWriteThrottler(downloadMaxBytesPs)
+	downloadPace := util.NewPace(downloadMaxBytesPs)
 
 	// Create a local cancellable context so the consumer can stop the producer
 	// and all in-flight fetch goroutines on error (e.g., client disconnect).
@@ -199,7 +199,7 @@ func streamChunksPrefetched(
 		remaining -= int64(chunkView.ViewSize)
 		stats.FilerRequestHistogram.WithLabelValues("chunkDownload").Observe(time.Since(start).Seconds())
 		stats.FilerHandlerCounter.WithLabelValues("chunkDownload").Inc()
-		downloadThrottler.MaybeSlowdown(int64(chunkView.ViewSize))
+		downloadPace.Wait(int64(chunkView.ViewSize))
 	}
 
 	// Cancel the local context to stop the producer and any in-flight fetchers early.

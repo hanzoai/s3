@@ -53,7 +53,7 @@ func TestWriteToFile_RemovesPartialFileOnStreamError(t *testing.T) {
 		finalErr: errors.New("simulated mid-stream failure"),
 	}
 
-	_, err := writeToFile(stream, dst, util.NewWriteThrottler(0), false, false, nil)
+	_, err := writeToFile(stream, dst, util.NewPace(0), false, false, nil)
 	if err == nil {
 		t.Fatalf("writeToFile should propagate the stream error")
 	}
@@ -75,7 +75,7 @@ func TestWriteToFile_RemovesEmptyFileOnImmediateStreamError(t *testing.T) {
 		finalErr: errors.New("simulated immediate failure"),
 	}
 
-	_, err := writeToFile(stream, dst, util.NewWriteThrottler(0), false, false, nil)
+	_, err := writeToFile(stream, dst, util.NewPace(0), false, false, nil)
 	if err == nil {
 		t.Fatalf("writeToFile should propagate the stream error")
 	}
@@ -99,7 +99,7 @@ func TestWriteToFile_PreservesAppendModeOnError(t *testing.T) {
 		finalErr: errors.New("simulated failure"),
 	}
 
-	_, err := writeToFile(stream, dst, util.NewWriteThrottler(0), true, false, nil)
+	_, err := writeToFile(stream, dst, util.NewPace(0), true, false, nil)
 	if err == nil {
 		t.Fatalf("writeToFile should propagate the stream error")
 	}
@@ -124,7 +124,7 @@ func TestWriteToFile_SucceedsOnCleanStream(t *testing.T) {
 		},
 	}
 
-	if _, err := writeToFile(stream, dst, util.NewWriteThrottler(0), false, false, nil); err != nil {
+	if _, err := writeToFile(stream, dst, util.NewPace(0), false, false, nil); err != nil {
 		t.Fatalf("writeToFile failed on clean stream: %v", err)
 	}
 
@@ -149,7 +149,7 @@ func TestWriteToFile_PreservesDestinationWhenOptionalSourceMissing(t *testing.T)
 
 	stream := &fakeCopyFileStream{} // no responses -> source file absent
 
-	if _, err := writeToFile(stream, dst, util.NewWriteThrottler(0), false, true, nil); err != nil {
+	if _, err := writeToFile(stream, dst, util.NewPace(0), false, true, nil); err != nil {
 		t.Fatalf("writeToFile should not error when an optional source is absent: %v", err)
 	}
 
@@ -180,7 +180,7 @@ func TestWriteToFile_CommitsOptionalCopyWhenSourcePresent(t *testing.T) {
 		},
 	}
 
-	if _, err := writeToFile(stream, dst, util.NewWriteThrottler(0), false, true, nil); err != nil {
+	if _, err := writeToFile(stream, dst, util.NewPace(0), false, true, nil); err != nil {
 		t.Fatalf("writeToFile failed on present optional source: %v", err)
 	}
 

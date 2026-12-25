@@ -16,6 +16,7 @@ import (
 	"hanzo.ai/s3/s3/storage/needle"
 	"hanzo.ai/s3/s3/storage/super_block"
 	"hanzo.ai/s3/s3/storage/types"
+	"hanzo.ai/s3/s3/util"
 
 	"hanzo.ai/s3/s3/glog"
 )
@@ -48,6 +49,7 @@ type Volume struct {
 	ldbTimeout             int64
 
 	isCompactionInProgress atomic.Bool
+	lastCompactPace        *util.Pace   // the pace of the last compaction, which its commit is charged to
 	lastDiskCheckNs        atomic.Int64 // unix time in nanoseconds for phantom volume detection
 
 	volumeInfoRWLock sync.RWMutex
