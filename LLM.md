@@ -218,3 +218,10 @@ prefix. The live `server -filer -s3` process runs none of these routes.
   A commit charges the pace and never sleeps: it holds the volume lock. Erasure
   coding generate and rebuild are unpaced.
 - `test/server_away` stops one of three volume servers with SIGSTOP under load.
+- A volume server collects heartbeats beside its stream loop, since collecting
+  waits on volume locks; while one runs it sends an empty heartbeat each pulse,
+  which the master takes nothing from.
+- A compaction commit flushes the added needles once, before the commit marker.
+- Not guaranteed: one compaction per server. When the master's wait for a
+  compaction expires (3 min per 1000 MB of volume size limit, plus one), the
+  volume server goes on compacting and the master may start the next.
