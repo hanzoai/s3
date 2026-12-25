@@ -48,6 +48,11 @@ type breakerKey struct {
 
 const defaultHalfOpenProbeTimeout = 30 * time.Second
 
+// peerProbeInterval is the longest a breaker for a whole peer waits between
+// probes: a peer that is back should take writes again within seconds. A volume
+// that cannot take writes keeps the longer pause.
+const peerProbeInterval = 5 * time.Second
+
 type breakerEntry struct {
 	state          breakerState
 	failures       int
@@ -55,6 +60,7 @@ type breakerEntry struct {
 	probeStartedAt time.Time
 	lastLog        time.Time
 	suppressed     int64
+	cause          error
 }
 
 // ReplicaBreaker coordinates shared per-(volume, peer) and per-peer
@@ -98,11 +104,18 @@ type ErrReplicaBreakerOpen struct {
 	Peer     string
 	Wait     time.Duration
 	PeerWide bool
+	Cause    error
 }
 
 func (e *ErrReplicaBreakerOpen) Error() string {
-	return fmt.Sprintf("replica breaker open: volume %d replica %s temporarily unavailable (retry in %s)",
+	msg := fmt.Sprintf("replica breaker open: volume %d replica %s temporarily unavailable (retry in %s)",
 		e.VolumeID, e.Peer, e.Wait.Round(time.Millisecond))
+	// A full or read-only replica stays named, so a writer can tell it from one
+	// that is merely away.
+	if IsReplicaStoragePressureError(e.Cause) {
+		msg += ": " + e.Cause.Error()
+	}
+	return msg
 }
 
 // IsReplicaStoragePressureError reports whether err indicates the remote replica
@@ -226,11 +239,16 @@ func (b *ReplicaBreaker) inspectEntryLocked(k breakerKey, vid needle.VolumeId, p
 				Peer:     peer,
 				Wait:     e.openUntil.Sub(now),
 				PeerWide: peerWide,
+				Cause:    e.cause,
 			}
 		}
 		return e, nil
 	case breakerHalfOpen:
-		if !e.probeStartedAt.IsZero() && now.Sub(e.probeStartedAt) >= defaultHalfOpenProbeTimeout {
+		probeTimeout := defaultHalfOpenProbeTimeout
+		if peerWide {
+			probeTimeout = peerProbeInterval
+		}
+		if !e.probeStartedAt.IsZero() && now.Sub(e.probeStartedAt) >= probeTimeout {
 			// A prior probe was abandoned or stalled past timeout; admit a fresh probe.
 			return e, nil
 		}
@@ -243,6 +261,7 @@ func (b *ReplicaBreaker) inspectEntryLocked(k breakerKey, vid needle.VolumeId, p
 			Peer:     peer,
 			Wait:     wait,
 			PeerWide: peerWide,
+			Cause:    e.cause,
 		}
 	default:
 		return nil, nil
@@ -328,6 +347,10 @@ func (b *ReplicaBreaker) RecordFailure(vid needle.VolumeId, peer string, err err
 	wasOpen := e.state == breakerOpen
 	e.failures++
 	cooldown = b.nextCooldown(e.failures)
+	if peerWide {
+		cooldown = min(cooldown, peerProbeInterval)
+	}
+	e.cause = err
 	e.state = breakerOpen
 	e.openUntil = now.Add(cooldown)
 	e.probeStartedAt = time.Time{}
