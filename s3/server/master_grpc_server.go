@@ -146,6 +146,8 @@ type received struct {
 
 func (ms *MasterServer) SendHeartbeat(stream master_pb.Hanzo_SendHeartbeatServer) error {
 	var dn *topology.DataNode
+	// the address for the log; a later stream of the same server writes dn
+	var peer string
 
 	defer func() {
 		if dn != nil {
@@ -176,11 +178,11 @@ func (ms *MasterServer) SendHeartbeat(stream master_pb.Hanzo_SendHeartbeatServer
 			canceled := errors.Is(err, context.Canceled)
 			switch {
 			case canceled && dn != nil:
-				glog.V(1).Infof("SendHeartbeat.Recv server %s:%d canceled: %v", dn.Ip, dn.Port, err)
+				glog.V(1).Infof("SendHeartbeat.Recv server %s canceled: %v", peer, err)
 			case canceled:
 				glog.V(1).Infof("SendHeartbeat.Recv canceled: %v", err)
 			case dn != nil:
-				glog.Warningf("SendHeartbeat.Recv server %s:%d : %v", dn.Ip, dn.Port, err)
+				glog.Warningf("SendHeartbeat.Recv server %s: %v", peer, err)
 			default:
 				glog.Warningf("SendHeartbeat.Recv: %v", err)
 			}
@@ -224,7 +226,7 @@ func (ms *MasterServer) SendHeartbeat(stream master_pb.Hanzo_SendHeartbeatServer
 				}
 				return err
 			}
-			dn = node
+			dn, peer = node, fmt.Sprintf("%s:%d", heartbeat.Ip, heartbeat.Port)
 
 			if err := stream.Send(&master_pb.HeartbeatResponse{
 				VolumeSizeLimit: uint64(ms.option.VolumeSizeLimitMB) * 1024 * 1024,
