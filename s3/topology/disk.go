@@ -218,27 +218,6 @@ func (d *Disk) DeleteVolumeById(id needle.VolumeId) {
 	delete(d.volumes, id)
 }
 
-func (d *Disk) GetDataCenter() *DataCenter {
-	dn := d.Parent()
-	rack := dn.Parent()
-	dcNode := rack.Parent()
-	dcValue := dcNode.GetValue()
-	return dcValue.(*DataCenter)
-}
-
-func (d *Disk) GetRack() *Rack {
-	return d.Parent().Parent().(*NodeImpl).value.(*Rack)
-}
-
-func (d *Disk) GetTopology() *Topology {
-	p := d.Parent()
-	for p.Parent() != nil {
-		p = p.Parent()
-	}
-	t := p.(*Topology)
-	return t
-}
-
 func (d *Disk) ToMap() interface{} {
 	ret := make(map[string]interface{})
 	diskUsage := d.diskUsages.getOrCreateDisk(types.ToDiskType(string(d.Id())))

@@ -188,17 +188,33 @@ func (dn *DataNode) GetVolumesById(id needle.VolumeId) (vInfo storage.VolumeInfo
 	}
 }
 
+// GetRack is nil once the server has signed off.
+func (dn *DataNode) GetRack() *Rack {
+	if p := dn.parent.Load(); p != nil {
+		rack, _ := p.GetValue().(*Rack)
+		return rack
+	}
+	return nil
+}
+
+// GetDataCenter is nil once the server has signed off.
 func (dn *DataNode) GetDataCenter() *DataCenter {
-	rack := dn.Parent()
-	if rack == nil {
-		return nil
+	if rack := dn.GetRack(); rack != nil {
+		if p := rack.parent.Load(); p != nil {
+			dc, _ := p.GetValue().(*DataCenter)
+			return dc
+		}
 	}
-	dcNode := rack.Parent()
-	if dcNode == nil {
-		return nil
+	return nil
+}
+
+// GetRackId and GetDataCenterId are empty once the server has signed off, so
+// it matches no rack and no data center that a caller asks for.
+func (dn *DataNode) GetRackId() string {
+	if rack := dn.GetRack(); rack != nil {
+		return string(rack.Id())
 	}
-	dcValue := dcNode.GetValue()
-	return dcValue.(*DataCenter)
+	return ""
 }
 
 func (dn *DataNode) GetDataCenterId() string {
@@ -206,19 +222,6 @@ func (dn *DataNode) GetDataCenterId() string {
 		return string(dc.Id())
 	}
 	return ""
-}
-
-func (dn *DataNode) GetRack() *Rack {
-	return dn.Parent().(*NodeImpl).value.(*Rack)
-}
-
-func (dn *DataNode) GetTopology() *Topology {
-	p := dn.Parent()
-	for p.Parent() != nil {
-		p = p.Parent()
-	}
-	t := p.(*Topology)
-	return t
 }
 
 func (dn *DataNode) MatchLocation(ip string, port int) bool {

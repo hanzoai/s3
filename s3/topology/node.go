@@ -128,7 +128,7 @@ type Node interface {
 	AvailableSpaceForReservation(option *VolumeGrowOption) int64
 
 	GetMaxVolumeId() needle.VolumeId
-	SetParent(Node)
+	SetParent(*NodeImpl)
 	LinkChildNode(node Node)
 	UnlinkChildNode(nodeId NodeId)
 	CollectFullVolumes(volumeSizeLimit uint64, growThreshold float64)
@@ -144,9 +144,11 @@ type Node interface {
 }
 
 type NodeImpl struct {
-	diskUsages   *DiskUsages
-	id           NodeId
-	parent       Node
+	diskUsages *DiskUsages
+	id         NodeId
+	// parent is read without a lock by every request that asks where a server
+	// stands, while the server may be signing off: nil means it stands nowhere.
+	parent       atomic.Pointer[NodeImpl]
 	sync.RWMutex // lock children
 	children     map[NodeId]Node
 	// maxVolumeId uses atomic ops so UpAdjustMaxVolumeId (called from the
@@ -291,8 +293,8 @@ func (n *NodeImpl) IsLocked() (isTryLock bool) {
 }
 
 func (n *NodeImpl) String() string {
-	if n.parent != nil {
-		return n.parent.String() + ":" + string(n.id)
+	if p := n.parent.Load(); p != nil {
+		return p.String() + ":" + string(n.id)
 	}
 	return string(n.id)
 }
@@ -347,8 +349,8 @@ func (n *NodeImpl) ReleaseReservedCapacity(reservationId string) {
 		glog.V(1).Infof("Attempted to release non-existent reservation on node %s: %s", n.Id(), reservationId)
 	}
 }
-func (n *NodeImpl) SetParent(node Node) {
-	n.parent = node
+func (n *NodeImpl) SetParent(node *NodeImpl) {
+	n.parent.Store(node)
 }
 
 func (n *NodeImpl) Children() (ret []Node) {
@@ -360,8 +362,12 @@ func (n *NodeImpl) Children() (ret []Node) {
 	return ret
 }
 
+// Parent is nil for the root and for a node that has been unlinked.
 func (n *NodeImpl) Parent() Node {
-	return n.parent
+	if p := n.parent.Load(); p != nil {
+		return p
+	}
+	return nil
 }
 
 func (n *NodeImpl) GetValue() interface{} {
@@ -424,8 +430,8 @@ func (n *NodeImpl) reserveOneVolumeInternal(r int64, option *VolumeGrowOption, u
 func (n *NodeImpl) UpAdjustDiskUsageDelta(diskType types.DiskType, diskUsage *DiskUsageCounts) { //can be negative
 	existingDisk := n.getOrCreateDisk(diskType)
 	existingDisk.addDiskUsageCounts(diskUsage)
-	if n.parent != nil {
-		n.parent.UpAdjustDiskUsageDelta(diskType, diskUsage)
+	if p := n.parent.Load(); p != nil {
+		p.UpAdjustDiskUsageDelta(diskType, diskUsage)
 	}
 }
 func (n *NodeImpl) UpAdjustMaxVolumeId(vid needle.VolumeId) {
@@ -439,8 +445,8 @@ func (n *NodeImpl) UpAdjustMaxVolumeId(vid needle.VolumeId) {
 			break
 		}
 	}
-	if n.parent != nil {
-		n.parent.UpAdjustMaxVolumeId(vid)
+	if p := n.parent.Load(); p != nil {
+		p.UpAdjustMaxVolumeId(vid)
 	}
 }
 func (n *NodeImpl) GetMaxVolumeId() needle.VolumeId {
@@ -535,9 +541,9 @@ func (n *NodeImpl) CollectFullVolumes(volumeSizeLimit uint64, growThreshold floa
 }
 
 func (n *NodeImpl) GetTopology() *Topology {
-	var p Node = n
-	for p.Parent() != nil {
-		p = p.Parent()
+	p := n
+	for up := p.parent.Load(); up != nil; up = p.parent.Load() {
+		p = up
 	}
 	// A detached subtree (no Topology root in scope) must not panic; the
 	// callers above check the returned value for nil and skip the

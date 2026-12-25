@@ -560,10 +560,10 @@ func (vl *VolumeLayout) PickForWrite(count uint64, option *VolumeGrowOption) (vi
 		writableVolumeId := vl.writables[(start+i)%lenWriters]
 		volumeLocationList := vl.vid2location[writableVolumeId]
 		for _, dn := range volumeLocationList.list {
-			if option.DataCenter != "" && dn.GetDataCenter().Id() != NodeId(option.DataCenter) {
+			if option.DataCenter != "" && dn.GetDataCenterId() != option.DataCenter {
 				continue
 			}
-			if option.Rack != "" && dn.GetRack().Id() != NodeId(option.Rack) {
+			if option.Rack != "" && dn.GetRackId() != option.Rack {
 				continue
 			}
 			if option.DataNode != "" && dn.Id() != NodeId(option.DataNode) {
@@ -678,10 +678,10 @@ func (vl *VolumeLayout) ShouldGrowVolumesByDcAndRack(writables *[]needle.VolumeI
 	checkDcOnly := vl.rp.DiffRackCount > 0
 	for _, v := range *writables {
 		for _, dn := range vl.Lookup(v) {
-			if dn.GetDataCenter().Id() != dcId {
+			if dn.GetDataCenterId() != string(dcId) {
 				continue
 			}
-			if !checkDcOnly && dn.GetRack().Id() != rackId {
+			if !checkDcOnly && dn.GetRackId() != string(rackId) {
 				continue
 			}
 			if _, err := dn.GetVolumesById(v); err == nil {
