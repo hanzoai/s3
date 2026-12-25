@@ -100,8 +100,9 @@ type diskState struct {
 var diskRegistry sync.Map
 
 const (
-	// statfs timeout
-	diskTimeout = 500 * time.Millisecond
+	// statfs timeout. A disk under load answers late; three misses take the
+	// whole location out of the heartbeat, so only a stuck disk may miss.
+	diskTimeout = 5 * time.Second
 )
 
 func NewDiskStatus(path string) (disk *volume_server_pb.DiskStatus) {
