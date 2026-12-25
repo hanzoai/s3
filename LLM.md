@@ -204,3 +204,17 @@ telemetry server serves `/v1/collect|stats|instances|metrics`. Nothing first-par
 under `/api/` — `TestNoAPIPathPrefix` (`s3/command/v1_prefix_test.go`) fails if one
 returns. The S3 protocol (bucket/object paths) is untouched by this and never had a
 prefix. The live `server -filer -s3` process runs none of these routes.
+
+## A volume server that goes away, and cleanup pace
+
+- The master ends a heartbeat stream silent for `volumeServerSilence` (four pulses,
+  at least 20s); that unregisters the server.
+- Uploads go through `operation.UploadToVolume`: a volume or server that cannot take
+  the write is not tried again, up to 16 tries in 45s; full or read-only volumes fail
+  after two. Replica writes and upload attempts have deadlines. CopyObject's chunk
+  upload does not use it yet.
+- A breaker for a whole peer probes every 5s.
+- `compactionMBps` and `maintenanceMBps` are per server (`util.Pace`), not per volume.
+  A commit charges the pace and never sleeps: it holds the volume lock. Erasure
+  coding generate and rebuild are unpaced.
+- `test/server_away` stops one of three volume servers with SIGSTOP under load.
