@@ -5,6 +5,7 @@ import (
 
 	"hanzo.ai/s3/s3/mq/agent/agentconv"
 	"hanzo.ai/s3/s3/mq/topic"
+	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/schema_pb"
 	mq_agentwire "hanzo.ai/s3/s3/wire/mq_agent"
 	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
@@ -29,8 +30,8 @@ type SubscribeSession struct {
 }
 
 func NewSubscribeSession(agentAddress string, option *SubscribeOption) (*SubscribeSession, error) {
-	// call local agent ZAP server to create a new session
-	conn, err := transport.Dial("tcp", agentAddress)
+	// call local agent Pure-PQ ZAP server to create a new session
+	conn, err := pb.DialZap(agentAddress, "grpc.client")
 	if err != nil {
 		return nil, fmt.Errorf("dial agent server %s: %v", agentAddress, err)
 	}

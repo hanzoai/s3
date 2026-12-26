@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io"
 
+	"hanzo.ai/s3/s3/pb"
 	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
 	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
-	"zap-proto.io/go/transport"
 )
 
 func init() {
@@ -45,7 +45,7 @@ func (c *commandMqTopicDescribe) Do(args []string, commandEnv *CommandEnv, write
 	}
 	fmt.Fprintf(writer, "current balancer: %s\n", brokerBalancer)
 
-	conn, err := transport.Dial("tcp", brokerBalancer)
+	conn, err := pb.DialZapWithOption(brokerBalancer, "grpc.client", commandEnv.option.GrpcDialOption)
 	if err != nil {
 		return err
 	}

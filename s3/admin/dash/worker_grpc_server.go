@@ -12,6 +12,7 @@ import (
 
 	"hanzo.ai/s3/s3/admin/maintenance"
 	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/worker_pb"
 	stats_collect "hanzo.ai/s3/s3/stats"
 	pluginwire "hanzo.ai/s3/s3/wire/plugin"
@@ -91,25 +92,26 @@ func (s *WorkerGrpcServer) StartWithTLS(port int) error {
 		return fmt.Errorf("worker gRPC server is already running")
 	}
 
-	// Worker stream: ZAP transport on the worker port. Unary dispatch is nil
-	// (WorkerService has only the streaming method); the stream handler drives
-	// each accepted WorkerStream.
-	zapServer, err := transport.ListenStream("tcp", fmt.Sprintf(":%d", port), nil, s.streamHandler)
+	// Worker stream: Pure-PQ mTLS 1.3 ZAP transport on the worker port. Unary
+	// dispatch is nil (WorkerService has only the streaming method); the stream
+	// handler drives each accepted WorkerStream.
+	zapServer, _, err := pb.ListenStreamZap(fmt.Sprintf(":%d", port), "grpc.admin", nil, s.streamHandler)
 	if err != nil {
-		return fmt.Errorf("failed to listen on port %d: %v", port, err)
+		return fmt.Errorf("failed to listen on port %d: %w", port, err)
 	}
 	s.zapServer = zapServer
 
-	// Plugin control service: ZAP transport on a sibling listener (port+1). Its
-	// sole RPC, PluginControlService.WorkerStream, is a bidi stream, so dispatch
-	// is nil and the plugin's ServeWorkerStream drives each accepted stream.
+	// Plugin control service: Pure-PQ mTLS 1.3 ZAP transport on a sibling
+	// listener (port+1). Its sole RPC, PluginControlService.WorkerStream, is a
+	// bidi stream, so dispatch is nil and the plugin's ServeWorkerStream drives
+	// each accepted stream.
 	if plugin := s.adminServer.GetPlugin(); plugin != nil {
-		pluginServer, pErr := transport.ListenStream("tcp", fmt.Sprintf(":%d", port+1), nil, s.pluginStreamHandler)
+		pluginServer, _, pErr := pb.ListenStreamZap(fmt.Sprintf(":%d", port+1), "grpc.admin", nil, s.pluginStreamHandler)
 		if pErr != nil {
 			zapServer.Close()
-			return fmt.Errorf("failed to listen on plugin port %d: %v", port+1, pErr)
+			return fmt.Errorf("failed to listen on plugin port %d: %w", port+1, pErr)
 		}
-		glog.V(0).Infof("Plugin ZAP service registered on sibling port %d", port+1)
+		glog.V(0).Infof("Plugin Pure-PQ ZAP service registered on sibling port %d", port+1)
 		s.pluginServer = pluginServer
 	}
 

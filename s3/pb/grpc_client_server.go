@@ -2,6 +2,7 @@ package pb
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -189,20 +190,62 @@ func DialMasterZapAddr(addr string) (transport.Conn, error) {
 // filerPool.
 var masterPool = transport.NewPool(DialMasterZapAddr)
 
+const maxDialOptionTLSPools = 64
+
+var (
+	dialOptionPoolsMu    sync.RWMutex
+	dialOptionPools      = make(map[*tls.Config]*transport.Pool)
+	dialOptionPoolsOrder []*tls.Config
+)
+
+// poolForDialOption returns a connection pool backed by opt.TLS when an
+// explicit per-caller Pure-PQ *tls.Config is supplied (e.g. cross-cluster
+// filer.sync -a.security/-b.security), or defaultPool when opt.TLS is nil.
+// Pools are bounded to maxDialOptionTLSPools entries to prevent unbounded
+// growth if callers construct transient *tls.Config instances.
+func poolForDialOption(defaultPool *transport.Pool, opt DialOption) *transport.Pool {
+	if opt.TLS == nil {
+		return defaultPool
+	}
+	dialOptionPoolsMu.RLock()
+	if p, ok := dialOptionPools[opt.TLS]; ok {
+		dialOptionPoolsMu.RUnlock()
+		return p
+	}
+	dialOptionPoolsMu.RUnlock()
+
+	dialOptionPoolsMu.Lock()
+	defer dialOptionPoolsMu.Unlock()
+	if p, ok := dialOptionPools[opt.TLS]; ok {
+		return p
+	}
+	if len(dialOptionPoolsOrder) >= maxDialOptionTLSPools {
+		oldest := dialOptionPoolsOrder[0]
+		dialOptionPoolsOrder = dialOptionPoolsOrder[1:]
+		if oldPool, ok := dialOptionPools[oldest]; ok {
+			delete(dialOptionPools, oldest)
+			oldPool.Close()
+		}
+	}
+	tlsCfg := opt.TLS
+	p := transport.NewPool(func(addr string) (transport.Conn, error) {
+		return DialZapWithTLS(addr, tlsCfg)
+	})
+	dialOptionPools[tlsCfg] = p
+	dialOptionPoolsOrder = append(dialOptionPoolsOrder, tlsCfg)
+	return p
+}
+
 // WithMasterClient runs fn with a master_pb.HanzoClient backed by a pooled ZAP
-// connection to master's native transport. The streamingMode/grpcDialOption/
-// waitForReady parameters are retained for caller compatibility; the ZAP path
-// needs neither a streaming flag (every stream is a transport stream) nor a dial
-// option, and the pool already (re)dials lazily. ctx is honored by the per-RPC
-// calls fn issues. This is the master analogue of WithGrpcFilerClient.
+// connection to master's native transport. Honors grpcDialOption.TLS when set.
 func WithMasterClient(ctx context.Context, streamingMode bool, masterAddr ServerAddress, grpcDialOption DialOption, waitForReady bool, fn func(client master_pb.HanzoClient) error) error {
-	_, _, _ = ctx, grpcDialOption, waitForReady
+	_, _ = ctx, waitForReady
 	if !streamingMode {
 		if local := resolveLocalMasterClient(masterAddr); local != nil {
 			return fn(local)
 		}
 	}
-	return masterPool.With(masterAddr.ToMasterZapAddress(), func(conn transport.Conn) error {
+	return poolForDialOption(masterPool, grpcDialOption).With(masterAddr.ToMasterZapAddress(), func(conn transport.Conn) error {
 		return fn(master.New(conn, nil))
 	})
 }
@@ -225,12 +268,10 @@ var volumePool = transport.NewPool(dialVolumeZapAddr)
 
 // WithVolumeServerClient dials the volume server over the native ZAP transport and
 // runs fn with a volume_server_pb.VolumeServerClient backed by that connection
-// (volume.New). The streamingMode/grpcDialOption parameters are retained for
-// caller compatibility; the ZAP path needs neither a streaming flag (every stream
-// is a transport stream) nor a dial option.
+// (volume.New). Honors grpcDialOption.TLS when set.
 func WithVolumeServerClient(streamingMode bool, volumeServer ServerAddress, grpcDialOption DialOption, fn func(client volume_server_pb.VolumeServerClient) error) error {
-	_, _ = streamingMode, grpcDialOption
-	return volumePool.With(volumeServer.ToGrpcAddress(), func(conn transport.Conn) error {
+	_ = streamingMode
+	return poolForDialOption(volumePool, grpcDialOption).With(volumeServer.ToGrpcAddress(), func(conn transport.Conn) error {
 		return fn(volume.New(conn, nil))
 	})
 }
@@ -238,7 +279,7 @@ func WithVolumeServerClient(streamingMode bool, volumeServer ServerAddress, grpc
 // WithOneOfGrpcMasterClients tries each master address in turn over the ZAP
 // transport, returning on the first that runs fn without error.
 func WithOneOfGrpcMasterClients(streamingMode bool, masterGrpcAddresses map[string]ServerAddress, grpcDialOption DialOption, fn func(client master_pb.HanzoClient) error) (err error) {
-	_ = grpcDialOption
+	pool := poolForDialOption(masterPool, grpcDialOption)
 	for _, masterAddress := range masterGrpcAddresses {
 		if !streamingMode {
 			if local := resolveLocalMasterClient(masterAddress); local != nil {
@@ -249,7 +290,7 @@ func WithOneOfGrpcMasterClients(streamingMode bool, masterGrpcAddresses map[stri
 				continue
 			}
 		}
-		err = masterPool.With(masterAddress.ToMasterZapAddress(), func(conn transport.Conn) error {
+		err = pool.With(masterAddress.ToMasterZapAddress(), func(conn transport.Conn) error {
 			return fn(master.New(conn, nil))
 		})
 		if err == nil {
@@ -278,13 +319,11 @@ func DialBrokerZapAddr(addr string) (transport.Conn, error) {
 var brokerPool = transport.NewPool(DialBrokerZapAddr)
 
 // WithBrokerGrpcClient dials the broker over the native ZAP transport and runs fn
-// with a mq_pb.HanzoMessagingClient backed by that connection (mq.New). The
-// streamingMode/grpcDialOption parameters are retained for caller compatibility; the
-// ZAP path needs neither a streaming flag (every stream is a transport stream) nor a
-// dial option. The pooled connection outlives fn.
+// with a mq_pb.HanzoMessagingClient backed by that connection (mq.New).
+// Honors grpcDialOption.TLS when set. The pooled connection outlives fn.
 func WithBrokerGrpcClient(streamingMode bool, brokerGrpcAddress string, grpcDialOption DialOption, fn func(client mq_pb.HanzoMessagingClient) error) error {
-	_, _ = streamingMode, grpcDialOption
-	return brokerPool.With(brokerGrpcAddress, func(conn transport.Conn) error {
+	_ = streamingMode
+	return poolForDialOption(brokerPool, grpcDialOption).With(brokerGrpcAddress, func(conn transport.Conn) error {
 		return fn(mq.New(conn, nil))
 	})
 }
@@ -313,17 +352,15 @@ var filerPool = transport.NewPool(dialFilerZapAddr)
 
 // WithGrpcFilerClient dials the filer over the native ZAP transport and runs fn
 // with a filer_pb.HanzoFilerClient backed by that connection (NewZapFilerClient).
-// The streamingMode/signature/grpcDialOption parameters are retained for caller
-// compatibility; the ZAP path needs neither a streaming flag (every stream is a
-// transport stream) nor a dial option. The connection is closed when fn returns.
+// Honors grpcDialOption.TLS when set (e.g. per-cluster security.toml in filer.sync).
 func WithGrpcFilerClient(streamingMode bool, signature int32, filerAddress ServerAddress, grpcDialOption DialOption, fn func(client filer_pb.HanzoFilerClient) error) error {
-	_, _ = signature, grpcDialOption
+	_ = signature
 	if !streamingMode {
 		if local := resolveLocalFilerClient(filerAddress); local != nil {
 			return fn(local)
 		}
 	}
-	return filerPool.With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
+	return poolForDialOption(filerPool, grpcDialOption).With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
 		client, err := NewVerifiedZapFilerClient(conn)
 		if err != nil {
 			return err
@@ -335,7 +372,7 @@ func WithGrpcFilerClient(streamingMode bool, signature int32, filerAddress Serve
 // WithOneOfGrpcFilerClients tries each filer address in turn over the ZAP
 // transport, returning on the first that runs fn without error.
 func WithOneOfGrpcFilerClients(streamingMode bool, filerAddresses []ServerAddress, grpcDialOption DialOption, fn func(client filer_pb.HanzoFilerClient) error) (err error) {
-	_ = grpcDialOption
+	pool := poolForDialOption(filerPool, grpcDialOption)
 	for _, filerAddress := range filerAddresses {
 		if !streamingMode {
 			if local := resolveLocalFilerClient(filerAddress); local != nil {
@@ -346,7 +383,7 @@ func WithOneOfGrpcFilerClients(streamingMode bool, filerAddresses []ServerAddres
 				continue
 			}
 		}
-		err = filerPool.With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
+		err = pool.With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
 			client, verr := NewVerifiedZapFilerClient(conn)
 			if verr != nil {
 				return verr

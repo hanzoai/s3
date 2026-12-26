@@ -3,17 +3,26 @@ package shell
 import (
 	"bytes"
 	"context"
+	"crypto/mldsa"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/filerstub"
 	"hanzo.ai/s3/s3/svc/filer"
+	"hanzo.ai/s3/s3/util"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"
-	"zap-proto.io/go/transport"
 )
 
 type fsMvTestFilerServer struct {
@@ -70,19 +79,86 @@ func TestFsMvMovesIntoExistingDestinationDirectory(t *testing.T) {
 func newFsMvTestCommandEnv(t *testing.T, filerServer filer_pb.HanzoFilerServer) (*CommandEnv, func()) {
 	t.Helper()
 
-	// Serve the fake filer over the native ZAP transport — fs.mv dials the filer
-	// via pb.WithGrpcFilerClient, which now opens a transport.Dial("tcp", ...) ZAP
-	// connection, so the command exercises the real ZAP client+server path.
-	srv, err := transport.ListenStream("tcp", "127.0.0.1:0",
+	dir := t.TempDir()
+	caKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatalf("mldsa.GenerateKey(CA): %v", err)
+	}
+	caTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "shell-test-pure-pq-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, caKey.Public(), caKey)
+	if err != nil {
+		t.Fatalf("create CA cert: %v", err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatalf("parse CA cert: %v", err)
+	}
+	caPath := filepath.Join(dir, "ca.crt")
+	if err := os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0o600); err != nil {
+		t.Fatalf("write ca.crt: %v", err)
+	}
+
+	leafKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatalf("mldsa.GenerateKey(leaf): %v", err)
+	}
+	leafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "shell-test-filer"},
+		DNSNames:     []string{"localhost"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, leafKey.Public(), caKey)
+	if err != nil {
+		t.Fatalf("create leaf cert: %v", err)
+	}
+	leafKeyDER, err := x509.MarshalPKCS8PrivateKey(leafKey)
+	if err != nil {
+		t.Fatalf("marshal leaf key: %v", err)
+	}
+	certPath := filepath.Join(dir, "tls.crt")
+	keyPath := filepath.Join(dir, "tls.key")
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER}), 0o600); err != nil {
+		t.Fatalf("write tls.crt: %v", err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: leafKeyDER}), 0o600); err != nil {
+		t.Fatalf("write tls.key: %v", err)
+	}
+
+	v := util.GetViper()
+	prevCA, prevCert, prevKey, prevSN := v.GetString("grpc.ca"), v.GetString("grpc.filer.cert"), v.GetString("grpc.filer.key"), v.GetString("grpc.server_name")
+	v.Set("grpc.ca", caPath)
+	v.Set("grpc.filer.cert", certPath)
+	v.Set("grpc.filer.key", keyPath)
+	v.Set("grpc.server_name", "")
+	t.Cleanup(func() {
+		v.Set("grpc.ca", prevCA)
+		v.Set("grpc.filer.cert", prevCert)
+		v.Set("grpc.filer.key", prevKey)
+		v.Set("grpc.server_name", prevSN)
+	})
+
+	// Serve the fake filer over strict Pure-PQ mTLS 1.3 ZAP so fs.mv exercises
+	// the real production Pure-PQ ZAP client+server path.
+	srv, _, err := pb.ListenStreamZap("127.0.0.1:0", "grpc.filer",
 		filerwire.Dispatch(filer.NewServerBackend(filerServer)),
 		filerstream.Handler(filer.NewStreamServer(filerServer)))
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
 
-	// FilerAddress carries the real listener port as the ".grpcPort" suffix so
-	// ToGrpcAddress() (which WithGrpcFilerClient dials) resolves to it exactly;
-	// the leading ":0" public port is unused on this path.
 	grpcPort := srv.Addr().(*net.TCPAddr).Port
 
 	cleanup := func() {

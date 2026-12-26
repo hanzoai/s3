@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/hanzoai/go-fuse/v2/fuse"
-	"zap-proto.io/go/transport"
 
 	"hanzo.ai/s3/s3/cluster"
 	"hanzo.ai/s3/s3/filer"
@@ -410,7 +409,7 @@ func NewHanzoFileSystem(option *Option) *WFS {
 			option.PeerEnabled = false
 		} else {
 			dial := func(ctx context.Context, addr pb.ServerAddress, fn func(client filer_pb.HanzoFilerClient) error) error {
-				conn, err := transport.Dial("tcp", addr.ToGrpcAddress())
+				conn, err := pb.DialZapWithOption(addr.ToFilerZapAddress(), "grpc.client", option.GrpcDialOption)
 				if err != nil {
 					return err
 				}

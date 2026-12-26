@@ -351,6 +351,44 @@ func DialZap(addr, component string) (transport.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	return dialZapPurePQ(addr, cfg)
+}
+
+// DialZapWithTLS unconditionally dials a ZAP endpoint using an explicit
+// *tls.Config, enforcing strict Pure-PQ mTLS 1.3 (TLS 1.3 + MLKEM1024 +
+// FIPS 204 ML-DSA-65 workload / ML-DSA-65/87 CA + fresh verified mutual auth).
+// Fails closed with transport.ErrPurePQRequired if cfg is nil, lacks ML-DSA-65
+// client credentials or RootCAs, or fails post-handshake verification.
+func DialZapWithTLS(addr string, cfg *tls.Config) (transport.Conn, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("%w: nil TLS config (fail-closed)", transport.ErrPurePQRequired)
+	}
+	if len(cfg.Certificates) == 0 && cfg.GetClientCertificate == nil {
+		return nil, fmt.Errorf("%w: client certificate required for Pure-PQ mTLS 1.3", transport.ErrPurePQRequired)
+	}
+	for _, cert := range cfg.Certificates {
+		if err := validatePurePQCert(cert, "dial"); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.RootCAs == nil {
+		return nil, fmt.Errorf("%w: RootCAs required for Pure-PQ mTLS 1.3", transport.ErrPurePQRequired)
+	}
+	return dialZapPurePQ(addr, pureServiceConfig(cfg.Clone()))
+}
+
+// DialZapWithOption dials addr over strict Pure-PQ mTLS 1.3 ZAP, honoring an
+// explicit DialOption.TLS when set (such as per-cluster security.toml configs
+// loaded by filer.sync -a.security/-b.security) and otherwise resolving
+// credentials from util.GetViper() for component.
+func DialZapWithOption(addr, component string, opt DialOption) (transport.Conn, error) {
+	if opt.TLS != nil {
+		return DialZapWithTLS(addr, opt.TLS)
+	}
+	return DialZap(addr, component)
+}
+
+func dialZapPurePQ(addr string, cfg *tls.Config) (transport.Conn, error) {
 	conn, err := dialPurePQ(addr, cfg, zapPeerTimeout)
 	if err != nil {
 		return nil, err

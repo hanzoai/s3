@@ -1,7 +1,6 @@
 package command
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -400,24 +399,13 @@ func (s3opt *S3Options) startS3Server() bool {
 		if tlsErr != nil {
 			glog.Fatalf("native ZAP S3 service on port %d refused (PQ-TLS required): %v", *s3opt.zapPort, tlsErr)
 		}
-		if tlsCfg != nil {
-			var err error
-			zapObjSrv, err = object.ServePurePQ("tcp", zapAddr, zapStore, tlsCfg, object.WithAuthorizer(zapAuth))
-			if err != nil {
-				glog.Fatalf("native ZAP S3 Pure-PQ mTLS service on %s failed to start: %v", zapAddr, err)
-			}
-			glog.V(0).Infof("Native ZAP S3 service listening over Pure-PQ mTLS (MLKEM1024+ML-DSA) on %s", zapAddr)
-		} else {
-			var err error
-			if zapObjSrv, err = object.Serve("tcp", zapAddr, zapStore, object.WithAuthorizer(zapAuth)); err != nil {
-				glog.Errorf("native ZAP S3 service on %s failed to start (S3 HTTP unaffected): %v", zapAddr, err)
-			} else {
-				glog.V(0).Infof("Native ZAP S3 service listening on %s (plaintext; set grpc.s3.cert/.key for PQ-TLS)", zapAddr)
-			}
+		var err error
+		zapObjSrv, err = object.ServePurePQ("tcp", zapAddr, zapStore, tlsCfg, object.WithAuthorizer(zapAuth))
+		if err != nil {
+			glog.Fatalf("native ZAP S3 Pure-PQ mTLS service on %s failed to start: %v", zapAddr, err)
 		}
-		if zapObjSrv != nil {
-			defer zapObjSrv.Close()
-		}
+		glog.V(0).Infof("Native ZAP S3 service listening over Pure-PQ mTLS (MLKEM1024+ML-DSA) on %s", zapAddr)
+		defer zapObjSrv.Close()
 	}
 
 	if runtime.GOOS != "windows" {
@@ -454,22 +442,27 @@ func (s3opt *S3Options) startS3Server() bool {
 		}
 	}
 
-	// HanzoS3LifecycleInternal now speaks the native ZAP transport on the same
+	// HanzoS3LifecycleInternal speaks native Pure-PQ mTLS 1.3 ZAP on the same
 	// port the gRPC server used to bind (the lifecycle worker / shell dial it
 	// directly). The S3ApiServer is the live LifecycleDeleter backend; the
 	// re-fetch + identity-CAS + object-lock business logic reads the zero-copy
 	// wire request view directly — no protobuf, no bridge.
 	grpcPort := *s3opt.portGrpc
-	grpcL, grpcLocalL, err := util.NewIpAndLocalListeners(*s3opt.bindIp, grpcPort, 0)
+	lifecycleAddr := util.JoinHostPort(*s3opt.bindIp, grpcPort)
+	lifecycleDispatch := s3_lifecyclewire.Dispatch(s3ApiServer)
+	lifecycleSrv, _, err := pb.ListenStreamZap(lifecycleAddr, "grpc.s3", lifecycleDispatch, nil)
 	if err != nil {
-		glog.Fatalf("s3 failed to listen on grpc port %d: %v", grpcPort, err)
+		glog.Fatalf("s3 failed to serve Pure-PQ ZAP lifecycle listener on %s: %v", lifecycleAddr, err)
 	}
-	lifecycleDispatch := func(env []byte) ([]byte, error) {
-		return s3_lifecyclewire.Dispatch(s3ApiServer)(bytes.Clone(env))
-	}
-	lifecycleSrv := transport.Serve(grpcL, lifecycleDispatch)
-	if grpcLocalL != nil {
-		_ = transport.Serve(grpcLocalL, lifecycleDispatch)
+	grace.OnInterrupt(func() { _ = lifecycleSrv.Close() })
+	glog.V(0).Infof("HanzoS3LifecycleInternal Pure-PQ mTLS 1.3 ZAP service listening on %s", lifecycleAddr)
+	if host := *s3opt.bindIp; host != "" && host != "0.0.0.0" && host != "127.0.0.1" && host != "localhost" && host != "[::]" && host != "[::1]" {
+		localLifecycleAddr := util.JoinHostPort("localhost", grpcPort)
+		if localLifecycleSrv, _, lErr := pb.ListenStreamZap(localLifecycleAddr, "grpc.s3", lifecycleDispatch, nil); lErr != nil {
+			glog.V(0).Infof("skip starting lifecycle Pure-PQ ZAP on %s: %v", localLifecycleAddr, lErr)
+		} else {
+			grace.OnInterrupt(func() { _ = localLifecycleSrv.Close() })
+		}
 	}
 
 	// HanzoS3IamCache runs on its own Pure-PQ mTLS 1.3 ZAP transport listener

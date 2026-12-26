@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"hanzo.ai/s3/s3/pb"
 	mount_peerwire "hanzo.ai/s3/s3/wire/mount_peer"
 	"zap-proto.io/go/transport"
 )
@@ -117,7 +118,7 @@ func (p *PeerConnPool) get(peerAddr string) (*mountPeerConn, error) {
 			break
 		}
 	}
-	conn, err := transport.Dial("tcp", peerAddr)
+	conn, err := pb.DialZap(peerAddr, "grpc.client")
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +150,7 @@ func (p *PeerConnPool) Size() int {
 // invocation. Production code should prefer PeerConnPool.Dialer().
 func DefaultMountPeerDialer() MountPeerDialer {
 	return func(ctx context.Context, peerAddr string) (MountPeerClient, func(), error) {
-		conn, err := transport.Dial("tcp", peerAddr)
+		conn, err := pb.DialZap(peerAddr, "grpc.client")
 		if err != nil {
 			return nil, func() {}, err
 		}

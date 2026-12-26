@@ -15,7 +15,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"zap-proto.io/go/transport"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"
@@ -197,7 +196,7 @@ func (w *Worker) runOnce(ctx context.Context, adminAddress string) error {
 	// port (grpc port + 1), matching the admin-side WorkerGrpcServer listener.
 	pluginAddress := pluginZapAddress(adminAddress)
 
-	conn, err := transport.Dial("tcp", pluginAddress)
+	conn, err := pb.DialZapWithOption(pluginAddress, "grpc.worker", w.opts.GrpcDialOption)
 	if err != nil {
 		return fmt.Errorf("dial admin %s: %w", pluginAddress, err)
 	}

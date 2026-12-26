@@ -7,10 +7,10 @@ import (
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/mq/broker/brokerpb"
+	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/mq_pb"
 	"hanzo.ai/s3/s3/pb/schema_pb"
 	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
-	"zap-proto.io/go/transport"
 )
 
 type KeyedTimestamp struct {
@@ -19,8 +19,8 @@ type KeyedTimestamp struct {
 }
 
 func (sub *TopicSubscriber) onEachPartition(assigned *mq_pb.BrokerPartitionAssignment, stopCh chan struct{}, onDataMessageFn OnDataMessageFn) error {
-	// connect to the partition broker
-	conn, err := transport.Dial("tcp", assigned.LeaderBroker)
+	// connect to the partition broker over Pure-PQ mTLS 1.3 ZAP
+	conn, err := pb.DialZapWithOption(assigned.LeaderBroker, "grpc.client", sub.SubscriberConfig.GrpcDialOption)
 	if err != nil {
 		return fmt.Errorf("dial partition broker %s: %w", assigned.LeaderBroker, err)
 	}

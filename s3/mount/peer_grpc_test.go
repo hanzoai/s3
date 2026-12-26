@@ -14,6 +14,7 @@ import (
 // protocol over the transport, exactly as production does.
 func newTestPeerGrpc(t *testing.T, cache chunk_cache.ChunkCache, ownerFor func(fid string) string, selfAddr string) (MountPeerClient, func()) {
 	t.Helper()
+	setupMountTestPurePQPKI(t)
 	dir := NewPeerDirectory()
 	srv := NewPeerGrpcServer(cache, dir, ownerFor, selfAddr)
 	if err := srv.Start("127.0.0.1:0"); err != nil {

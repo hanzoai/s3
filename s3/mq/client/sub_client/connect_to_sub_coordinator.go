@@ -6,9 +6,9 @@ import (
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/mq/broker/brokerpb"
+	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/mq_pb"
 	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
-	"zap-proto.io/go/transport"
 )
 
 func (sub *TopicSubscriber) doKeepConnectedToSubCoordinator() {
@@ -25,7 +25,7 @@ func (sub *TopicSubscriber) doKeepConnectedToSubCoordinator() {
 			// lookup topic brokers
 			var brokerLeader string
 			err := func() error {
-				conn, err := transport.Dial("tcp", broker)
+				conn, err := pb.DialZapWithOption(broker, "grpc.client", sub.SubscriberConfig.GrpcDialOption)
 				if err != nil {
 					return err
 				}
@@ -46,7 +46,7 @@ func (sub *TopicSubscriber) doKeepConnectedToSubCoordinator() {
 
 			// connect to the balancer
 			func() error {
-				conn, err := transport.Dial("tcp", brokerLeader)
+				conn, err := pb.DialZapWithOption(brokerLeader, "grpc.client", sub.SubscriberConfig.GrpcDialOption)
 				if err != nil {
 					glog.V(0).Infof("subscriber %s dial leader: %v", sub.ContentConfig.Topic, err)
 					return err

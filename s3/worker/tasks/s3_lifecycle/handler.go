@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"golang.org/x/time/rate"
-	"zap-proto.io/go/transport"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"
@@ -240,7 +239,7 @@ func (h *Handler) Execute(ctx context.Context, request *plugin_pb.ExecuteJobRequ
 			return fmt.Errorf("buckets path: %w", err)
 		}
 
-		s3Conn, err := transport.Dial("tcp", s3Endpoints[0])
+		s3Conn, err := pb.DialZapWithOption(s3Endpoints[0], "grpc.worker", h.grpcDialOption)
 		if err != nil {
 			return fmt.Errorf("dial s3 %s: %w", s3Endpoints[0], err)
 		}

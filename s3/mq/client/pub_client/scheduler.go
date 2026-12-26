@@ -19,7 +19,6 @@ import (
 	"hanzo.ai/s3/s3/util/buffered_queue"
 	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
 	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
-	"zap-proto.io/go/transport"
 )
 
 type EachPartitionError struct {
@@ -145,7 +144,7 @@ func (p *TopicPublisher) doPublishToPartition(job *EachPartitionPublishJob) erro
 		}),
 	})
 
-	conn, err := transport.Dial("tcp", job.LeaderBroker)
+	conn, err := pb.DialZapWithOption(job.LeaderBroker, "grpc.client", p.grpcDialOption)
 	if err != nil {
 		return fmt.Errorf("dial broker %s: %v", job.LeaderBroker, err)
 	}
@@ -245,7 +244,7 @@ func (p *TopicPublisher) doConfigureTopic() (err error) {
 	var lastErr error
 	for _, brokerAddress := range p.config.Brokers {
 		err = func() error {
-			conn, err := transport.Dial("tcp", brokerAddress)
+			conn, err := pb.DialZapWithOption(brokerAddress, "grpc.client", p.grpcDialOption)
 			if err != nil {
 				return err
 			}
@@ -279,7 +278,7 @@ func (p *TopicPublisher) doLookupTopicPartitions() (assignments []*mq_pb.BrokerP
 	var lastErr error
 	for _, brokerAddress := range p.config.Brokers {
 		err := func() error {
-			conn, err := transport.Dial("tcp", brokerAddress)
+			conn, err := pb.DialZapWithOption(brokerAddress, "grpc.client", p.grpcDialOption)
 			if err != nil {
 				return err
 			}

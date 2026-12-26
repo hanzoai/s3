@@ -16,7 +16,6 @@ import (
 	"hanzo.ai/s3/s3/util"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"
-	"zap-proto.io/go/transport"
 )
 
 // cacheRemoteTestServer broadcasts the matching invalidate event before
@@ -53,7 +52,8 @@ func TestReadUncachedRemoteEntryDoesNotDeadlock(t *testing.T) {
 		content:           []byte("hello remote world"),
 		invalidateStarted: make(chan struct{}, 1),
 	}
-	listener, err := transport.ListenStream("tcp", "127.0.0.1:0",
+	setupMountTestPurePQPKI(t)
+	listener, _, err := pb.ListenStreamZap("127.0.0.1:0", "grpc.client",
 		filerwire.Dispatch(filer.NewServerBackend(testServer)),
 		filerstream.Handler(filer.NewStreamServer(testServer)))
 	if err != nil {

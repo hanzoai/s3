@@ -3,8 +3,6 @@ package pub_balancer
 import (
 	"fmt"
 
-	"zap-proto.io/go/transport"
-
 	"hanzo.ai/s3/s3/pb"
 	mq_brokerwire "hanzo.ai/s3/s3/wire/mq_broker"
 	mq_schemawire "hanzo.ai/s3/s3/wire/mq_schema"
@@ -13,7 +11,7 @@ import (
 // PubBalancer <= PublisherToPubBalancer() <= Broker <=> Publish()
 // ExecuteBalanceActionMove from PubBalancer => AssignTopicPartitions() => Broker => Publish()
 
-func (balancer *PubBalancer) ExecuteBalanceActionMove(move *BalanceActionMove, _ pb.DialOption) error {
+func (balancer *PubBalancer) ExecuteBalanceActionMove(move *BalanceActionMove, grpcDialOption pb.DialOption) error {
 	if _, found := balancer.Brokers.Get(move.SourceBroker); !found {
 		return fmt.Errorf("source broker %s not found", move.SourceBroker)
 	}
@@ -33,7 +31,7 @@ func (balancer *PubBalancer) ExecuteBalanceActionMove(move *BalanceActionMove, _
 	})
 
 	assign := func(broker string, draining bool) error {
-		conn, err := transport.Dial("tcp", broker)
+		conn, err := pb.DialZapWithOption(broker, "grpc.msg_broker", grpcDialOption)
 		if err != nil {
 			return err
 		}

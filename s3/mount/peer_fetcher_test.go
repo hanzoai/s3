@@ -13,6 +13,7 @@ import (
 // PeerGrpcServer.Start path production uses (transport.ListenStream).
 func newTestFetchServer(t *testing.T, cache *fakeChunkCache) (addr string, stop func()) {
 	t.Helper()
+	setupMountTestPurePQPKI(t)
 	dir := NewPeerDirectory()
 	srv := NewPeerGrpcServer(cache, dir, nil, "")
 	if err := srv.Start("127.0.0.1:0"); err != nil {

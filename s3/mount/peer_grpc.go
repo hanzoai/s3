@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/util/chunk_cache"
 	"hanzo.ai/s3/s3/util/mem"
 	mount_peerwire "hanzo.ai/s3/s3/wire/mount_peer"
@@ -59,10 +60,10 @@ func NewPeerGrpcServer(cache chunk_cache.ChunkCache, dir *PeerDirectory, ownerFo
 	}
 }
 
-// Start binds a TCP listener at addr and serves the MountPeer service over the
-// ZAP transport (unary dispatch + FetchChunk stream handler).
+// Start binds a TCP listener at addr and serves the MountPeer service over
+// strict Pure-PQ mTLS 1.3 ZAP (unary dispatch + FetchChunk stream handler).
 func (s *PeerGrpcServer) Start(addr string) error {
-	srv, err := transport.ListenStream("tcp", addr,
+	srv, _, err := pb.ListenStreamZap(addr, "grpc.client",
 		func(env []byte) ([]byte, error) {
 			return mount_peerwire.DispatchMountPeer(s, env)
 		},
@@ -73,7 +74,7 @@ func (s *PeerGrpcServer) Start(addr string) error {
 	}
 	s.srv = srv
 	s.addr = srv.Addr().String()
-	glog.V(0).Infof("peer-zap listening on %s", s.addr)
+	glog.V(0).Infof("peer-zap listening over Pure-PQ mTLS 1.3 on %s", s.addr)
 	return nil
 }
 

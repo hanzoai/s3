@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/dailyrun"
@@ -18,7 +19,6 @@ import (
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/engine"
 	"hanzo.ai/s3/s3/s3api/s3lifecycle/scheduler"
 	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
-	"zap-proto.io/go/transport"
 )
 
 func init() {
@@ -99,7 +99,7 @@ func (c *commandS3LifecycleRunShard) Do(args []string, env *CommandEnv, writer i
 	}
 	fmt.Fprintf(writer, "buckets path: %s\n", bucketsPath)
 
-	conn, err := transport.Dial("tcp", *s3Endpoint)
+	conn, err := pb.DialZapWithOption(*s3Endpoint, "grpc.client", env.option.GrpcDialOption)
 	if err != nil {
 		return fmt.Errorf("dial s3 %s: %w", *s3Endpoint, err)
 	}

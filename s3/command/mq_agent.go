@@ -2,7 +2,6 @@ package command
 
 import (
 	"hanzo.ai/s3/s3/mq/agent"
-	"zap-proto.io/go/transport"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb"
@@ -58,24 +57,24 @@ func (mqAgentOpt *MessageQueueAgentOptions) startQueueAgent() bool {
 		SeedBrokers: mqAgentOpt.brokers,
 	}, grpcDialOption)
 
-	// Serve the ZAP transport: unary methods via DispatchUnary, the two
-	// bidirectional streaming methods via StreamHandler.
+	// Serve the Pure-PQ mTLS 1.3 ZAP transport: unary methods via DispatchUnary,
+	// the two bidirectional streaming methods via StreamHandler.
 	addr := util.JoinHostPort(*mqAgentOpt.ip, *mqAgentOpt.port)
-	srv, err := transport.ListenStream("tcp", addr, agentServer.DispatchUnary, agentServer.StreamHandler)
+	srv, _, err := pb.ListenStreamZap(addr, "grpc.msg_agent", agentServer.DispatchUnary, agentServer.StreamHandler)
 	if err != nil {
-		glog.Fatalf("failed to listen on ZAP port %d: %v", *mqAgentOpt.port, err)
+		glog.Fatalf("failed to listen on Pure-PQ ZAP port %d: %v", *mqAgentOpt.port, err)
 	}
 	defer srv.Close()
 
 	// Start localhost listener if the bind host is not already loopback/any.
 	if host := *mqAgentOpt.ip; host != "localhost" && host != "" && host != "0.0.0.0" && host != "127.0.0.1" && host != "[::]" && host != "[::1]" {
 		localAddr := util.JoinHostPort("localhost", *mqAgentOpt.port)
-		localSrv, lErr := transport.ListenStream("tcp", localAddr, agentServer.DispatchUnary, agentServer.StreamHandler)
+		localSrv, _, lErr := pb.ListenStreamZap(localAddr, "grpc.msg_agent", agentServer.DispatchUnary, agentServer.StreamHandler)
 		if lErr != nil {
 			glog.V(0).Infof("skip starting on localhost:%d: %v", *mqAgentOpt.port, lErr)
 		} else {
 			defer localSrv.Close()
-			glog.V(0).Infof("MQ Agent listening on localhost:%d", *mqAgentOpt.port)
+			glog.V(0).Infof("MQ Agent listening over Pure-PQ mTLS 1.3 ZAP on localhost:%d", *mqAgentOpt.port)
 		}
 	}
 

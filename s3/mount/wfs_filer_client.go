@@ -3,10 +3,9 @@ package mount
 import (
 	"sync/atomic"
 
+	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util"
-
-	"zap-proto.io/go/transport"
 )
 
 var _ = filer_pb.FilerClient(&WFS{})
@@ -24,8 +23,8 @@ func (wfs *WFS) WithFilerClient(streamingMode bool, fn func(filer_pb.HanzoFilerC
 		n := len(wfs.option.FilerAddresses)
 		for x := 0; x < n; x++ {
 
-			filerGrpcAddress := wfs.option.FilerAddresses[i].ToGrpcAddress()
-			conn, dialErr := transport.Dial("tcp", filerGrpcAddress)
+			filerZapAddress := wfs.option.FilerAddresses[i].ToFilerZapAddress()
+			conn, dialErr := pb.DialZapWithOption(filerZapAddress, "grpc.client", wfs.option.GrpcDialOption)
 			if dialErr != nil {
 				err = dialErr
 			} else {

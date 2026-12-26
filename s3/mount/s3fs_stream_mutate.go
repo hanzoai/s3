@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/rpc"
 
@@ -305,11 +306,11 @@ func (m *streamMutateMux) openStream(out *rpc.BidiStream[filer_pb.StreamMutateEn
 
 	for x := int32(0); x < n; x++ {
 		idx := (i + x) % n
-		filerGrpcAddress := m.wfs.option.FilerAddresses[idx].ToGrpcAddress()
+		filerZapAddress := m.wfs.option.FilerAddresses[idx].ToFilerZapAddress()
 
-		conn, err := transport.Dial("tcp", filerGrpcAddress)
+		conn, err := pb.DialZapWithOption(filerZapAddress, "grpc.client", m.wfs.option.GrpcDialOption)
 		if err != nil {
-			lastErr = fmt.Errorf("stream dial %s: %v", filerGrpcAddress, err)
+			lastErr = fmt.Errorf("stream dial %s: %v", filerZapAddress, err)
 			continue
 		}
 

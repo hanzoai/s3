@@ -19,7 +19,6 @@ import (
 	"hanzo.ai/s3/s3/util"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"
-	"zap-proto.io/go/transport"
 )
 
 type createEntryTestServer struct {
@@ -74,8 +73,9 @@ func (s *createEntryTestServer) snapshot() createEntrySnapshot {
 func newCreateTestWFS(t *testing.T) (*WFS, *createEntryTestServer) {
 	t.Helper()
 
+	setupMountTestPurePQPKI(t)
 	testServer := &createEntryTestServer{}
-	listener, err := transport.ListenStream("tcp", "127.0.0.1:0",
+	listener, _, err := pb.ListenStreamZap("127.0.0.1:0", "grpc.client",
 		filerwire.Dispatch(filersvc.NewServerBackend(testServer)),
 		filerstream.Handler(filersvc.NewStreamServer(testServer)))
 	if err != nil {

@@ -251,9 +251,9 @@ func (c *GrpcAdminClient) handleConnect(cmd grpcCommand, s *grpcState) {
 	cmd.resp <- nil
 }
 
-// createConnection dials the admin server over the ZAP transport.
+// createConnection dials the admin server over strict Pure-PQ mTLS 1.3 ZAP.
 func (c *GrpcAdminClient) createConnection() (transport.Conn, error) {
-	conn, err := transport.Dial("tcp", c.adminAddress)
+	conn, err := pb.DialZap(c.adminAddress, "grpc.worker")
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to admin server %s: %w", c.adminAddress, err)
 	}
