@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/golang/protobuf/proto"
+	"google.golang.org/protobuf/encoding/prototext"
 	"github.com/stretchr/testify/assert"
 	. "hanzo.ai/s3/s3/pb/schema_pb"
 )
@@ -76,7 +76,7 @@ func TestRecordType(t *testing.T) {
 	}
 
 	// serialize record to protobuf text marshalling
-	text := proto.MarshalTextString(record)
+	text := prototext.Format(record)
 	println(text)
 
 	bytes, _ := json.Marshal(record)

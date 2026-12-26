@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	clientv3 "go.etcd.io/etcd/client/v3"
 	"hanzo.ai/ha"
 	"hanzo.ai/ha/adapters"
 	"hanzo.ai/ha/kine"
@@ -31,9 +30,9 @@ import (
 )
 
 const (
-	// DefaultQuasarMasterLeaseKey is the canonical kine/etcd key used for S3 master
-	// single-writer lease election over shared hanzod Quasar (:2379), matching
-	// adapters.DataPlaneByName("s3").LeaseKey.
+	// DefaultQuasarMasterLeaseKey is the canonical key used for S3 master
+	// single-writer lease election over shared hanzod Quasar Pure-PQ ZAP (:9182),
+	// matching adapters.DataPlaneByName("s3").LeaseKey.
 	DefaultQuasarMasterLeaseKey = "/hanzo/ha/s3/master"
 	defaultQuasarLeaseTTL       = 15 * time.Second
 	defaultQuasarRenewInterval  = 4 * time.Second
@@ -186,7 +185,7 @@ func loadKinePQTLSConfigFromEnv(defaultDir string) (*tls.Config, bool, error) {
 }
 
 var (
-	// ErrQuasarQuorumLost indicates the shared hanzod Quasar (:2379) lease store
+	// ErrQuasarQuorumLost indicates the shared hanzod Quasar Pure-PQ ZAP lease store
 	// is unreachable or lost quorum; the master fails closed and refuses writes.
 	ErrQuasarQuorumLost = errors.New("quasar coordinator: quorum lost (fail-closed)")
 	// ErrQuasarStaleEpoch indicates a write or allocation attempted to use a
@@ -256,15 +255,14 @@ func newKineStateStore(
 			initErr = kine.ErrPQConfigRequired
 		} else {
 			dialFn = func(eps []string, dt time.Duration) (kine.KVClient, error) {
+				if len(eps) == 0 {
+					return nil, fmt.Errorf("%w: no ZAP KV endpoints configured", ErrQuasarQuorumLost)
+				}
 				var dialTLS *tls.Config
 				if pqTLS != nil {
 					dialTLS = pqTLS.Clone()
 				}
-				return clientv3.New(clientv3.Config{
-					Endpoints:   eps,
-					DialTimeout: dt,
-					TLS:         dialTLS,
-				})
+				return kine.DialZAPKVClient(eps[0], dt, dialTLS)
 			}
 		}
 	}
@@ -327,8 +325,8 @@ func (s *kineStateStore) Load(ctx context.Context, key string) (QuasarStateRecor
 		attempts = 1
 	}
 	var (
-		resp *clientv3.GetResponse
-		err  error
+		kv  kine.KVRecord
+		err error
 	)
 	for i := 0; i < attempts; i++ {
 		if ctx.Err() != nil {
@@ -344,7 +342,7 @@ func (s *kineStateStore) Load(ctx context.Context, key string) (QuasarStateRecor
 			continue
 		}
 		rctx, cancel := context.WithTimeout(ctx, quasarRPCTimeout)
-		resp, err = cli.Get(rctx, key)
+		kv, err = cli.Get(rctx, key)
 		cancel()
 		if err == nil {
 			break
@@ -354,16 +352,16 @@ func (s *kineStateStore) Load(ctx context.Context, key string) (QuasarStateRecor
 	if err != nil {
 		return QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
 	}
-	if len(resp.Kvs) == 0 {
+	if !kv.Exists || len(kv.Value) == 0 {
 		return QuasarStateRecord{Exists: false}, nil
 	}
 	var st QuasarMasterState
-	if err := json.Unmarshal(resp.Kvs[0].Value, &st); err != nil {
+	if err := json.Unmarshal(kv.Value, &st); err != nil {
 		return QuasarStateRecord{}, fmt.Errorf("quasar state unmarshal %q: %w", key, err)
 	}
 	return QuasarStateRecord{
 		State:  st,
-		ModRev: resp.Kvs[0].ModRevision,
+		ModRev: kv.ModRevision,
 		Exists: true,
 	}, nil
 }
@@ -416,26 +414,36 @@ func (s *kineStateStore) Commit(ctx context.Context, key string, expectedModRev 
 	}
 	rctx, cancel := context.WithTimeout(ctx, quasarRPCTimeout)
 	defer cancel()
-	resp, err := cli.Txn(rctx).
-		If(clientv3.Compare(clientv3.ModRevision(key), "=", expectedModRev)).
-		Then(clientv3.OpPut(key, string(payload))).
-		Else(clientv3.OpGet(key)).
-		Commit()
+	var (
+		succeeded bool
+		curKV     kine.KVRecord
+	)
+	if expectedModRev == 0 {
+		succeeded, curKV, err = cli.Create(rctx, key, payload)
+	} else {
+		succeeded, curKV, err = cli.CompareAndSwap(rctx, key, expectedModRev, payload)
+	}
 	if err != nil {
 		s.rotateAndReset()
 		return false, QuasarStateRecord{}, fmt.Errorf("%w: %v", ErrQuasarQuorumLost, err)
 	}
-	if resp.Succeeded {
+	if succeeded {
 		_ = s.fence.Admit(ha.Lease{
 			Key:   key,
 			Owner: ha.Member{ID: next.Writer, Addr: next.Writer},
 			Round: ha.Round(next.Epoch),
 		})
 		modRev := expectedModRev + 1
-		if resp.Header != nil && resp.Header.Revision > 0 {
-			modRev = resp.Header.Revision
+		if curKV.ModRevision > 0 {
+			modRev = curKV.ModRevision
 		}
 		return true, QuasarStateRecord{State: next, ModRev: modRev, Exists: true}, nil
+	}
+	if curKV.Exists && len(curKV.Value) > 0 {
+		var latestState QuasarMasterState
+		if uerr := json.Unmarshal(curKV.Value, &latestState); uerr == nil {
+			return false, QuasarStateRecord{State: latestState, ModRev: curKV.ModRevision, Exists: true}, nil
+		}
 	}
 	latest, lerr := s.Load(ctx, key)
 	if lerr != nil {
@@ -564,7 +572,7 @@ type QuasarCoordinatorConfig struct {
 
 // QuasarCoordinator replaces HashiCorp Raft and advisory lowest-address pinning
 // with linearizable, monotonically epoch-fenced master election and shared
-// allocation history backed by hanzoai/ha over shared hanzod Quasar (:2379).
+// allocation history backed by hanzoai/ha over shared hanzod Quasar Pure-PQ ZAP (:9182).
 type QuasarCoordinator struct {
 	topo          *topology.Topology
 	store         lease.Store
@@ -708,7 +716,7 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 			ownsState = true
 		}
 	} else {
-		return nil, fmt.Errorf("quasar coordinator: either Store or Endpoints (:2379) is required")
+		return nil, fmt.Errorf("quasar coordinator: either Store or Endpoints (Pure-PQ ZAP :9182) is required")
 	}
 
 	selfMember := ha.Member{ID: string(cfg.Self), Addr: string(cfg.Self)}
@@ -786,13 +794,16 @@ func (c *QuasarCoordinator) LeaseKey() string {
 	return c.leaseKey
 }
 
-// KineTLSConfig returns a clone of the PQ-pinned kine TLS configuration active
-// on the underlying kine.Store, or nil if no TLS configuration was supplied.
+// KineTLSConfig returns a clone of the PQ-pinned TLS configuration active
+// on the underlying ZAP store, or nil if no TLS configuration was supplied.
 func (c *QuasarCoordinator) KineTLSConfig() *tls.Config {
-	if c.ownedKine == nil {
-		return nil
+	if c.ownedKine != nil {
+		return c.ownedKine.TLSConfig()
 	}
-	return c.ownedKine.TLSConfig()
+	if c.ownedHanzod != nil && c.ownedHanzod.zapTLS != nil {
+		return c.ownedHanzod.zapTLS.Clone()
+	}
+	return nil
 }
 
 // DemoteOnQuorumLoss immediately revokes local S3 writer authority and invokes

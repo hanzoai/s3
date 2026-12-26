@@ -208,7 +208,7 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 		glog.Fatalf("Master startup error: %v", e)
 	}
 
-	// Zero-Raft coordination: prefer hanzoai/ha Quasar (:2379) when configured,
+	// Zero-Raft coordination: prefer hanzoai/ha Quasar Pure-PQ ZAP (:9182) when configured,
 	// then schain ZAP coordinator, otherwise in-process LocalCoordinator.
 	if len(qEndpoints) > 0 {
 		leaseKey := s3server.DefaultQuasarMasterLeaseKey
@@ -242,7 +242,7 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 			glog.Fatalf("quasar master coordinator init: %v", err)
 		}
 		ms.Topo.Coordinator = qc
-		glog.V(0).Infof("master coordination backed by hanzoai/ha Quasar (:2379) endpoints=%v key=%s ttl=%s", qEndpoints, leaseKey, leaseTTL)
+		glog.V(0).Infof("master coordination backed by hanzoai/ha Quasar Pure-PQ ZAP endpoints=%v key=%s ttl=%s", qEndpoints, leaseKey, leaseTTL)
 	} else if endpoint := schainEndpoint(); endpoint != "" {
 		ms.Topo.Coordinator = s3server.NewSchainCoordinator(ms.Topo, endpoint,
 			security.LoadClientTLS(util.GetViper(), "grpc.master"))

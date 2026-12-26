@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/golang/protobuf/proto"
+	"google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/mq/pub_balancer"
 	"hanzo.ai/s3/s3/pb/mq_pb"
 	"hanzo.ai/s3/s3/pb/schema_pb"

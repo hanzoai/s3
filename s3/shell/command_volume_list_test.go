@@ -9,12 +9,11 @@ import (
 	"hanzo.ai/s3/s3/storage/erasure_coding"
 	"hanzo.ai/s3/s3/storage/types"
 
-	//"google.golang.org/protobuf/proto"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/golang/protobuf/proto"
+	"google.golang.org/protobuf/encoding/prototext"
 
 	"hanzo.ai/s3/s3/pb/master_pb"
 )
@@ -99,7 +98,7 @@ func parseOutput(output string) *master_pb.TopologyInfo {
 		case "volume":
 			volumeLine := line[len("volume "):]
 			volume := &master_pb.VolumeInformationMessage{}
-			proto.UnmarshalText(volumeLine, volume)
+			_ = prototext.Unmarshal([]byte(volumeLine), volume)
 			disk.VolumeInfos = append(disk.VolumeInfos, volume)
 		case "ec":
 			ecVolumeLine := line[len("ec volume "):]

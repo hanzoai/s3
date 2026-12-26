@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	clientv3 "go.etcd.io/etcd/client/v3"
 	"hanzo.ai/ha"
 	"hanzo.ai/ha/kine"
 
@@ -18,9 +17,9 @@ import (
 // so requests that do not wait for each other overlap.
 type slowKV struct{ *fakeKineKVClient }
 
-func (s slowKV) Get(ctx context.Context, key string, o ...clientv3.OpOption) (*clientv3.GetResponse, error) {
+func (s slowKV) Get(ctx context.Context, key string) (kine.KVRecord, error) {
 	time.Sleep(time.Millisecond)
-	return s.fakeKineKVClient.Get(ctx, key, o...)
+	return s.fakeKineKVClient.Get(ctx, key)
 }
 
 // given records every file id handed out and fails on a repeat.

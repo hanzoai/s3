@@ -15,9 +15,6 @@ import (
 	"testing"
 	"time"
 
-	etcdpb "go.etcd.io/etcd/api/v3/etcdserverpb"
-	mvccpb "go.etcd.io/etcd/api/v3/mvccpb"
-	clientv3 "go.etcd.io/etcd/client/v3"
 	"hanzo.ai/ha"
 	"hanzo.ai/ha/adapters"
 	"hanzo.ai/ha/kine"
@@ -31,17 +28,17 @@ import (
 	s3topo "hanzo.ai/s3/s3/topology"
 )
 
-// fakeKineKVClient simulates shared hanzod :2379 (kine etcd v3 KV.Txn ModRevision CAS)
-// in-memory with zero Raft peers.
+// fakeKineKVClient simulates a shared native ZAP KV ModRevision-CAS store
+// in-memory with zero Raft peers and zero etcd/gRPC dependencies.
 type fakeKineKVClient struct {
 	mu      sync.Mutex
 	rev     int64
-	kvs     map[string]*mvccpb.KeyValue
+	kvs     map[string]kine.KVRecord
 	failErr error
 }
 
 func newFakeKineKVClient() *fakeKineKVClient {
-	return &fakeKineKVClient{kvs: make(map[string]*mvccpb.KeyValue)}
+	return &fakeKineKVClient{kvs: make(map[string]kine.KVRecord)}
 }
 
 func (f *fakeKineKVClient) Close() error { return nil }
@@ -52,99 +49,70 @@ func (f *fakeKineKVClient) SetFailErr(err error) {
 	f.mu.Unlock()
 }
 
-func (f *fakeKineKVClient) Get(_ context.Context, key string, _ ...clientv3.OpOption) (*clientv3.GetResponse, error) {
+func (f *fakeKineKVClient) Get(_ context.Context, key string) (kine.KVRecord, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failErr != nil {
-		return nil, f.failErr
+		return kine.KVRecord{}, f.failErr
 	}
-	kv, ok := f.kvs[key]
+	rec, ok := f.kvs[key]
 	if !ok {
-		return &clientv3.GetResponse{Header: &etcdpb.ResponseHeader{Revision: f.rev}}, nil
+		return kine.KVRecord{Key: key, Exists: false}, nil
 	}
-	cp := *kv
-	return &clientv3.GetResponse{
-		Header: &etcdpb.ResponseHeader{Revision: f.rev},
-		Kvs:    []*mvccpb.KeyValue{&cp},
-	}, nil
+	rec.Value = append([]byte(nil), rec.Value...)
+	return rec, nil
 }
 
-func (f *fakeKineKVClient) Txn(_ context.Context) clientv3.Txn {
-	return &fakeKineTxn{c: f}
+func (f *fakeKineKVClient) Create(_ context.Context, key string, value []byte) (bool, kine.KVRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failErr != nil {
+		return false, kine.KVRecord{}, f.failErr
+	}
+	if cur, ok := f.kvs[key]; ok {
+		cur.Value = append([]byte(nil), cur.Value...)
+		return false, cur, nil
+	}
+	f.rev++
+	rec := kine.KVRecord{
+		Key:         key,
+		Value:       append([]byte(nil), value...),
+		ModRevision: f.rev,
+		Exists:      true,
+	}
+	f.kvs[key] = rec
+	rec.Value = append([]byte(nil), rec.Value...)
+	return true, rec, nil
 }
 
-type fakeKineTxn struct {
-	c      *fakeKineKVClient
-	cmps   []clientv3.Cmp
-	thenOp []clientv3.Op
-	elseOp []clientv3.Op
-}
-
-func (t *fakeKineTxn) If(cs ...clientv3.Cmp) clientv3.Txn { t.cmps = append(t.cmps, cs...); return t }
-func (t *fakeKineTxn) Then(ops ...clientv3.Op) clientv3.Txn {
-	t.thenOp = append(t.thenOp, ops...)
-	return t
-}
-func (t *fakeKineTxn) Else(ops ...clientv3.Op) clientv3.Txn {
-	t.elseOp = append(t.elseOp, ops...)
-	return t
-}
-
-func (t *fakeKineTxn) Commit() (*clientv3.TxnResponse, error) {
-	t.c.mu.Lock()
-	defer t.c.mu.Unlock()
-	if t.c.failErr != nil {
-		return nil, t.c.failErr
+func (f *fakeKineKVClient) CompareAndSwap(_ context.Context, key string, expectedModRev int64, value []byte) (bool, kine.KVRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failErr != nil {
+		return false, kine.KVRecord{}, f.failErr
 	}
-	matched := true
-	for _, cmp := range t.cmps {
-		key := string(cmp.Key)
-		var modRev int64
-		if kv, ok := t.c.kvs[key]; ok {
-			modRev = kv.ModRevision
-		}
-		expectedMod := int64(0)
-		if u, ok := cmp.TargetUnion.(*etcdpb.Compare_ModRevision); ok && u != nil {
-			expectedMod = u.ModRevision
-		}
-		if modRev != expectedMod {
-			matched = false
-			break
-		}
+	cur, ok := f.kvs[key]
+	var curRev int64
+	if ok {
+		curRev = cur.ModRevision
 	}
-	resp := &clientv3.TxnResponse{
-		Header:    &etcdpb.ResponseHeader{Revision: t.c.rev},
-		Succeeded: matched,
-	}
-	if matched {
-		for _, op := range t.thenOp {
-			if op.IsPut() {
-				t.c.rev++
-				key := string(op.KeyBytes())
-				t.c.kvs[key] = &mvccpb.KeyValue{
-					Key:         []byte(key),
-					Value:       append([]byte(nil), op.ValueBytes()...),
-					ModRevision: t.c.rev,
-				}
-				resp.Header.Revision = t.c.rev
-			}
+	if curRev != expectedModRev {
+		if ok {
+			cur.Value = append([]byte(nil), cur.Value...)
+			return false, cur, nil
 		}
-		return resp, nil
+		return false, kine.KVRecord{Key: key, Exists: false}, nil
 	}
-	for _, op := range t.elseOp {
-		if op.IsGet() {
-			key := string(op.KeyBytes())
-			rr := &etcdpb.RangeResponse{}
-			if kv, ok := t.c.kvs[key]; ok {
-				cp := *kv
-				rr.Kvs = []*mvccpb.KeyValue{&cp}
-			}
-			resp.Responses = append(resp.Responses, &etcdpb.ResponseOp{
-				Response: &etcdpb.ResponseOp_ResponseRange{ResponseRange: rr},
-			})
-		}
+	f.rev++
+	rec := kine.KVRecord{
+		Key:         key,
+		Value:       append([]byte(nil), value...),
+		ModRevision: f.rev,
+		Exists:      true,
 	}
-	return resp, nil
+	f.kvs[key] = rec
+	rec.Value = append([]byte(nil), rec.Value...)
+	return true, rec, nil
 }
 
 func buildS3BFT4Authority(t *testing.T) ([]*quasarha.LocalVoter, *quasarha.Authority) {

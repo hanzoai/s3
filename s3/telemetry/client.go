@@ -2,13 +2,13 @@ package telemetry
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
-	protobuf "google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/telemetry/proto"
 )
@@ -45,17 +45,15 @@ func (c *Client) IsEnabled() bool {
 	return c.enabled && c.url != ""
 }
 
-// SendTelemetry sends telemetry data synchronously using protobuf format
+// SendTelemetry sends telemetry data synchronously using JSON format.
 func (c *Client) SendTelemetry(data *proto.TelemetryData) error {
-	if !c.IsEnabled() {
+	if !c.IsEnabled() || data == nil {
 		return nil
 	}
 
 	// Work on a copy to avoid mutating the caller's TelemetryData
-	clonedData, ok := protobuf.Clone(data).(*proto.TelemetryData)
-	if !ok {
-		return fmt.Errorf("failed to clone telemetry data")
-	}
+	cp := *data
+	clonedData := &cp
 
 	// Set the topology ID
 	c.RLock()
@@ -64,7 +62,7 @@ func (c *Client) SendTelemetry(data *proto.TelemetryData) error {
 	}
 	c.RUnlock()
 
-	return c.sendProtobuf(clonedData)
+	return c.sendJSON(clonedData)
 }
 
 // SendTelemetryAsync sends telemetry data asynchronously
@@ -80,15 +78,15 @@ func (c *Client) SendTelemetryAsync(data *proto.TelemetryData) {
 	}()
 }
 
-// sendProtobuf sends data using protobuf format
-func (c *Client) sendProtobuf(data *proto.TelemetryData) error {
+// sendJSON sends data using JSON format.
+func (c *Client) sendJSON(data *proto.TelemetryData) error {
 	req := &proto.TelemetryRequest{
 		Data: data,
 	}
 
-	body, err := protobuf.Marshal(req)
+	body, err := json.Marshal(req)
 	if err != nil {
-		return fmt.Errorf("failed to marshal protobuf: %w", err)
+		return fmt.Errorf("failed to marshal telemetry json: %w", err)
 	}
 
 	httpReq, err := http.NewRequest("POST", c.url, bytes.NewBuffer(body))
@@ -96,7 +94,7 @@ func (c *Client) sendProtobuf(data *proto.TelemetryData) error {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
 
-	httpReq.Header.Set("Content-Type", "application/x-protobuf")
+	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("User-Agent", fmt.Sprintf("Hanzo/%s", data.Version))
 
 	resp, err := c.httpClient.Do(httpReq)
@@ -109,7 +107,7 @@ func (c *Client) sendProtobuf(data *proto.TelemetryData) error {
 		return fmt.Errorf("server returned status %d", resp.StatusCode)
 	}
 
-	glog.V(2).Infof("Telemetry sent successfully via protobuf")
+	glog.V(2).Infof("Telemetry sent successfully via JSON")
 	return nil
 }
 

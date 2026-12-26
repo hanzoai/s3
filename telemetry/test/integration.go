@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -13,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	protobuf "google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/s3/telemetry"
 	"hanzo.ai/s3/telemetry/proto"
 )
@@ -40,12 +40,12 @@ func main() {
 	}
 	fmt.Println("Telemetry server started successfully")
 
-	// Test protobuf marshaling first
-	fmt.Println("Testing protobuf marshaling...")
-	if err := testProtobufMarshaling(); err != nil {
-		log.Fatalf("Protobuf marshaling test failed: %v", err)
+	// Test JSON marshaling first
+	fmt.Println("Testing JSON marshaling...")
+	if err := testJSONMarshaling(); err != nil {
+		log.Fatalf("JSON marshaling test failed: %v", err)
 	}
-	fmt.Println("Protobuf marshaling test passed")
+	fmt.Println("JSON marshaling test passed")
 
 	// Test protobuf client
 	fmt.Println("Testing protobuf telemetry client...")
@@ -154,8 +154,7 @@ func waitForServer(url string, timeout time.Duration) bool {
 	}
 }
 
-func testProtobufMarshaling() error {
-	// Test protobuf marshaling/unmarshaling
+func testJSONMarshaling() error {
 	testData := &proto.TelemetryData{
 		TopologyId:        "test-cluster-12345",
 		Version:           "test-3.45",
@@ -168,18 +167,16 @@ func testProtobufMarshaling() error {
 		Timestamp:         time.Now().Unix(),
 	}
 
-	// Marshal
-	data, err := protobuf.Marshal(testData)
+	data, err := json.Marshal(testData)
 	if err != nil {
-		return fmt.Errorf("failed to marshal protobuf: %v", err)
+		return fmt.Errorf("failed to marshal JSON: %v", err)
 	}
 
-	fmt.Printf("   Protobuf size: %d bytes\n", len(data))
+	fmt.Printf("   JSON size: %d bytes\n", len(data))
 
-	// Unmarshal
 	testData2 := &proto.TelemetryData{}
-	if err := protobuf.Unmarshal(data, testData2); err != nil {
-		return fmt.Errorf("failed to unmarshal protobuf: %v", err)
+	if err := json.Unmarshal(data, testData2); err != nil {
+		return fmt.Errorf("failed to unmarshal JSON: %v", err)
 	}
 
 	// Verify data

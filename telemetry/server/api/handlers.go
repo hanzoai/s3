@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	protobuf "google.golang.org/protobuf/proto"
 	"hanzo.ai/s3/telemetry/proto"
 	"hanzo.ai/s3/telemetry/server/storage"
 )
@@ -28,13 +27,11 @@ func (h *Handler) CollectTelemetry(w http.ResponseWriter, r *http.Request) {
 
 	contentType := r.Header.Get("Content-Type")
 
-	// Only accept protobuf content type
-	if contentType != "application/x-protobuf" && contentType != "application/protobuf" {
-		http.Error(w, "Content-Type must be application/x-protobuf", http.StatusUnsupportedMediaType)
+	if contentType != "application/json" {
+		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
 		return
 	}
 
-	// Read protobuf request
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, "Failed to read request body", http.StatusBadRequest)
@@ -42,8 +39,8 @@ func (h *Handler) CollectTelemetry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := &proto.TelemetryRequest{}
-	if err := protobuf.Unmarshal(body, req); err != nil {
-		http.Error(w, "Invalid protobuf data", http.StatusBadRequest)
+	if err := json.Unmarshal(body, req); err != nil {
+		http.Error(w, "Invalid JSON data", http.StatusBadRequest)
 		return
 	}
 
@@ -70,19 +67,18 @@ func (h *Handler) CollectTelemetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Return protobuf response
 	resp := &proto.TelemetryResponse{
 		Success: true,
 		Message: "Telemetry data received",
 	}
 
-	respData, err := protobuf.Marshal(resp)
+	respData, err := json.Marshal(resp)
 	if err != nil {
 		http.Error(w, "Failed to marshal response", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/x-protobuf")
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	w.Write(respData)
 }

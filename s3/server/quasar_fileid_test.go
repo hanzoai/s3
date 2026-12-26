@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	clientv3 "go.etcd.io/etcd/client/v3"
 	"hanzo.ai/ha/kine"
 
 	"hanzo.ai/s3/s3/pb"
@@ -24,16 +23,16 @@ type countingKV struct {
 	held  atomic.Pointer[chan struct{}]
 }
 
-func (k *countingKV) Get(ctx context.Context, key string, o ...clientv3.OpOption) (*clientv3.GetResponse, error) {
+func (k *countingKV) Get(ctx context.Context, key string) (kine.KVRecord, error) {
 	k.asked.Add(1)
 	if gate := k.held.Load(); gate != nil {
 		select {
 		case <-*gate:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return kine.KVRecord{}, ctx.Err()
 		}
 	}
-	return k.fakeKineKVClient.Get(ctx, key, o...)
+	return k.fakeKineKVClient.Get(ctx, key)
 }
 
 func (k *countingKV) hold() (release func()) {
