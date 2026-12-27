@@ -48,13 +48,12 @@ type AuthCapabilityInput struct {
 
 // NewAuthCapability builds a ZAP-encoded AuthCapability buffer.
 func NewAuthCapability(in AuthCapabilityInput) []byte {
-	b := zap.NewBuilder(len(in.AccessKey) + len(in.SecretKey) + len(in.SessionToken) + 96)
-	ob := b.StartObject(authCapabilitySize)
-	ob.SetText(authCapabilityAccessKeyOff, in.AccessKey)
-	ob.SetText(authCapabilitySecretKeyOff, in.SecretKey)
-	ob.SetText(authCapabilitySessionTokenOff, in.SessionToken)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + authCapabilitySize + len(in.AccessKey) + len(in.SecretKey) + len(in.SessionToken)
+	e := initFlatEnc(make([]byte, n), authCapabilitySize)
+	e.setText(authCapabilityAccessKeyOff, in.AccessKey)
+	e.setText(authCapabilitySecretKeyOff, in.SecretKey)
+	e.setText(authCapabilitySessionTokenOff, in.SessionToken)
+	return e.finish()
 }
 
 // --- MetadataEntry ---
@@ -91,24 +90,7 @@ type MetadataEntryInput struct {
 
 // NewMetadataEntry builds one ZAP-encoded MetadataEntry.
 func NewMetadataEntry(in MetadataEntryInput) []byte {
-	b := zap.NewBuilder(len(in.Key) + len(in.Value) + 64)
-	ob := b.StartObject(metadataEntrySize)
-	ob.SetText(metadataEntryKeyOff, in.Key)
-	ob.SetText(metadataEntryValueOff, in.Value)
-	ob.FinishAsRoot()
-	return b.Finish()
-}
-
-func writeMetadataList(b *zap.Builder, ob *zap.ObjectBuilder, fieldOffset int, entries []MetadataEntryInput) {
-	if len(entries) == 0 {
-		ob.SetList(fieldOffset, 0, 0)
-		return
-	}
-	lb := b.StartList(0)
-	for _, e := range entries {
-		lb.AddObjectBytes(NewMetadataEntry(e))
-	}
-	ob.SetList(fieldOffset, lb.FinishOffset(), len(entries))
+	return writeMetadataEntryInto(make([]byte, metadataEntryEncodedSize(in)), in)
 }
 
 // --- BucketInfo ---
@@ -136,12 +118,7 @@ type BucketInfoInput struct {
 
 // NewBucketInfo builds a ZAP-encoded BucketInfo.
 func NewBucketInfo(in BucketInfoInput) []byte {
-	b := zap.NewBuilder(len(in.Name) + 64)
-	ob := b.StartObject(bucketInfoSize)
-	ob.SetText(bucketInfoNameOff, in.Name)
-	ob.SetInt64(bucketInfoCreationDateUnixOff, in.CreationDateUnix)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return writeBucketInfoInto(make([]byte, bucketInfoEncodedSize(in)), in)
 }
 
 // --- ObjectInfo ---
@@ -187,18 +164,7 @@ type ObjectInfoInput struct {
 
 // NewObjectInfo builds a ZAP-encoded ObjectInfo.
 func NewObjectInfo(in ObjectInfoInput) []byte {
-	b := zap.NewBuilder(len(in.Key) + len(in.Etag) + len(in.ContentType) + 128)
-	ob := b.StartObject(objectInfoFixedSize)
-	ob.SetText(objectInfoKeyOff, in.Key)
-	ob.SetText(objectInfoEtagOff, in.Etag)
-	ob.SetText(objectInfoContentTypeOff, in.ContentType)
-	ob.SetText(objectInfoCacheControlOff, in.CacheControl)
-	ob.SetInt64(objectInfoSizeOff, in.Size)
-	ob.SetInt64(objectInfoLastModifiedUnixOff, in.LastModifiedUnix)
-	ob.SetInt64(objectInfoLastModifiedUnixNsOff, in.LastModifiedUnixNs)
-	writeMetadataList(b, ob, objectInfoMetadataOff, in.Metadata)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return writeObjectInfoInto(make([]byte, objectInfoEncodedSize(in)), in)
 }
 
 // --- CompletedPart ---
@@ -226,12 +192,7 @@ type CompletedPartInput struct {
 
 // NewCompletedPart builds a ZAP-encoded CompletedPart.
 func NewCompletedPart(in CompletedPartInput) []byte {
-	b := zap.NewBuilder(len(in.Etag) + 64)
-	ob := b.StartObject(completedPartSize)
-	ob.SetUint32(completedPartNumberOff, in.PartNumber)
-	ob.SetText(completedPartEtagOff, in.Etag)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return writeCompletedPartInto(make([]byte, completedPartEncodedSize(in)), in)
 }
 
 // --- PartInfo ---
@@ -265,14 +226,7 @@ type PartInfoInput struct {
 
 // NewPartInfo builds a ZAP-encoded PartInfo.
 func NewPartInfo(in PartInfoInput) []byte {
-	b := zap.NewBuilder(len(in.Etag) + 64)
-	ob := b.StartObject(partInfoFixedSize)
-	ob.SetUint32(partInfoNumberOff, in.PartNumber)
-	ob.SetText(partInfoEtagOff, in.Etag)
-	ob.SetInt64(partInfoSizeOff, in.Size)
-	ob.SetInt64(partInfoLastModifiedUnixOff, in.LastModifiedUnix)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return writePartInfoInto(make([]byte, partInfoEncodedSize(in)), in)
 }
 
 // --- 1. GetObjectRequest / GetObjectResponse ---
@@ -330,20 +284,7 @@ type GetObjectRequestInput struct {
 
 // NewGetObjectRequest builds a ZAP-encoded GetObjectRequest and returns the bytes.
 func NewGetObjectRequest(in GetObjectRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + len(in.Key) + 128)
-	ob := b.StartObject(getObjectRequestSize)
-	ob.SetText(getObjectRequestBucketOff, in.Bucket)
-	ob.SetText(getObjectRequestKeyOff, in.Key)
-	ob.SetInt64(getObjectRequestRangeStartOff, in.RangeStart)
-	ob.SetInt64(getObjectRequestRangeEndOff, in.RangeEnd)
-	ob.SetBool(getObjectRequestHasRangeOff, in.HasRange)
-	ob.SetText(getObjectRequestIfMatchOff, in.IfMatch)
-	ob.SetText(getObjectRequestIfNoneMatchOff, in.IfNoneMatch)
-	ob.SetInt64(getObjectRequestMaxBytesOff, in.MaxBytes)
-	ob.SetBool(getObjectRequestHasMaxBytesOff, in.HasMaxBytes)
-	ob.SetBool(getObjectRequestExactRangeOff, in.ExactRange)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return encodeGetObjectRequestInto(make([]byte, getObjectRequestEncodedSize(in)), in)
 }
 
 const (
@@ -410,21 +351,24 @@ type GetObjectResponseInput struct {
 
 // NewGetObjectResponse builds a ZAP-encoded GetObjectResponse and returns the bytes.
 func NewGetObjectResponse(in GetObjectResponseInput) []byte {
-	b := zap.NewBuilder(len(in.Data) + len(in.ContentType) + len(in.Etag) + len(in.CacheControl) + 512)
-	ob := b.StartObject(getObjectResponseSize)
-	ob.SetBytes(getObjectResponseDataOff, in.Data)
-	ob.SetText(getObjectResponseContentTypeOff, in.ContentType)
-	ob.SetText(getObjectResponseEtagOff, in.Etag)
-	ob.SetText(getObjectResponseCacheControlOff, in.CacheControl)
-	ob.SetInt64(getObjectResponseSizeOff, in.Size)
-	ob.SetInt64(getObjectResponseLastModifiedUnixOff, in.LastModifiedUnix)
-	ob.SetInt64(getObjectResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
-	writeMetadataList(b, ob, getObjectResponseMetadataOff, in.Metadata)
-	ob.SetInt64(getObjectResponseContentRangeStartOff, in.ContentRangeStart)
-	ob.SetInt64(getObjectResponseContentRangeEndOff, in.ContentRangeEnd)
-	ob.SetBool(getObjectResponseIsPartialOff, in.IsPartial)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + getObjectResponseSize
+	if len(in.Metadata) > 0 {
+		n += metadataListPayloadSize(in.Metadata)
+	}
+	n += len(in.Data) + len(in.ContentType) + len(in.Etag) + len(in.CacheControl)
+	e := initFlatEnc(make([]byte, n), getObjectResponseSize)
+	e.writeMetadataList(getObjectResponseMetadataOff, in.Metadata)
+	e.setBytes(getObjectResponseDataOff, in.Data)
+	e.setText(getObjectResponseContentTypeOff, in.ContentType)
+	e.setText(getObjectResponseEtagOff, in.Etag)
+	e.setText(getObjectResponseCacheControlOff, in.CacheControl)
+	e.setInt64(getObjectResponseSizeOff, in.Size)
+	e.setInt64(getObjectResponseLastModifiedUnixOff, in.LastModifiedUnix)
+	e.setInt64(getObjectResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
+	e.setInt64(getObjectResponseContentRangeStartOff, in.ContentRangeStart)
+	e.setInt64(getObjectResponseContentRangeEndOff, in.ContentRangeEnd)
+	e.setBool(getObjectResponseIsPartialOff, in.IsPartial)
+	return e.finish()
 }
 
 // --- 2. PutObjectRequest / PutObjectResponse ---
@@ -476,18 +420,7 @@ type PutObjectRequestInput struct {
 
 // NewPutObjectRequest builds a ZAP-encoded PutObjectRequest and returns the bytes.
 func NewPutObjectRequest(in PutObjectRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Data) + len(in.Bucket) + len(in.Key) + len(in.ContentType) + len(in.CacheControl) + len(in.IfMatch) + len(in.IfNoneMatch) + 512)
-	ob := b.StartObject(putObjectRequestSize)
-	ob.SetText(putObjectRequestBucketOff, in.Bucket)
-	ob.SetText(putObjectRequestKeyOff, in.Key)
-	ob.SetBytes(putObjectRequestDataOff, in.Data)
-	ob.SetText(putObjectRequestContentTypeOff, in.ContentType)
-	ob.SetText(putObjectRequestCacheControlOff, in.CacheControl)
-	writeMetadataList(b, ob, putObjectRequestMetadataOff, in.Metadata)
-	ob.SetText(putObjectRequestIfMatchOff, in.IfMatch)
-	ob.SetText(putObjectRequestIfNoneMatchOff, in.IfNoneMatch)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return encodePutObjectRequestInto(make([]byte, putObjectRequestEncodedSize(in)), in)
 }
 
 const (
@@ -529,14 +462,13 @@ type PutObjectResponseInput struct {
 
 // NewPutObjectResponse builds a ZAP-encoded PutObjectResponse and returns the bytes.
 func NewPutObjectResponse(in PutObjectResponseInput) []byte {
-	b := zap.NewBuilder(128)
-	ob := b.StartObject(putObjectResponseSize)
-	ob.SetText(putObjectResponseEtagOff, in.Etag)
-	ob.SetInt64(putObjectResponseSizeOff, in.Size)
-	ob.SetInt64(putObjectResponseLastModifiedUnixOff, in.LastModifiedUnix)
-	ob.SetInt64(putObjectResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + putObjectResponseSize + len(in.Etag)
+	e := initFlatEnc(make([]byte, n), putObjectResponseSize)
+	e.setText(putObjectResponseEtagOff, in.Etag)
+	e.setInt64(putObjectResponseSizeOff, in.Size)
+	e.setInt64(putObjectResponseLastModifiedUnixOff, in.LastModifiedUnix)
+	e.setInt64(putObjectResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
+	return e.finish()
 }
 
 // --- 3. BucketExistsRequest / BucketExistsResponse ---
@@ -563,11 +495,7 @@ type BucketExistsRequestInput struct {
 }
 
 func NewBucketExistsRequest(in BucketExistsRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + 64)
-	ob := b.StartObject(bucketExistsRequestSize)
-	ob.SetText(bucketExistsRequestBucketOff, in.Bucket)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return encodeBucketExistsRequestInto(make([]byte, bucketExistsRequestEncodedSize(in)), in)
 }
 
 const (
@@ -592,11 +520,9 @@ type BucketExistsResponseInput struct {
 }
 
 func NewBucketExistsResponse(in BucketExistsResponseInput) []byte {
-	b := zap.NewBuilder(64)
-	ob := b.StartObject(bucketExistsResponseSize)
-	ob.SetBool(bucketExistsResponseExistsOff, in.Exists)
-	ob.FinishAsRoot()
-	return b.Finish()
+	e := initFlatEnc(make([]byte, zap.HeaderSize+bucketExistsResponseSize), bucketExistsResponseSize)
+	e.setBool(bucketExistsResponseExistsOff, in.Exists)
+	return e.finish()
 }
 
 // --- 4. MakeBucketRequest / MakeBucketResponse ---
@@ -626,12 +552,11 @@ type MakeBucketRequestInput struct {
 }
 
 func NewMakeBucketRequest(in MakeBucketRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + len(in.Region) + 64)
-	ob := b.StartObject(makeBucketRequestSize)
-	ob.SetText(makeBucketRequestBucketOff, in.Bucket)
-	ob.SetText(makeBucketRequestRegionOff, in.Region)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + makeBucketRequestSize + len(in.Bucket) + len(in.Region)
+	e := initFlatEnc(make([]byte, n), makeBucketRequestSize)
+	e.setText(makeBucketRequestBucketOff, in.Bucket)
+	e.setText(makeBucketRequestRegionOff, in.Region)
+	return e.finish()
 }
 
 const (
@@ -656,11 +581,9 @@ type MakeBucketResponseInput struct {
 }
 
 func NewMakeBucketResponse(in MakeBucketResponseInput) []byte {
-	b := zap.NewBuilder(64)
-	ob := b.StartObject(makeBucketResponseSize)
-	ob.SetBool(makeBucketResponseCreatedOff, in.Created)
-	ob.FinishAsRoot()
-	return b.Finish()
+	e := initFlatEnc(make([]byte, zap.HeaderSize+makeBucketResponseSize), makeBucketResponseSize)
+	e.setBool(makeBucketResponseCreatedOff, in.Created)
+	return e.finish()
 }
 
 // --- 5. ListBucketsRequest / ListBucketsResponse ---
@@ -681,10 +604,8 @@ func WrapListBucketsRequest(b []byte) (ListBucketsRequest, error) {
 }
 
 func NewListBucketsRequest() []byte {
-	b := zap.NewBuilder(64)
-	ob := b.StartObject(listBucketsRequestSize)
-	ob.FinishAsRoot()
-	return b.Finish()
+	e := initFlatEnc(make([]byte, zap.HeaderSize+listBucketsRequestSize), listBucketsRequestSize)
+	return e.finish()
 }
 
 const (
@@ -709,19 +630,19 @@ type ListBucketsResponseInput struct {
 }
 
 func NewListBucketsResponse(in ListBucketsResponseInput) []byte {
-	b := zap.NewBuilder(len(in.Buckets)*64 + 64)
-	ob := b.StartObject(listBucketsResponseSize)
-	if len(in.Buckets) > 0 {
-		lb := b.StartList(0)
-		for _, bk := range in.Buckets {
-			lb.AddObjectBytes(NewBucketInfo(bk))
-		}
-		ob.SetList(listBucketsResponseBucketsOff, lb.FinishOffset(), len(in.Buckets))
-	} else {
-		ob.SetList(listBucketsResponseBucketsOff, 0, 0)
+	n := zap.HeaderSize + listBucketsResponseSize
+	for i := range in.Buckets {
+		n += 4 + bucketInfoEncodedSize(in.Buckets[i])
 	}
-	ob.FinishAsRoot()
-	return b.Finish()
+	e := initFlatEnc(make([]byte, n), listBucketsResponseSize)
+	if len(in.Buckets) > 0 {
+		e.startList(listBucketsResponseBucketsOff, len(in.Buckets))
+		for i := range in.Buckets {
+			sz := bucketInfoEncodedSize(in.Buckets[i])
+			writeBucketInfoInto(e.appendRawListElem(sz), in.Buckets[i])
+		}
+	}
+	return e.finish()
 }
 
 // --- 6. RemoveBucketRequest / RemoveBucketResponse ---
@@ -751,12 +672,11 @@ type RemoveBucketRequestInput struct {
 }
 
 func NewRemoveBucketRequest(in RemoveBucketRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + 64)
-	ob := b.StartObject(removeBucketRequestSize)
-	ob.SetText(removeBucketRequestBucketOff, in.Bucket)
-	ob.SetBool(removeBucketRequestForceOff, in.Force)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + removeBucketRequestSize + len(in.Bucket)
+	e := initFlatEnc(make([]byte, n), removeBucketRequestSize)
+	e.setText(removeBucketRequestBucketOff, in.Bucket)
+	e.setBool(removeBucketRequestForceOff, in.Force)
+	return e.finish()
 }
 
 const removeBucketResponseSize = 8
@@ -775,10 +695,8 @@ func WrapRemoveBucketResponse(b []byte) (RemoveBucketResponse, error) {
 }
 
 func NewRemoveBucketResponse() []byte {
-	b := zap.NewBuilder(64)
-	ob := b.StartObject(removeBucketResponseSize)
-	ob.FinishAsRoot()
-	return b.Finish()
+	e := initFlatEnc(make([]byte, zap.HeaderSize+removeBucketResponseSize), removeBucketResponseSize)
+	return e.finish()
 }
 
 // --- 7. StatObjectRequest / StatObjectResponse ---
@@ -808,12 +726,7 @@ type StatObjectRequestInput struct {
 }
 
 func NewStatObjectRequest(in StatObjectRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + len(in.Key) + 64)
-	ob := b.StartObject(statObjectRequestSize)
-	ob.SetText(statObjectRequestBucketOff, in.Bucket)
-	ob.SetText(statObjectRequestKeyOff, in.Key)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return encodeStatObjectRequestInto(make([]byte, statObjectRequestEncodedSize(in)), in)
 }
 
 const (
@@ -854,18 +767,7 @@ func (t StatObjectResponse) Metadata() zap.List { return t.o.List(statObjectResp
 type StatObjectResponseInput = ObjectInfoInput
 
 func NewStatObjectResponse(in StatObjectResponseInput) []byte {
-	b := zap.NewBuilder(len(in.Key) + len(in.Etag) + len(in.ContentType) + 128)
-	ob := b.StartObject(statObjectResponseSize)
-	ob.SetText(statObjectResponseKeyOff, in.Key)
-	ob.SetText(statObjectResponseEtagOff, in.Etag)
-	ob.SetText(statObjectResponseContentTypeOff, in.ContentType)
-	ob.SetText(statObjectResponseCacheControlOff, in.CacheControl)
-	ob.SetInt64(statObjectResponseSizeOff, in.Size)
-	ob.SetInt64(statObjectResponseLastModifiedUnixOff, in.LastModifiedUnix)
-	ob.SetInt64(statObjectResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
-	writeMetadataList(b, ob, statObjectResponseMetadataOff, in.Metadata)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return writeObjectInfoInto(make([]byte, objectInfoEncodedSize(in)), in)
 }
 
 // --- 8. DeleteObjectRequest / DeleteObjectResponse ---
@@ -895,12 +797,7 @@ type DeleteObjectRequestInput struct {
 }
 
 func NewDeleteObjectRequest(in DeleteObjectRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + len(in.Key) + 64)
-	ob := b.StartObject(deleteObjectRequestSize)
-	ob.SetText(deleteObjectRequestBucketOff, in.Bucket)
-	ob.SetText(deleteObjectRequestKeyOff, in.Key)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return encodeDeleteObjectRequestInto(make([]byte, deleteObjectRequestEncodedSize(in)), in)
 }
 
 const (
@@ -925,11 +822,9 @@ type DeleteObjectResponseInput struct {
 }
 
 func NewDeleteObjectResponse(in DeleteObjectResponseInput) []byte {
-	b := zap.NewBuilder(64)
-	ob := b.StartObject(deleteObjectResponseSize)
-	ob.SetBool(deleteObjectResponseDeletedOff, in.Deleted)
-	ob.FinishAsRoot()
-	return b.Finish()
+	e := initFlatEnc(make([]byte, zap.HeaderSize+deleteObjectResponseSize), deleteObjectResponseSize)
+	e.setBool(deleteObjectResponseDeletedOff, in.Deleted)
+	return e.finish()
 }
 
 // --- 9. ListObjectsRequest / ListObjectsResponse ---
@@ -968,15 +863,7 @@ type ListObjectsRequestInput struct {
 }
 
 func NewListObjectsRequest(in ListObjectsRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + len(in.Prefix) + len(in.Marker) + 128)
-	ob := b.StartObject(listObjectsRequestSize)
-	ob.SetText(listObjectsRequestBucketOff, in.Bucket)
-	ob.SetText(listObjectsRequestPrefixOff, in.Prefix)
-	ob.SetText(listObjectsRequestDelimiterOff, in.Delimiter)
-	ob.SetText(listObjectsRequestMarkerOff, in.Marker)
-	ob.SetUint32(listObjectsRequestMaxKeysOff, in.MaxKeys)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return encodeListObjectsRequestInto(make([]byte, listObjectsRequestEncodedSize(in)), in)
 }
 
 const (
@@ -1012,30 +899,36 @@ type ListObjectsResponseInput struct {
 }
 
 func NewListObjectsResponse(in ListObjectsResponseInput) []byte {
-	b := zap.NewBuilder(len(in.Objects)*128 + len(in.CommonPrefixes)*32 + 128)
-	ob := b.StartObject(listObjectsResponseSize)
+	n := zap.HeaderSize + listObjectsResponseSize
 	if len(in.Objects) > 0 {
-		lb := b.StartList(0)
-		for _, obj := range in.Objects {
-			lb.AddObjectBytes(NewObjectInfo(obj))
+		for i := range in.Objects {
+			n += 4 + objectInfoEncodedSize(in.Objects[i])
 		}
-		ob.SetList(listObjectsResponseObjectsOff, lb.FinishOffset(), len(in.Objects))
-	} else {
-		ob.SetList(listObjectsResponseObjectsOff, 0, 0)
 	}
 	if len(in.CommonPrefixes) > 0 {
-		lb := b.StartList(0)
+		n = align8(n)
 		for _, cp := range in.CommonPrefixes {
-			lb.AddObjectBytes([]byte(cp))
+			n += 4 + len(cp)
 		}
-		ob.SetList(listObjectsResponseCommonPrefixesOff, lb.FinishOffset(), len(in.CommonPrefixes))
-	} else {
-		ob.SetList(listObjectsResponseCommonPrefixesOff, 0, 0)
 	}
-	ob.SetText(listObjectsResponseNextMarkerOff, in.NextMarker)
-	ob.SetBool(listObjectsResponseIsTruncatedOff, in.IsTruncated)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n += len(in.NextMarker)
+	e := initFlatEnc(make([]byte, n), listObjectsResponseSize)
+	if len(in.Objects) > 0 {
+		e.startList(listObjectsResponseObjectsOff, len(in.Objects))
+		for i := range in.Objects {
+			sz := objectInfoEncodedSize(in.Objects[i])
+			writeObjectInfoInto(e.appendRawListElem(sz), in.Objects[i])
+		}
+	}
+	if len(in.CommonPrefixes) > 0 {
+		e.startList(listObjectsResponseCommonPrefixesOff, len(in.CommonPrefixes))
+		for _, cp := range in.CommonPrefixes {
+			copy(e.appendRawListElem(len(cp)), cp)
+		}
+	}
+	e.setText(listObjectsResponseNextMarkerOff, in.NextMarker)
+	e.setBool(listObjectsResponseIsTruncatedOff, in.IsTruncated)
+	return e.finish()
 }
 
 // --- 10. CreateMultipartUploadRequest / CreateMultipartUploadResponse ---
@@ -1084,15 +977,18 @@ type CreateMultipartUploadRequestInput struct {
 }
 
 func NewCreateMultipartUploadRequest(in CreateMultipartUploadRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + len(in.Key) + 128)
-	ob := b.StartObject(createMultipartUploadRequestSize)
-	ob.SetText(createMultipartUploadRequestBucketOff, in.Bucket)
-	ob.SetText(createMultipartUploadRequestKeyOff, in.Key)
-	ob.SetText(createMultipartUploadRequestContentTypeOff, in.ContentType)
-	ob.SetText(createMultipartUploadRequestCacheControlOff, in.CacheControl)
-	writeMetadataList(b, ob, createMultipartUploadRequestMetadataOff, in.Metadata)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + createMultipartUploadRequestSize
+	if len(in.Metadata) > 0 {
+		n += metadataListPayloadSize(in.Metadata)
+	}
+	n += len(in.Bucket) + len(in.Key) + len(in.ContentType) + len(in.CacheControl)
+	e := initFlatEnc(make([]byte, n), createMultipartUploadRequestSize)
+	e.writeMetadataList(createMultipartUploadRequestMetadataOff, in.Metadata)
+	e.setText(createMultipartUploadRequestBucketOff, in.Bucket)
+	e.setText(createMultipartUploadRequestKeyOff, in.Key)
+	e.setText(createMultipartUploadRequestContentTypeOff, in.ContentType)
+	e.setText(createMultipartUploadRequestCacheControlOff, in.CacheControl)
+	return e.finish()
 }
 
 const (
@@ -1119,11 +1015,10 @@ type CreateMultipartUploadResponseInput struct {
 }
 
 func NewCreateMultipartUploadResponse(in CreateMultipartUploadResponseInput) []byte {
-	b := zap.NewBuilder(len(in.UploadId) + 64)
-	ob := b.StartObject(createMultipartUploadResponseSize)
-	ob.SetText(createMultipartUploadResponseUploadIdOff, in.UploadId)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + createMultipartUploadResponseSize + len(in.UploadId)
+	e := initFlatEnc(make([]byte, n), createMultipartUploadResponseSize)
+	e.setText(createMultipartUploadResponseUploadIdOff, in.UploadId)
+	return e.finish()
 }
 
 // --- 11. UploadPartRequest / UploadPartResponse ---
@@ -1162,15 +1057,7 @@ type UploadPartRequestInput struct {
 }
 
 func NewUploadPartRequest(in UploadPartRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Data) + len(in.Bucket) + len(in.Key) + len(in.UploadId) + 128)
-	ob := b.StartObject(uploadPartRequestSize)
-	ob.SetText(uploadPartRequestBucketOff, in.Bucket)
-	ob.SetText(uploadPartRequestKeyOff, in.Key)
-	ob.SetText(uploadPartRequestUploadIdOff, in.UploadId)
-	ob.SetBytes(uploadPartRequestDataOff, in.Data)
-	ob.SetUint32(uploadPartRequestPartNumberOff, in.PartNumber)
-	ob.FinishAsRoot()
-	return b.Finish()
+	return encodeUploadPartRequestInto(make([]byte, uploadPartRequestEncodedSize(in)), in)
 }
 
 const (
@@ -1198,12 +1085,11 @@ type UploadPartResponseInput struct {
 }
 
 func NewUploadPartResponse(in UploadPartResponseInput) []byte {
-	b := zap.NewBuilder(len(in.Etag) + 64)
-	ob := b.StartObject(uploadPartResponseSize)
-	ob.SetText(uploadPartResponseEtagOff, in.Etag)
-	ob.SetInt64(uploadPartResponseSizeOff, in.Size)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + uploadPartResponseSize + len(in.Etag)
+	e := initFlatEnc(make([]byte, n), uploadPartResponseSize)
+	e.setText(uploadPartResponseEtagOff, in.Etag)
+	e.setInt64(uploadPartResponseSizeOff, in.Size)
+	return e.finish()
 }
 
 // --- 12. CompleteMultipartUploadRequest / CompleteMultipartUploadResponse ---
@@ -1247,22 +1133,23 @@ type CompleteMultipartUploadRequestInput struct {
 }
 
 func NewCompleteMultipartUploadRequest(in CompleteMultipartUploadRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Parts)*64 + 128)
-	ob := b.StartObject(completeMultipartUploadRequestSize)
-	ob.SetText(completeMultipartUploadRequestBucketOff, in.Bucket)
-	ob.SetText(completeMultipartUploadRequestKeyOff, in.Key)
-	ob.SetText(completeMultipartUploadRequestUploadIdOff, in.UploadId)
-	if len(in.Parts) > 0 {
-		lb := b.StartList(0)
-		for _, p := range in.Parts {
-			lb.AddObjectBytes(NewCompletedPart(p))
-		}
-		ob.SetList(completeMultipartUploadRequestPartsOff, lb.FinishOffset(), len(in.Parts))
-	} else {
-		ob.SetList(completeMultipartUploadRequestPartsOff, 0, 0)
+	n := zap.HeaderSize + completeMultipartUploadRequestSize
+	for i := range in.Parts {
+		n += 4 + completedPartEncodedSize(in.Parts[i])
 	}
-	ob.FinishAsRoot()
-	return b.Finish()
+	n += len(in.Bucket) + len(in.Key) + len(in.UploadId)
+	e := initFlatEnc(make([]byte, n), completeMultipartUploadRequestSize)
+	if len(in.Parts) > 0 {
+		e.startList(completeMultipartUploadRequestPartsOff, len(in.Parts))
+		for i := range in.Parts {
+			sz := completedPartEncodedSize(in.Parts[i])
+			writeCompletedPartInto(e.appendRawListElem(sz), in.Parts[i])
+		}
+	}
+	e.setText(completeMultipartUploadRequestBucketOff, in.Bucket)
+	e.setText(completeMultipartUploadRequestKeyOff, in.Key)
+	e.setText(completeMultipartUploadRequestUploadIdOff, in.UploadId)
+	return e.finish()
 }
 
 const (
@@ -1304,14 +1191,13 @@ type CompleteMultipartUploadResponseInput struct {
 }
 
 func NewCompleteMultipartUploadResponse(in CompleteMultipartUploadResponseInput) []byte {
-	b := zap.NewBuilder(len(in.Etag) + 64)
-	ob := b.StartObject(completeMultipartUploadResponseSize)
-	ob.SetText(completeMultipartUploadResponseEtagOff, in.Etag)
-	ob.SetInt64(completeMultipartUploadResponseSizeOff, in.Size)
-	ob.SetInt64(completeMultipartUploadResponseLastModifiedUnixOff, in.LastModifiedUnix)
-	ob.SetInt64(completeMultipartUploadResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + completeMultipartUploadResponseSize + len(in.Etag)
+	e := initFlatEnc(make([]byte, n), completeMultipartUploadResponseSize)
+	e.setText(completeMultipartUploadResponseEtagOff, in.Etag)
+	e.setInt64(completeMultipartUploadResponseSizeOff, in.Size)
+	e.setInt64(completeMultipartUploadResponseLastModifiedUnixOff, in.LastModifiedUnix)
+	e.setInt64(completeMultipartUploadResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
+	return e.finish()
 }
 
 // --- 13. AbortMultipartUploadRequest / AbortMultipartUploadResponse ---
@@ -1348,13 +1234,12 @@ type AbortMultipartUploadRequestInput struct {
 }
 
 func NewAbortMultipartUploadRequest(in AbortMultipartUploadRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + len(in.Key) + len(in.UploadId) + 64)
-	ob := b.StartObject(abortMultipartUploadRequestSize)
-	ob.SetText(abortMultipartUploadRequestBucketOff, in.Bucket)
-	ob.SetText(abortMultipartUploadRequestKeyOff, in.Key)
-	ob.SetText(abortMultipartUploadRequestUploadIdOff, in.UploadId)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + abortMultipartUploadRequestSize + len(in.Bucket) + len(in.Key) + len(in.UploadId)
+	e := initFlatEnc(make([]byte, n), abortMultipartUploadRequestSize)
+	e.setText(abortMultipartUploadRequestBucketOff, in.Bucket)
+	e.setText(abortMultipartUploadRequestKeyOff, in.Key)
+	e.setText(abortMultipartUploadRequestUploadIdOff, in.UploadId)
+	return e.finish()
 }
 
 const abortMultipartUploadResponseSize = 8
@@ -1373,10 +1258,8 @@ func WrapAbortMultipartUploadResponse(b []byte) (AbortMultipartUploadResponse, e
 }
 
 func NewAbortMultipartUploadResponse() []byte {
-	b := zap.NewBuilder(64)
-	ob := b.StartObject(abortMultipartUploadResponseSize)
-	ob.FinishAsRoot()
-	return b.Finish()
+	e := initFlatEnc(make([]byte, zap.HeaderSize+abortMultipartUploadResponseSize), abortMultipartUploadResponseSize)
+	return e.finish()
 }
 
 // --- 14. ListPartsRequest / ListPartsResponse ---
@@ -1417,15 +1300,14 @@ type ListPartsRequestInput struct {
 }
 
 func NewListPartsRequest(in ListPartsRequestInput) []byte {
-	b := zap.NewBuilder(len(in.Bucket) + len(in.Key) + len(in.UploadId) + 64)
-	ob := b.StartObject(listPartsRequestSize)
-	ob.SetText(listPartsRequestBucketOff, in.Bucket)
-	ob.SetText(listPartsRequestKeyOff, in.Key)
-	ob.SetText(listPartsRequestUploadIdOff, in.UploadId)
-	ob.SetUint32(listPartsRequestPartNumberMarkerOff, in.PartNumberMarker)
-	ob.SetUint32(listPartsRequestMaxPartsOff, in.MaxParts)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + listPartsRequestSize + len(in.Bucket) + len(in.Key) + len(in.UploadId)
+	e := initFlatEnc(make([]byte, n), listPartsRequestSize)
+	e.setText(listPartsRequestBucketOff, in.Bucket)
+	e.setText(listPartsRequestKeyOff, in.Key)
+	e.setText(listPartsRequestUploadIdOff, in.UploadId)
+	e.setUint32(listPartsRequestPartNumberMarkerOff, in.PartNumberMarker)
+	e.setUint32(listPartsRequestMaxPartsOff, in.MaxParts)
+	return e.finish()
 }
 
 const (
@@ -1458,19 +1340,19 @@ type ListPartsResponseInput struct {
 }
 
 func NewListPartsResponse(in ListPartsResponseInput) []byte {
-	b := zap.NewBuilder(len(in.Parts)*64 + 64)
-	ob := b.StartObject(listPartsResponseSize)
-	if len(in.Parts) > 0 {
-		lb := b.StartList(0)
-		for _, p := range in.Parts {
-			lb.AddObjectBytes(NewPartInfo(p))
-		}
-		ob.SetList(listPartsResponsePartsOff, lb.FinishOffset(), len(in.Parts))
-	} else {
-		ob.SetList(listPartsResponsePartsOff, 0, 0)
+	n := zap.HeaderSize + listPartsResponseSize
+	for i := range in.Parts {
+		n += 4 + partInfoEncodedSize(in.Parts[i])
 	}
-	ob.SetBool(listPartsResponseIsTruncatedOff, in.IsTruncated)
-	ob.SetUint32(listPartsResponseNextPartNumberMarkerOff, in.NextPartNumberMarker)
-	ob.FinishAsRoot()
-	return b.Finish()
+	e := initFlatEnc(make([]byte, n), listPartsResponseSize)
+	if len(in.Parts) > 0 {
+		e.startList(listPartsResponsePartsOff, len(in.Parts))
+		for i := range in.Parts {
+			sz := partInfoEncodedSize(in.Parts[i])
+			writePartInfoInto(e.appendRawListElem(sz), in.Parts[i])
+		}
+	}
+	e.setBool(listPartsResponseIsTruncatedOff, in.IsTruncated)
+	e.setUint32(listPartsResponseNextPartNumberMarkerOff, in.NextPartNumberMarker)
+	return e.finish()
 }

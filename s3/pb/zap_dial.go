@@ -1,6 +1,7 @@
 package pb
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"net"
@@ -22,7 +23,22 @@ const (
 	// stream on that connection looks healthy meanwhile: a volume server keeps
 	// "sending" heartbeats to a master that is gone and registers with no other.
 	zapPeerTimeout = 15 * time.Second
+
+	zapTCPSocketBufBytes = 4 << 20
+	zapTLSReadBufBytes   = 256 << 10
 )
+
+// bufferedReadConn wraps a raw TCP net.Conn beneath *tls.Conn so TLS record
+// header + ciphertext reads coalesce into 256 KiB read(2) syscalls while writes
+// pass directly through with zero buffering or flush hazards.
+type bufferedReadConn struct {
+	net.Conn
+	br *bufio.Reader
+}
+
+func (c *bufferedReadConn) Read(p []byte) (int, error) {
+	return c.br.Read(p)
+}
 
 // dialPurePQ is transport.DialPurePQ with a time limit, and a connection that
 // closes once the peer has not answered for peerTimeout; the transport offers no
@@ -46,13 +62,22 @@ func dialPurePQ(addr string, conf *tls.Config, peerTimeout time.Duration) (trans
 	if err != nil {
 		return nil, err
 	}
+	if tc, ok := raw.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+		_ = tc.SetReadBuffer(zapTCPSocketBufBytes)
+		_ = tc.SetWriteBuffer(zapTCPSocketBufBytes)
+	}
 	cfg := transport.PurePQTLSConfig(conf)
 	if cfg.ServerName == "" {
 		if host, _, err := net.SplitHostPort(addr); err == nil {
 			cfg.ServerName = host
 		}
 	}
-	nc := tls.Client(raw, cfg)
+	brc := &bufferedReadConn{
+		Conn: raw,
+		br:   bufio.NewReaderSize(raw, zapTLSReadBufBytes),
+	}
+	nc := tls.Client(brc, cfg)
 	if err := nc.HandshakeContext(ctx); err != nil {
 		_ = nc.Close()
 		return nil, err

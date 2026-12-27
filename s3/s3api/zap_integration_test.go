@@ -421,9 +421,22 @@ func startDualStackEnv(tb testing.TB, iamConfigJSON string) *dualStackEnv {
 		util_http.InitGlobalHttpClient()
 	}
 
+	srvCert, cliCert, pool := mintDualStackMLDSA65PKI(tb)
+	filerSrvTLS := &tls.Config{
+		Certificates: []tls.Certificate{srvCert},
+		ClientCAs:    pool,
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+	}
+	filerCliTLS := &tls.Config{
+		Certificates: []tls.Certificate{cliCert},
+		RootCAs:      pool,
+		ServerName:   "s3.hanzo.svc",
+	}
+	filerDialOpt := pb.DialOption{TLS: filerCliTLS}
+
 	vol := newMemVolumeServer(tb)
 	filerImpl := newMemFilerServer(vol)
-	filerSrv, err := transport.ListenStream("tcp", "127.0.0.1:0",
+	filerSrv, err := transport.ListenStreamPurePQ("tcp", "127.0.0.1:0", filerSrvTLS,
 		filerwire.Dispatch(filersvc.NewServerBackend(filerImpl)),
 		filerstream.Handler(filersvc.NewStreamServer(filerImpl)))
 	if err != nil {
@@ -444,6 +457,7 @@ func startDualStackEnv(tb testing.TB, iamConfigJSON string) *dualStackEnv {
 	router := mux.NewRouter().SkipClean(true)
 	s3a, err := s3api.NewS3ApiServerWithStore(router, &s3api.S3ApiServerOption{
 		Filers:         []pb.ServerAddress{filerAddr},
+		GrpcDialOption: filerDialOpt,
 		BucketsPath:    "/buckets",
 		Config:         cfgPath,
 		AllowedOrigins: []string{"*"},
@@ -458,6 +472,7 @@ func startDualStackEnv(tb testing.TB, iamConfigJSON string) *dualStackEnv {
 
 	zapStore := object.NewFilerStoreWithOptions(object.FilerStoreOptions{
 		Filers:      []pb.ServerAddress{filerAddr},
+		DialOption:  filerDialOpt,
 		BucketsPath: "/buckets",
 		FilerClient: s3a.FilerClient(),
 		ReaderCache: s3a.ReaderCache(),
@@ -466,7 +481,6 @@ func startDualStackEnv(tb testing.TB, iamConfigJSON string) *dualStackEnv {
 	})
 	auth := s3apiZAPAuth{s3a: s3a}
 
-	srvCert, cliCert, pool := mintDualStackMLDSA65PKI(tb)
 	zapPQSrv, err := object.ServePurePQ("tcp", "127.0.0.1:0", zapStore, &tls.Config{
 		Certificates: []tls.Certificate{srvCert},
 		ClientCAs:    pool,

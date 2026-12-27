@@ -7,6 +7,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/master_pb"
@@ -25,9 +26,11 @@ type localMasterEntry struct {
 var (
 	localFilerMu      sync.RWMutex
 	localFilerClients = make(map[int]*localFilerEntry)
+	localFilerCount   atomic.Int32
 
 	localMasterMu      sync.RWMutex
 	localMasterClients = make(map[int]*localMasterEntry)
+	localMasterCount   atomic.Int32
 )
 
 func buildLocalHostSet(hosts ...string) map[string]struct{} {
@@ -57,6 +60,7 @@ func RegisterLocalFilerClient(grpcPort int, client filer_pb.HanzoFilerClient, ho
 		hosts:  buildLocalHostSet(hosts...),
 		client: client,
 	}
+	localFilerCount.Store(int32(len(localFilerClients)))
 	localFilerMu.Unlock()
 }
 
@@ -64,11 +68,12 @@ func RegisterLocalFilerClient(grpcPort int, client filer_pb.HanzoFilerClient, ho
 func UnregisterLocalFilerClient(grpcPort int) {
 	localFilerMu.Lock()
 	delete(localFilerClients, grpcPort)
+	localFilerCount.Store(int32(len(localFilerClients)))
 	localFilerMu.Unlock()
 }
 
 func resolveLocalFilerClient(addr ServerAddress) filer_pb.HanzoFilerClient {
-	if addr == "" {
+	if addr == "" || localFilerCount.Load() == 0 {
 		return nil
 	}
 	grpcAddr := addr.ToGrpcAddress()
@@ -96,6 +101,9 @@ func resolveLocalFilerClient(addr ServerAddress) filer_pb.HanzoFilerClient {
 // HasLocalFilerClient reports whether at least one address in addrs resolves
 // to an in-process FilerServer registered in this process.
 func HasLocalFilerClient(addrs []ServerAddress) bool {
+	if localFilerCount.Load() == 0 {
+		return false
+	}
 	for _, a := range addrs {
 		if resolveLocalFilerClient(a) != nil {
 			return true
@@ -116,6 +124,7 @@ func RegisterLocalMasterClient(grpcPort int, client master_pb.HanzoClient, hosts
 		hosts:  buildLocalHostSet(hosts...),
 		client: client,
 	}
+	localMasterCount.Store(int32(len(localMasterClients)))
 	localMasterMu.Unlock()
 }
 
@@ -123,11 +132,12 @@ func RegisterLocalMasterClient(grpcPort int, client master_pb.HanzoClient, hosts
 func UnregisterLocalMasterClient(grpcPort int) {
 	localMasterMu.Lock()
 	delete(localMasterClients, grpcPort)
+	localMasterCount.Store(int32(len(localMasterClients)))
 	localMasterMu.Unlock()
 }
 
 func resolveLocalMasterClient(addr ServerAddress) master_pb.HanzoClient {
-	if addr == "" {
+	if addr == "" || localMasterCount.Load() == 0 {
 		return nil
 	}
 	grpcAddr := addr.ToGrpcAddress()

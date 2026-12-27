@@ -184,17 +184,119 @@ func DialMasterZapAddr(addr string) (transport.Conn, error) {
 	return DialZap(addr, "grpc.master")
 }
 
-// masterPool reuses one ZAP connection per master address across calls — a Conn
-// is concurrency-safe, so this avoids a fresh TCP (and, under grpc.master mTLS, a
-// fresh X25519MLKEM768 handshake) on every master RPC. The master analogue of
-// filerPool.
-var masterPool = transport.NewPool(DialMasterZapAddr)
+const (
+	poolKindFiler  uint8 = 1
+	poolKindMaster uint8 = 2
+	poolKindVolume uint8 = 3
+	poolKindBroker uint8 = 4
+)
+
+type zapPoolKey struct {
+	kind uint8
+	addr string
+}
+
+// pooledZapConn holds a Pure-PQ verified transport.Conn (verified once at dial
+// time by dialZapPurePQ) together with lazily cached, concurrency-safe typed
+// service clients so hot-path RPCs avoid per-call X.509 certificate re-parsing
+// and wrapper allocations.
+type pooledZapConn struct {
+	conn transport.Conn
+
+	filerOnce  sync.Once
+	filerCli   filer_pb.HanzoFilerClient
+	masterOnce sync.Once
+	masterCli  master_pb.HanzoClient
+	volumeOnce sync.Once
+	volumeCli  volume_server_pb.VolumeServerClient
+	brokerOnce sync.Once
+	brokerCli  mq_pb.HanzoMessagingClient
+}
+
+func (e *pooledZapConn) filer() filer_pb.HanzoFilerClient {
+	e.filerOnce.Do(func() { e.filerCli = NewZapFilerClient(e.conn) })
+	return e.filerCli
+}
+
+func (e *pooledZapConn) master() master_pb.HanzoClient {
+	e.masterOnce.Do(func() { e.masterCli = master.New(e.conn, nil) })
+	return e.masterCli
+}
+
+func (e *pooledZapConn) volume() volume_server_pb.VolumeServerClient {
+	e.volumeOnce.Do(func() { e.volumeCli = volume.New(e.conn, nil) })
+	return e.volumeCli
+}
+
+func (e *pooledZapConn) broker() mq_pb.HanzoMessagingClient {
+	e.brokerOnce.Do(func() { e.brokerCli = mq.New(e.conn, nil) })
+	return e.brokerCli
+}
+
+// zapConnPool is an RWMutex-sharded connection pool for Pure-PQ ZAP endpoints.
+// Every dial function passed to it goes through DialZap / DialZapWithTLS, which
+// enforces VerifyZapConnPQ fail-closed before a connection is cached.
+type zapConnPool struct {
+	dial  func(addr string) (transport.Conn, error)
+	mu    sync.RWMutex
+	conns map[zapPoolKey]*pooledZapConn
+}
+
+func newZapConnPool(dial func(addr string) (transport.Conn, error)) *zapConnPool {
+	return &zapConnPool{dial: dial, conns: make(map[zapPoolKey]*pooledZapConn)}
+}
+
+func (p *zapConnPool) get(key zapPoolKey, resolveAddr func() string) (*pooledZapConn, error) {
+	p.mu.RLock()
+	e := p.conns[key]
+	if e != nil && !e.conn.IsClosed() {
+		p.mu.RUnlock()
+		return e, nil
+	}
+	p.mu.RUnlock()
+
+	nc, err := p.dial(resolveAddr())
+	if err != nil {
+		return nil, err
+	}
+
+	p.mu.Lock()
+	if existing := p.conns[key]; existing != nil && !existing.conn.IsClosed() {
+		p.mu.Unlock()
+		_ = nc.Close()
+		return existing, nil
+	}
+	entry := &pooledZapConn{conn: nc}
+	p.conns[key] = entry
+	p.mu.Unlock()
+	return entry, nil
+}
+
+func (p *zapConnPool) evict(key zapPoolKey, entry *pooledZapConn) {
+	p.mu.Lock()
+	if p.conns[key] == entry {
+		delete(p.conns, key)
+	}
+	p.mu.Unlock()
+}
+
+func (p *zapConnPool) closeAll() {
+	p.mu.Lock()
+	for k, e := range p.conns {
+		_ = e.conn.Close()
+		delete(p.conns, k)
+	}
+	p.mu.Unlock()
+}
+
+// masterPool reuses one Pure-PQ ZAP connection per master address across calls.
+var masterPool = newZapConnPool(DialMasterZapAddr)
 
 const maxDialOptionTLSPools = 64
 
 var (
 	dialOptionPoolsMu    sync.RWMutex
-	dialOptionPools      = make(map[*tls.Config]*transport.Pool)
+	dialOptionPools      = make(map[*tls.Config]*zapConnPool)
 	dialOptionPoolsOrder []*tls.Config
 )
 
@@ -203,7 +305,7 @@ var (
 // filer.sync -a.security/-b.security), or defaultPool when opt.TLS is nil.
 // Pools are bounded to maxDialOptionTLSPools entries to prevent unbounded
 // growth if callers construct transient *tls.Config instances.
-func poolForDialOption(defaultPool *transport.Pool, opt DialOption) *transport.Pool {
+func poolForDialOption(defaultPool *zapConnPool, opt DialOption) *zapConnPool {
 	if opt.TLS == nil {
 		return defaultPool
 	}
@@ -224,11 +326,11 @@ func poolForDialOption(defaultPool *transport.Pool, opt DialOption) *transport.P
 		dialOptionPoolsOrder = dialOptionPoolsOrder[1:]
 		if oldPool, ok := dialOptionPools[oldest]; ok {
 			delete(dialOptionPools, oldest)
-			oldPool.Close()
+			oldPool.closeAll()
 		}
 	}
 	tlsCfg := opt.TLS
-	p := transport.NewPool(func(addr string) (transport.Conn, error) {
+	p := newZapConnPool(func(addr string) (transport.Conn, error) {
 		return DialZapWithTLS(addr, tlsCfg)
 	})
 	dialOptionPools[tlsCfg] = p
@@ -245,35 +347,43 @@ func WithMasterClient(ctx context.Context, streamingMode bool, masterAddr Server
 			return fn(local)
 		}
 	}
-	return poolForDialOption(masterPool, grpcDialOption).With(masterAddr.ToMasterZapAddress(), func(conn transport.Conn) error {
-		return fn(master.New(conn, nil))
-	})
+	pool := poolForDialOption(masterPool, grpcDialOption)
+	key := zapPoolKey{kind: poolKindMaster, addr: string(masterAddr)}
+	entry, err := pool.get(key, masterAddr.ToMasterZapAddress)
+	if err != nil {
+		return err
+	}
+	err = fn(entry.master())
+	if entry.conn.IsClosed() {
+		pool.evict(key, entry)
+	}
+	return err
 }
 
-// dialVolumeZapAddr opens a ZAP connection to a volume-server grpc address. When
-// grpc.volume.cert/.key is configured it is PQ-secured TLS (transport.PQTLSConfig
-// pins X25519MLKEM768, the PQ X-Wing curve) presenting the client cert and
-// trusting grpc.ca — the same mTLS the legacy gRPC volume client used. Otherwise
-// plaintext (loopback / dev), matching the volume server's gating in
-// command/volume.go. The returned *Conn drives both unary Call and OpenStream.
+// dialVolumeZapAddr opens a ZAP connection to a volume-server grpc address.
 func dialVolumeZapAddr(addr string) (transport.Conn, error) {
 	return DialZap(addr, "grpc.volume")
 }
 
-// volumePool reuses one ZAP connection per volume-server address across calls — a
-// Conn is concurrency-safe, so this avoids a fresh TCP (and, under grpc.volume
-// mTLS, a fresh X25519MLKEM768 handshake) on every volume RPC. Generic pooling
-// lives in the transport (transport.Pool); only the dial choice is ours.
-var volumePool = transport.NewPool(dialVolumeZapAddr)
+// volumePool reuses one Pure-PQ ZAP connection per volume-server address.
+var volumePool = newZapConnPool(dialVolumeZapAddr)
 
 // WithVolumeServerClient dials the volume server over the native ZAP transport and
 // runs fn with a volume_server_pb.VolumeServerClient backed by that connection
 // (volume.New). Honors grpcDialOption.TLS when set.
 func WithVolumeServerClient(streamingMode bool, volumeServer ServerAddress, grpcDialOption DialOption, fn func(client volume_server_pb.VolumeServerClient) error) error {
 	_ = streamingMode
-	return poolForDialOption(volumePool, grpcDialOption).With(volumeServer.ToGrpcAddress(), func(conn transport.Conn) error {
-		return fn(volume.New(conn, nil))
-	})
+	pool := poolForDialOption(volumePool, grpcDialOption)
+	key := zapPoolKey{kind: poolKindVolume, addr: string(volumeServer)}
+	entry, err := pool.get(key, volumeServer.ToGrpcAddress)
+	if err != nil {
+		return err
+	}
+	err = fn(entry.volume())
+	if entry.conn.IsClosed() {
+		pool.evict(key, entry)
+	}
+	return err
 }
 
 // WithOneOfGrpcMasterClients tries each master address in turn over the ZAP
@@ -290,9 +400,16 @@ func WithOneOfGrpcMasterClients(streamingMode bool, masterGrpcAddresses map[stri
 				continue
 			}
 		}
-		err = pool.With(masterAddress.ToMasterZapAddress(), func(conn transport.Conn) error {
-			return fn(master.New(conn, nil))
-		})
+		key := zapPoolKey{kind: poolKindMaster, addr: string(masterAddress)}
+		entry, gerr := pool.get(key, masterAddress.ToMasterZapAddress)
+		if gerr != nil {
+			err = gerr
+			continue
+		}
+		err = fn(entry.master())
+		if entry.conn.IsClosed() {
+			pool.evict(key, entry)
+		}
 		if err == nil {
 			return nil
 		}
@@ -301,31 +418,30 @@ func WithOneOfGrpcMasterClients(streamingMode bool, masterGrpcAddresses map[stri
 	return err
 }
 
-// DialBrokerZapAddr opens a ZAP connection to a broker address. When
-// grpc.msg_broker.cert/.key is configured it is PQ-secured TLS (transport.PQTLSConfig
-// pins X25519MLKEM768, the PQ X-Wing curve) presenting the client cert and trusting
-// grpc.ca — the same mTLS the legacy gRPC broker client used. Otherwise plaintext
-// (loopback / dev), matching the broker server's gating in command/mq_broker.go. The
-// returned *Conn drives both unary Call and OpenStream. The broker fully cut over to
-// ZAP, so its address IS the ZAP endpoint (no port offset, unlike master/IAM).
+// DialBrokerZapAddr opens a ZAP connection to a broker address.
 func DialBrokerZapAddr(addr string) (transport.Conn, error) {
 	return DialZap(addr, "grpc.msg_broker")
 }
 
-// brokerPool reuses one ZAP connection per broker address across calls — a Conn is
-// concurrency-safe, so this avoids a fresh TCP (and, under grpc.msg_broker mTLS, a
-// fresh X25519MLKEM768 handshake) on every broker RPC. Generic pooling lives in the
-// transport (transport.Pool); only the dial choice is ours. Mirrors filerPool.
-var brokerPool = transport.NewPool(DialBrokerZapAddr)
+// brokerPool reuses one Pure-PQ ZAP connection per broker address.
+var brokerPool = newZapConnPool(DialBrokerZapAddr)
 
 // WithBrokerGrpcClient dials the broker over the native ZAP transport and runs fn
 // with a mq_pb.HanzoMessagingClient backed by that connection (mq.New).
 // Honors grpcDialOption.TLS when set. The pooled connection outlives fn.
 func WithBrokerGrpcClient(streamingMode bool, brokerGrpcAddress string, grpcDialOption DialOption, fn func(client mq_pb.HanzoMessagingClient) error) error {
 	_ = streamingMode
-	return poolForDialOption(brokerPool, grpcDialOption).With(brokerGrpcAddress, func(conn transport.Conn) error {
-		return fn(mq.New(conn, nil))
-	})
+	pool := poolForDialOption(brokerPool, grpcDialOption)
+	key := zapPoolKey{kind: poolKindBroker, addr: brokerGrpcAddress}
+	entry, err := pool.get(key, func() string { return brokerGrpcAddress })
+	if err != nil {
+		return err
+	}
+	err = fn(entry.broker())
+	if entry.conn.IsClosed() {
+		pool.evict(key, entry)
+	}
+	return err
 }
 
 func WithFilerClient(streamingMode bool, signature int32, filer ServerAddress, grpcDialOption DialOption, fn func(client filer_pb.HanzoFilerClient) error) error {
@@ -334,21 +450,13 @@ func WithFilerClient(streamingMode bool, signature int32, filer ServerAddress, g
 
 }
 
-// dialFilerZapAddr opens a ZAP connection to a filer grpc address. When
-// grpc.filer.cert/.key is configured it is PQ-secured TLS (transport.PQTLSConfig
-// pins X25519MLKEM768, the PQ X-Wing curve) presenting the client cert and
-// trusting grpc.ca — the same mTLS the legacy gRPC filer client used. Otherwise
-// plaintext (loopback / dev), matching the filer server's gating in
-// command/filer.go. The returned *Conn drives both unary Call and OpenStream.
+// dialFilerZapAddr opens a ZAP connection to a filer grpc address.
 func dialFilerZapAddr(addr string) (transport.Conn, error) {
 	return DialZap(addr, "grpc.filer")
 }
 
-// filerPool reuses one ZAP connection per filer address across calls — a Conn is
-// concurrency-safe, so this avoids a fresh TCP (and, under grpc.filer mTLS, a
-// fresh X25519MLKEM768 handshake) on every filer RPC. Generic pooling lives in
-// the transport (transport.Pool); only the dial choice is ours.
-var filerPool = transport.NewPool(dialFilerZapAddr)
+// filerPool reuses one Pure-PQ ZAP connection per filer address across calls.
+var filerPool = newZapConnPool(dialFilerZapAddr)
 
 // WithGrpcFilerClient dials the filer over the native ZAP transport and runs fn
 // with a filer_pb.HanzoFilerClient backed by that connection (NewZapFilerClient).
@@ -360,13 +468,17 @@ func WithGrpcFilerClient(streamingMode bool, signature int32, filerAddress Serve
 			return fn(local)
 		}
 	}
-	return poolForDialOption(filerPool, grpcDialOption).With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
-		client, err := NewVerifiedZapFilerClient(conn)
-		if err != nil {
-			return err
-		}
-		return fn(client)
-	})
+	pool := poolForDialOption(filerPool, grpcDialOption)
+	key := zapPoolKey{kind: poolKindFiler, addr: string(filerAddress)}
+	entry, err := pool.get(key, filerAddress.ToFilerZapAddress)
+	if err != nil {
+		return err
+	}
+	err = fn(entry.filer())
+	if entry.conn.IsClosed() {
+		pool.evict(key, entry)
+	}
+	return err
 }
 
 // WithOneOfGrpcFilerClients tries each filer address in turn over the ZAP
@@ -383,13 +495,16 @@ func WithOneOfGrpcFilerClients(streamingMode bool, filerAddresses []ServerAddres
 				continue
 			}
 		}
-		err = pool.With(filerAddress.ToFilerZapAddress(), func(conn transport.Conn) error {
-			client, verr := NewVerifiedZapFilerClient(conn)
-			if verr != nil {
-				return verr
-			}
-			return fn(client)
-		})
+		key := zapPoolKey{kind: poolKindFiler, addr: string(filerAddress)}
+		entry, gerr := pool.get(key, filerAddress.ToFilerZapAddress)
+		if gerr != nil {
+			err = gerr
+			continue
+		}
+		err = fn(entry.filer())
+		if entry.conn.IsClosed() {
+			pool.evict(key, entry)
+		}
 		if err == nil {
 			return nil
 		}

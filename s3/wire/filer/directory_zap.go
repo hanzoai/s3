@@ -44,12 +44,11 @@ type LookupDirectoryEntryRequestInput struct {
 // NewLookupDirectoryEntryRequest builds a ZAP-encoded LookupDirectoryEntryRequest
 // message from in.
 func NewLookupDirectoryEntryRequest(in LookupDirectoryEntryRequestInput) []byte {
-	b := zap.NewBuilder(256)
-	ob := b.StartObject(lookupDirectoryEntryRequestSize)
-	ob.SetText(lookupDirectoryEntryRequestDirectoryOff, in.Directory)
-	ob.SetText(lookupDirectoryEntryRequestNameOff, in.Name)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + lookupDirectoryEntryRequestSize + len(in.Directory) + len(in.Name)
+	e := newFlatEnc(n, lookupDirectoryEntryRequestSize)
+	e.setText(lookupDirectoryEntryRequestDirectoryOff, in.Directory)
+	e.setText(lookupDirectoryEntryRequestNameOff, in.Name)
+	return e.finish()
 }
 
 // --- LookupDirectoryEntryResponse ---
@@ -92,11 +91,10 @@ type LookupDirectoryEntryResponseInput struct {
 // NewLookupDirectoryEntryResponse builds a ZAP-encoded
 // LookupDirectoryEntryResponse message from in.
 func NewLookupDirectoryEntryResponse(in LookupDirectoryEntryResponseInput) []byte {
-	b := zap.NewBuilder(256)
-	ob := b.StartObject(lookupDirectoryEntryResponseSize)
-	setNestedObject(b, ob, lookupDirectoryEntryResponseEntryOff, in.Entry)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := childEmbedSize(zap.HeaderSize+lookupDirectoryEntryResponseSize, in.Entry)
+	e := newFlatEnc(n, lookupDirectoryEntryResponseSize)
+	e.setNestedObject(lookupDirectoryEntryResponseEntryOff, in.Entry)
+	return e.finish()
 }
 
 // --- ListEntriesRequest ---

@@ -21,6 +21,7 @@ import (
 
 	"hanzo.ai/s3/s3/s3api/s3_constants"
 	objectwire "hanzo.ai/s3/s3/wire/object"
+	zap "zap-proto.io/go"
 	"zap-proto.io/go/transport"
 )
 
@@ -248,18 +249,20 @@ func metaToWire(m map[string]string) []objectwire.MetadataEntryInput {
 	return out
 }
 
-func readMetaList(n int, at func(int) objectwire.MetadataEntry) map[string]string {
+func readMetaList(ml zap.List) map[string]string {
+	n := ml.Length()
 	if n == 0 {
 		return nil
 	}
 	out := make(map[string]string, n)
-	for i := 0; i < n; i++ {
-		e := at(i)
+	ml.Each(func(_ int, elem zap.Object) bool {
+		e := objectwire.MetadataEntryFromObject(elem)
 		k := strings.ToLower(strings.TrimSpace(e.Key()))
 		if k != "" {
 			out[strings.Clone(k)] = strings.Clone(e.Value())
 		}
-	}
+		return true
+	})
 	return out
 }
 
@@ -347,10 +350,7 @@ func (h handler) PutObject(capBytes, req []byte) ([]byte, error) {
 	if (ifMatch != "" || ifNoneMatch != "") && int64(len(data)) > objectwire.MaxSinglePutBytes {
 		return nil, Errorf(ErrTooLarge, "conditional put of %d bytes exceeds single-request limit %d", len(data), objectwire.MaxSinglePutBytes)
 	}
-	ml := v.Metadata()
-	meta := readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
-		return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
-	})
+	meta := readMetaList(v.Metadata())
 	res, err := h.store.Put(ctx, strings.Clone(v.Bucket()), strings.Clone(v.Key()), data, PutOptions{
 		ContentType:  strings.Clone(v.ContentType()),
 		CacheControl: strings.Clone(v.CacheControl()),
@@ -515,10 +515,7 @@ func (h handler) CreateMultipartUpload(capBytes, req []byte) ([]byte, error) {
 	if _, err := h.authorize(ctx, capBytes, ActionWrite, v.Bucket(), v.Key()); err != nil {
 		return nil, err
 	}
-	ml := v.Metadata()
-	meta := readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
-		return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
-	})
+	meta := readMetaList(v.Metadata())
 	id, err := h.store.CreateMultipartUpload(ctx, strings.Clone(v.Bucket()), strings.Clone(v.Key()), PutOptions{
 		ContentType:  strings.Clone(v.ContentType()),
 		CacheControl: strings.Clone(v.CacheControl()),
@@ -560,10 +557,11 @@ func (h handler) CompleteMultipartUpload(capBytes, req []byte) ([]byte, error) {
 	}
 	pl := v.Parts()
 	parts := make([]CompletedPart, 0, pl.Length())
-	for i := 0; i < pl.Length(); i++ {
-		p := objectwire.CompletedPartFromObject(pl.ObjectAt(i))
+	pl.Each(func(_ int, elem zap.Object) bool {
+		p := objectwire.CompletedPartFromObject(elem)
 		parts = append(parts, CompletedPart{PartNumber: p.PartNumber(), ETag: p.Etag()})
-	}
+		return true
+	})
 	res, err := h.store.CompleteMultipartUpload(ctx, v.Bucket(), v.Key(), v.UploadId(), parts)
 	if err != nil {
 		return nil, err
@@ -968,8 +966,9 @@ func (c *Client) Ready(ctx context.Context) error {
 }
 
 func (c *Client) BucketExists(bucket string) (bool, error) {
-	req := objectwire.NewBucketExistsRequest(objectwire.BucketExistsRequestInput{Bucket: bucket})
+	req, tok := objectwire.EncodeBucketExistsRequest(objectwire.BucketExistsRequestInput{Bucket: bucket})
 	_, body, err := c.rpc.BucketExists(req)
+	objectwire.PutBuf(tok)
 	if err != nil {
 		return false, decodeRPCError(err)
 	}
@@ -997,14 +996,15 @@ func (c *Client) ListBuckets() ([]BucketInfo, error) {
 	}
 	bl := resp.Buckets()
 	out := make([]BucketInfo, 0, bl.Length())
-	for i := 0; i < bl.Length(); i++ {
-		b := objectwire.BucketInfoFromObject(bl.ObjectAt(i))
+	bl.Each(func(_ int, elem zap.Object) bool {
+		b := objectwire.BucketInfoFromObject(elem)
 		var created time.Time
 		if ts := b.CreationDateUnix(); ts > 0 {
 			created = time.Unix(ts, 0).UTC()
 		}
 		out = append(out, BucketInfo{Name: b.Name(), CreationDate: created})
-	}
+		return true
+	})
 	return out, nil
 }
 
@@ -1015,8 +1015,9 @@ func (c *Client) RemoveBucket(bucket string, force bool) error {
 }
 
 func (c *Client) StatObject(bucket, key string) (ObjectInfo, error) {
-	req := objectwire.NewStatObjectRequest(objectwire.StatObjectRequestInput{Bucket: bucket, Key: key})
+	req, tok := objectwire.EncodeStatObjectRequest(objectwire.StatObjectRequestInput{Bucket: bucket, Key: key})
 	_, body, err := c.rpc.StatObject(req)
+	objectwire.PutBuf(tok)
 	if err != nil {
 		return ObjectInfo{}, decodeRPCError(err)
 	}
@@ -1024,7 +1025,6 @@ func (c *Client) StatObject(bucket, key string) (ObjectInfo, error) {
 	if err != nil {
 		return ObjectInfo{}, err
 	}
-	ml := resp.Metadata()
 	mod := timeFromUnixAndNs(resp.LastModifiedUnix(), resp.LastModifiedUnixNs())
 	return ObjectInfo{
 		Key:          resp.Key(),
@@ -1032,9 +1032,7 @@ func (c *Client) StatObject(bucket, key string) (ObjectInfo, error) {
 		ETag:         resp.Etag(),
 		ContentType:  resp.ContentType(),
 		CacheControl: resp.CacheControl(),
-		Metadata: readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
-			return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
-		}),
+		Metadata:     readMetaList(resp.Metadata()),
 		LastModified: mod,
 	}, nil
 }
@@ -1052,7 +1050,7 @@ func (c *Client) GetObject(bucket, key string) (data []byte, contentType, etag s
 // GetObjectWithOptions fetches an object (optionally a byte range or with
 // conditional ETags / max_bytes bound) over ZAP.
 func (c *Client) GetObjectWithOptions(bucket, key string, opts GetOptions) (GetResult, error) {
-	req := objectwire.NewGetObjectRequest(objectwire.GetObjectRequestInput{
+	req, tok := objectwire.EncodeGetObjectRequest(objectwire.GetObjectRequestInput{
 		Bucket:      bucket,
 		Key:         key,
 		HasRange:    opts.HasRange,
@@ -1065,6 +1063,7 @@ func (c *Client) GetObjectWithOptions(bucket, key string, opts GetOptions) (GetR
 		ExactRange:  opts.ExactRange,
 	})
 	_, body, err := c.rpc.GetObject(req)
+	objectwire.PutBuf(tok)
 	if err != nil {
 		return GetResult{}, decodeRPCError(err)
 	}
@@ -1072,7 +1071,6 @@ func (c *Client) GetObjectWithOptions(bucket, key string, opts GetOptions) (GetR
 	if err != nil {
 		return GetResult{}, err
 	}
-	ml := resp.Metadata()
 	mod := timeFromUnixAndNs(resp.LastModifiedUnix(), resp.LastModifiedUnixNs())
 	return GetResult{
 		ObjectInfo: ObjectInfo{
@@ -1081,9 +1079,7 @@ func (c *Client) GetObjectWithOptions(bucket, key string, opts GetOptions) (GetR
 			ETag:         resp.Etag(),
 			ContentType:  resp.ContentType(),
 			CacheControl: resp.CacheControl(),
-			Metadata: readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
-				return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
-			}),
+			Metadata:     readMetaList(resp.Metadata()),
 			LastModified: mod,
 		},
 		Data:              resp.Data(),
@@ -1153,7 +1149,7 @@ func (c *Client) PutObject(bucket, key string, data []byte, contentType string) 
 // PutObjectWithOptions stores an object with metadata and optional CAS
 // preconditions (IfMatch / IfNoneMatch).
 func (c *Client) PutObjectWithOptions(bucket, key string, data []byte, opts PutOptions) (PutResult, error) {
-	req := objectwire.NewPutObjectRequest(objectwire.PutObjectRequestInput{
+	req, tok := objectwire.EncodePutObjectRequest(objectwire.PutObjectRequestInput{
 		Bucket:       bucket,
 		Key:          key,
 		Data:         data,
@@ -1164,6 +1160,7 @@ func (c *Client) PutObjectWithOptions(bucket, key string, data []byte, opts PutO
 		IfNoneMatch:  opts.IfNoneMatch,
 	})
 	_, body, err := c.rpc.PutObject(req)
+	objectwire.PutBuf(tok)
 	if err != nil {
 		return PutResult{}, decodeRPCError(err)
 	}
@@ -1180,8 +1177,9 @@ func (c *Client) PutObjectWithOptions(bucket, key string, data []byte, opts PutO
 }
 
 func (c *Client) DeleteObject(bucket, key string) (bool, error) {
-	req := objectwire.NewDeleteObjectRequest(objectwire.DeleteObjectRequestInput{Bucket: bucket, Key: key})
+	req, tok := objectwire.EncodeDeleteObjectRequest(objectwire.DeleteObjectRequestInput{Bucket: bucket, Key: key})
 	_, body, err := c.rpc.DeleteObject(req)
+	objectwire.PutBuf(tok)
 	if err != nil {
 		return false, decodeRPCError(err)
 	}
@@ -1193,7 +1191,7 @@ func (c *Client) DeleteObject(bucket, key string) (bool, error) {
 }
 
 func (c *Client) ListObjects(bucket string, opts ListOptions) (ListResult, error) {
-	req := objectwire.NewListObjectsRequest(objectwire.ListObjectsRequestInput{
+	req, tok := objectwire.EncodeListObjectsRequest(objectwire.ListObjectsRequestInput{
 		Bucket:    bucket,
 		Prefix:    opts.Prefix,
 		Delimiter: opts.Delimiter,
@@ -1201,6 +1199,7 @@ func (c *Client) ListObjects(bucket string, opts ListOptions) (ListResult, error
 		MaxKeys:   opts.MaxKeys,
 	})
 	_, body, err := c.rpc.ListObjects(req)
+	objectwire.PutBuf(tok)
 	if err != nil {
 		return ListResult{}, decodeRPCError(err)
 	}
@@ -1210,9 +1209,8 @@ func (c *Client) ListObjects(bucket string, opts ListOptions) (ListResult, error
 	}
 	ol := resp.Objects()
 	objs := make([]ObjectInfo, 0, ol.Length())
-	for i := 0; i < ol.Length(); i++ {
-		o := objectwire.ObjectInfoFromObject(ol.ObjectAt(i))
-		ml := o.Metadata()
+	ol.Each(func(_ int, elem zap.Object) bool {
+		o := objectwire.ObjectInfoFromObject(elem)
 		mod := timeFromUnixAndNs(o.LastModifiedUnix(), o.LastModifiedUnixNs())
 		objs = append(objs, ObjectInfo{
 			Key:          o.Key(),
@@ -1220,17 +1218,17 @@ func (c *Client) ListObjects(bucket string, opts ListOptions) (ListResult, error
 			ETag:         o.Etag(),
 			ContentType:  o.ContentType(),
 			CacheControl: o.CacheControl(),
-			Metadata: readMetaList(ml.Length(), func(j int) objectwire.MetadataEntry {
-				return objectwire.MetadataEntryFromObject(ml.ObjectAt(j))
-			}),
+			Metadata:     readMetaList(o.Metadata()),
 			LastModified: mod,
 		})
-	}
+		return true
+	})
 	cpl := resp.CommonPrefixes()
 	prefixes := make([]string, 0, cpl.Length())
-	for i := 0; i < cpl.Length(); i++ {
-		prefixes = append(prefixes, string(cpl.BytesAt(i)))
-	}
+	cpl.EachBytes(func(_ int, b []byte) bool {
+		prefixes = append(prefixes, string(b))
+		return true
+	})
 	return ListResult{
 		Objects:        objs,
 		CommonPrefixes: prefixes,
@@ -1259,7 +1257,7 @@ func (c *Client) CreateMultipartUpload(bucket, key string, opts PutOptions) (str
 }
 
 func (c *Client) UploadPart(bucket, key, uploadID string, partNumber uint32, data []byte) (PartInfo, error) {
-	req := objectwire.NewUploadPartRequest(objectwire.UploadPartRequestInput{
+	req, tok := objectwire.EncodeUploadPartRequest(objectwire.UploadPartRequestInput{
 		Bucket:     bucket,
 		Key:        key,
 		UploadId:   uploadID,
@@ -1267,6 +1265,7 @@ func (c *Client) UploadPart(bucket, key, uploadID string, partNumber uint32, dat
 		Data:       data,
 	})
 	_, body, err := c.rpc.UploadPart(req)
+	objectwire.PutBuf(tok)
 	if err != nil {
 		return PartInfo{}, decodeRPCError(err)
 	}
@@ -1339,8 +1338,8 @@ func (c *Client) ListParts(bucket, key, uploadID string, marker, maxParts uint32
 	}
 	pl := resp.Parts()
 	out := make([]PartInfo, 0, pl.Length())
-	for i := 0; i < pl.Length(); i++ {
-		p := objectwire.PartInfoFromObject(pl.ObjectAt(i))
+	pl.Each(func(_ int, elem zap.Object) bool {
+		p := objectwire.PartInfoFromObject(elem)
 		var mod time.Time
 		if ts := p.LastModifiedUnix(); ts > 0 {
 			mod = time.Unix(ts, 0).UTC()
@@ -1351,7 +1350,8 @@ func (c *Client) ListParts(bucket, key, uploadID string, marker, maxParts uint32
 			Size:         p.Size(),
 			LastModified: mod,
 		})
-	}
+		return true
+	})
 	return ListPartsResult{
 		Parts:                out,
 		IsTruncated:          resp.IsTruncated(),

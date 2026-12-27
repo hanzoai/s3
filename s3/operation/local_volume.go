@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"hanzo.ai/s3/s3/security"
 )
@@ -29,8 +30,9 @@ type localVolumeEntry struct {
 }
 
 var (
-	localVolumeMu sync.RWMutex
-	localVolumes  = make(map[int]*localVolumeEntry)
+	localVolumeMu    sync.RWMutex
+	localVolumes     = make(map[int]*localVolumeEntry)
+	localVolumeCount atomic.Int32
 )
 
 // RegisterLocalVolume registers an in-process LocalVolumeHandler for port.
@@ -51,6 +53,7 @@ func RegisterLocalVolume(port int, h LocalVolumeHandler, hosts ...string) {
 	}
 	localVolumeMu.Lock()
 	localVolumes[port] = &localVolumeEntry{hosts: set, handler: h}
+	localVolumeCount.Store(int32(len(localVolumes)))
 	localVolumeMu.Unlock()
 }
 
@@ -58,12 +61,16 @@ func RegisterLocalVolume(port int, h LocalVolumeHandler, hosts ...string) {
 func UnregisterLocalVolume(port int) {
 	localVolumeMu.Lock()
 	delete(localVolumes, port)
+	localVolumeCount.Store(int32(len(localVolumes)))
 	localVolumeMu.Unlock()
 }
 
 // LookupLocalVolume returns the in-process LocalVolumeHandler matching hostPort
 // (e.g. "127.0.0.1:8080" or "http://127.0.0.1:8080"), or nil if remote.
 func LookupLocalVolume(hostPort string) LocalVolumeHandler {
+	if localVolumeCount.Load() == 0 {
+		return nil
+	}
 	addr := strings.TrimPrefix(strings.TrimPrefix(hostPort, "http://"), "https://")
 	if idx := strings.IndexByte(addr, '/'); idx >= 0 {
 		addr = addr[:idx]

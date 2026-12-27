@@ -490,7 +490,17 @@ func normalizeObjectKey(key string) (string, error) {
 	if k == "" {
 		return "", Errorf(ErrInvalidArgument, "object key must not be empty")
 	}
-	for _, seg := range strings.Split(k, "/") {
+	// Zero-allocation scan for any ".." path segment.
+	for start := 0; start <= len(k); {
+		slash := strings.IndexByte(k[start:], '/')
+		var seg string
+		if slash < 0 {
+			seg = k[start:]
+			start = len(k) + 1
+		} else {
+			seg = k[start : start+slash]
+			start += slash + 1
+		}
 		if seg == ".." {
 			return "", Errorf(ErrInvalidArgument, "invalid object key %q", key)
 		}
@@ -538,10 +548,8 @@ func keyLockIndex(bucket, key string) uint32 {
 	return h & 1023
 }
 
-func (f *FilerStore) lockKey(bucket, key string) func() {
-	mu := &f.keyLocks[keyLockIndex(bucket, key)]
-	mu.Lock()
-	return mu.Unlock
+func (f *FilerStore) keyLock(bucket, key string) *sync.Mutex {
+	return &f.keyLocks[keyLockIndex(bucket, key)]
 }
 
 func (f *FilerStore) lookupEntry(ctx context.Context, dir, name string) (*filer_pb.Entry, error) {
@@ -705,21 +713,25 @@ func extractMetadata(entry *filer_pb.Entry) (cacheControl string, meta map[strin
 	if cc := entry.Extended["Cache-Control"]; len(cc) > 0 {
 		cacheControl = string(cc)
 	}
+	const prefixLen = len(s3_constants.AmzUserMetaPrefix)
 	for k, v := range entry.Extended {
-		canonical := http.CanonicalHeaderKey(k)
-		if suffix, ok := strings.CutPrefix(canonical, s3_constants.AmzUserMetaPrefix); ok && suffix != "" {
-			if meta == nil {
-				meta = make(map[string]string)
-			}
-			meta[strings.ToLower(suffix)] = string(v)
+		if len(k) <= prefixLen || !strings.EqualFold(k[:prefixLen], s3_constants.AmzUserMetaPrefix) {
+			continue
 		}
+		if meta == nil {
+			meta = make(map[string]string, 4)
+		}
+		meta[strings.ToLower(k[prefixLen:])] = string(v)
 	}
 	return cacheControl, meta
 }
 
 func applyPutMetadata(entry *filer_pb.Entry, opts PutOptions) {
+	if opts.CacheControl == "" && len(opts.Metadata) == 0 {
+		return
+	}
 	if entry.Extended == nil {
-		entry.Extended = make(map[string][]byte)
+		entry.Extended = make(map[string][]byte, len(opts.Metadata)+2)
 	}
 	if opts.CacheControl != "" {
 		entry.Extended["Cache-Control"] = []byte(opts.CacheControl)
@@ -729,10 +741,11 @@ func applyPutMetadata(entry *filer_pb.Entry, opts PutOptions) {
 		if k == "" {
 			continue
 		}
-		if strings.HasPrefix(http.CanonicalHeaderKey(k), s3_constants.AmzUserMetaPrefix) {
-			entry.Extended[http.CanonicalHeaderKey(k)] = []byte(v)
+		ck := http.CanonicalHeaderKey(k)
+		if strings.HasPrefix(ck, s3_constants.AmzUserMetaPrefix) {
+			entry.Extended[ck] = []byte(v)
 		} else {
-			entry.Extended[s3_constants.AmzUserMetaPrefix+http.CanonicalHeaderKey(k)] = []byte(v)
+			entry.Extended[s3_constants.AmzUserMetaPrefix+ck] = []byte(v)
 		}
 	}
 }
@@ -1510,14 +1523,15 @@ func (f *FilerStore) Put(ctx context.Context, bucket, key string, data []byte, o
 	writeCond, ifNotExists := buildPutWriteCondition(opts)
 	conditional := writeCond != nil
 	willUploadChunks := len(data) > 0 && !(f.saveSmallInline && f.smallFileLimit > 0 && int64(len(data)) <= f.smallFileLimit)
-	var unlock func()
+	var keyMu *sync.Mutex
 	if conditional {
 		// Pre-check only when we would otherwise upload volume chunks, avoiding
 		// orphaned chunks on doomed writes while skipping an unnecessary extra
 		// round-trip for inline objects (<= SmallFileLimit). Authoritative
 		// multi-pod atomicity is enforced server-side via ObjectTransaction below.
-		unlock = f.lockKey(bucket, normKey)
-		defer unlock()
+		keyMu = f.keyLock(bucket, normKey)
+		keyMu.Lock()
+		defer keyMu.Unlock()
 		if willUploadChunks {
 			if err := f.checkWritePreconditions(ctx, bucket, normKey, opts); err != nil {
 				return PutResult{}, err
@@ -1558,8 +1572,9 @@ func (f *FilerStore) Put(ctx context.Context, bucket, key string, data []byte, o
 	applyPutMetadata(entry, opts)
 
 	if !conditional {
-		unlock = f.lockKey(bucket, normKey)
-		defer unlock()
+		keyMu = f.keyLock(bucket, normKey)
+		keyMu.Lock()
+		defer keyMu.Unlock()
 	}
 
 	owner := f.routableWriteOwner(bucket, normKey)
@@ -1609,8 +1624,9 @@ func (f *FilerStore) Delete(ctx context.Context, bucket, key string) (bool, erro
 		return false, err
 	}
 	dir, name := f.objectDirAndName(bucket, normKey)
-	unlock := f.lockKey(bucket, normKey)
-	defer unlock()
+	keyMu := f.keyLock(bucket, normKey)
+	keyMu.Lock()
+	defer keyMu.Unlock()
 
 	existing, _, err := f.lookupObjectEntry(ctx, bucket, normKey)
 	if err != nil {
@@ -2332,7 +2348,8 @@ func (f *FilerStore) CompleteMultipartUpload(ctx context.Context, bucket, key, u
 		}
 	}
 
-	unlock := f.lockKey(bucket, normKey)
+	keyMu := f.keyLock(bucket, normKey)
+	keyMu.Lock()
 	owner := f.routableWriteOwner(bucket, normKey)
 	preferred := f.preferredOwnerForKey(bucket, normKey)
 	if owner != "" || f.hasMultipleFilers() {
@@ -2354,7 +2371,7 @@ func (f *FilerStore) CompleteMultipartUpload(ctx context.Context, bucket, key, u
 			})
 		})
 	}
-	unlock()
+	keyMu.Unlock()
 	if err != nil {
 		return PutResult{}, err
 	}

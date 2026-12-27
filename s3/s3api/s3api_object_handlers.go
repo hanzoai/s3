@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,6 +39,17 @@ var corsHeaders = []string{
 	"Access-Control-Expose-Headers",
 	"Access-Control-Max-Age",
 	"Access-Control-Allow-Credentials",
+}
+
+// streamCopyBufPool recycles 256 KiB copy buffers for HTTP object GET
+// streaming so every GET avoids allocating a fresh 64-256 KiB scratch buffer.
+const maxStreamCopyBuf = 256 * 1024
+
+var streamCopyBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, maxStreamCopyBuf)
+		return &b
+	},
 }
 
 // zeroBuf is a reusable buffer of zero bytes for padding operations
@@ -1100,16 +1112,13 @@ func (s3a *S3ApiServer) streamFromVolumeServers(w http.ResponseWriter, r *http.R
 	tStreamExec := time.Now()
 	glog.V(4).Infof("streamFromVolumeServers: starting chunk reader, offset=%d, size=%d", offset, size)
 	cw := &countingWriter{w: w}
-	// Cap the copy buffer to the response size so small-object GETs (common
-	// for thumbnails, config files, etc.) don't allocate a 256 KiB scratch
-	// buffer per request.
-	const maxCopyBuf = 256 * 1024
-	copyBufSize := int64(maxCopyBuf)
-	if size > 0 && size < copyBufSize {
-		copyBufSize = size
+	copyBufPtr := streamCopyBufPool.Get().(*[]byte)
+	copyBuf := *copyBufPtr
+	if size > 0 && size < int64(len(copyBuf)) {
+		copyBuf = copyBuf[:size]
 	}
-	copyBuf := make([]byte, copyBufSize)
 	_, err = io.CopyBuffer(cw, io.NewSectionReader(reader, offset, size), copyBuf)
+	streamCopyBufPool.Put(copyBufPtr)
 	streamExecTime = time.Since(tStreamExec)
 	// Track traffic even on partial writes for accurate egress accounting
 	if cw.written > 0 {

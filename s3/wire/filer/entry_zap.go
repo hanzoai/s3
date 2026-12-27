@@ -92,13 +92,11 @@ type FileIdInput struct {
 
 // NewFileId builds a ZAP-encoded FileId message from in.
 func NewFileId(in FileIdInput) []byte {
-	b := zap.NewBuilder(256)
-	ob := b.StartObject(fileIDSize)
-	ob.SetUint32(fileIDVolumeIDOff, in.VolumeID)
-	ob.SetUint64(fileIDFileKeyOff, in.FileKey)
-	ob.SetUint32(fileIDCookieOff, in.Cookie)
-	ob.FinishAsRoot()
-	return b.Finish()
+	e := newFlatEnc(zap.HeaderSize+fileIDSize, fileIDSize)
+	e.setUint32(fileIDVolumeIDOff, in.VolumeID)
+	e.setUint64(fileIDFileKeyOff, in.FileKey)
+	e.setUint32(fileIDCookieOff, in.Cookie)
+	return e.finish()
 }
 
 // --- FileChunk ---
@@ -176,23 +174,25 @@ type FileChunkInput struct {
 
 // NewFileChunk builds a ZAP-encoded FileChunk message from in.
 func NewFileChunk(in FileChunkInput) []byte {
-	b := zap.NewBuilder(256)
-	ob := b.StartObject(fileChunkSize)
-	ob.SetText(fileChunkFileIDOff, in.FileID)
-	ob.SetInt64(fileChunkOffsetOff, in.Offset)
-	ob.SetUint64(fileChunkSizeFieldOff, in.Size)
-	ob.SetInt64(fileChunkModifiedTsNsOff, in.ModifiedTsNs)
-	ob.SetText(fileChunkETagOff, in.ETag)
-	ob.SetText(fileChunkSourceFileIDOff, in.SourceFileID)
-	setNestedObject(b, ob, fileChunkFidOff, in.Fid)
-	setNestedObject(b, ob, fileChunkSourceFidOff, in.SourceFid)
-	ob.SetBytes(fileChunkCipherKeyOff, in.CipherKey)
-	ob.SetBool(fileChunkIsCompressedOff, in.IsCompressed)
-	ob.SetBool(fileChunkIsChunkManifestOff, in.IsChunkManifest)
-	ob.SetUint32(fileChunkSseTypeOff, in.SseType)
-	ob.SetBytes(fileChunkSseMetadataOff, in.SseMetadata)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + fileChunkSize
+	n = childEmbedSize(n, in.Fid)
+	n = childEmbedSize(n, in.SourceFid)
+	n += len(in.FileID) + len(in.ETag) + len(in.SourceFileID) + len(in.CipherKey) + len(in.SseMetadata)
+	e := newFlatEnc(n, fileChunkSize)
+	e.setNestedObject(fileChunkFidOff, in.Fid)
+	e.setNestedObject(fileChunkSourceFidOff, in.SourceFid)
+	e.setText(fileChunkFileIDOff, in.FileID)
+	e.setInt64(fileChunkOffsetOff, in.Offset)
+	e.setUint64(fileChunkSizeFieldOff, in.Size)
+	e.setInt64(fileChunkModifiedTsNsOff, in.ModifiedTsNs)
+	e.setText(fileChunkETagOff, in.ETag)
+	e.setText(fileChunkSourceFileIDOff, in.SourceFileID)
+	e.setBytes(fileChunkCipherKeyOff, in.CipherKey)
+	e.setBool(fileChunkIsCompressedOff, in.IsCompressed)
+	e.setBool(fileChunkIsChunkManifestOff, in.IsChunkManifest)
+	e.setUint32(fileChunkSseTypeOff, in.SseType)
+	e.setBytes(fileChunkSseMetadataOff, in.SseMetadata)
+	return e.finish()
 }
 
 // --- FileChunkManifest ---
@@ -335,31 +335,30 @@ type FuseAttributesInput struct {
 
 // NewFuseAttributes builds a ZAP-encoded FuseAttributes message from in.
 func NewFuseAttributes(in FuseAttributesInput) []byte {
-	b := zap.NewBuilder(256)
-	groupOff, groupLen := addStringList(b, in.GroupName)
-	ob := b.StartObject(fuseAttributesSize)
-	ob.SetUint64(fuseAttributesFileSizeOff, in.FileSize)
-	ob.SetInt64(fuseAttributesMtimeOff, in.Mtime)
-	ob.SetUint32(fuseAttributesFileModeOff, in.FileMode)
-	ob.SetUint32(fuseAttributesUidOff, in.Uid)
-	ob.SetUint32(fuseAttributesGidOff, in.Gid)
-	ob.SetInt64(fuseAttributesCrtimeOff, in.Crtime)
-	ob.SetText(fuseAttributesMimeOff, in.Mime)
-	ob.SetInt32(fuseAttributesTtlSecOff, in.TtlSec)
-	ob.SetText(fuseAttributesUserNameOff, in.UserName)
-	ob.SetList(fuseAttributesGroupNameOff, groupOff, groupLen)
-	ob.SetText(fuseAttributesSymlinkTargetOff, in.SymlinkTarget)
-	ob.SetBytes(fuseAttributesMd5Off, in.Md5)
-	ob.SetUint32(fuseAttributesRdevOff, in.Rdev)
-	ob.SetUint64(fuseAttributesInodeOff, in.Inode)
-	ob.SetInt64(fuseAttributesCtimeOff, in.Ctime)
-	ob.SetInt32(fuseAttributesMtimeNsOff, in.MtimeNs)
-	ob.SetInt32(fuseAttributesCtimeNsOff, in.CtimeNs)
-	ob.SetInt32(fuseAttributesCrtimeNsOff, in.CrtimeNs)
-	ob.SetInt64(fuseAttributesAtimeOff, in.Atime)
-	ob.SetInt32(fuseAttributesAtimeNsOff, in.AtimeNs)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := stringListSize(zap.HeaderSize+fuseAttributesSize, in.GroupName)
+	n += len(in.Mime) + len(in.UserName) + len(in.SymlinkTarget) + len(in.Md5)
+	e := newFlatEnc(n, fuseAttributesSize)
+	e.setStringList(fuseAttributesGroupNameOff, in.GroupName)
+	e.setUint64(fuseAttributesFileSizeOff, in.FileSize)
+	e.setInt64(fuseAttributesMtimeOff, in.Mtime)
+	e.setUint32(fuseAttributesFileModeOff, in.FileMode)
+	e.setUint32(fuseAttributesUidOff, in.Uid)
+	e.setUint32(fuseAttributesGidOff, in.Gid)
+	e.setInt64(fuseAttributesCrtimeOff, in.Crtime)
+	e.setText(fuseAttributesMimeOff, in.Mime)
+	e.setInt32(fuseAttributesTtlSecOff, in.TtlSec)
+	e.setText(fuseAttributesUserNameOff, in.UserName)
+	e.setText(fuseAttributesSymlinkTargetOff, in.SymlinkTarget)
+	e.setBytes(fuseAttributesMd5Off, in.Md5)
+	e.setUint32(fuseAttributesRdevOff, in.Rdev)
+	e.setUint64(fuseAttributesInodeOff, in.Inode)
+	e.setInt64(fuseAttributesCtimeOff, in.Ctime)
+	e.setInt32(fuseAttributesMtimeNsOff, in.MtimeNs)
+	e.setInt32(fuseAttributesCtimeNsOff, in.CtimeNs)
+	e.setInt32(fuseAttributesCrtimeNsOff, in.CrtimeNs)
+	e.setInt64(fuseAttributesAtimeOff, in.Atime)
+	e.setInt32(fuseAttributesAtimeNsOff, in.AtimeNs)
+	return e.finish()
 }
 
 // --- EntryExtendedEntry (one entry of Entry.extended map<string, bytes>) ---
@@ -394,12 +393,11 @@ type EntryExtendedEntryInput struct {
 
 // NewEntryExtendedEntry builds one encoded Entry.extended map entry.
 func NewEntryExtendedEntry(in EntryExtendedEntryInput) []byte {
-	b := zap.NewBuilder(256)
-	ob := b.StartObject(entryExtendedEntrySize)
-	ob.SetText(entryExtendedEntryKeyOff, in.Key)
-	ob.SetBytes(entryExtendedEntryValueOff, in.Value)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + entryExtendedEntrySize + len(in.Key) + len(in.Value)
+	e := newFlatEnc(n, entryExtendedEntrySize)
+	e.setText(entryExtendedEntryKeyOff, in.Key)
+	e.setBytes(entryExtendedEntryValueOff, in.Value)
+	return e.finish()
 }
 
 // --- Entry ---
@@ -494,23 +492,25 @@ type EntryInput struct {
 
 // NewEntry builds a ZAP-encoded Entry message from in.
 func NewEntry(in EntryInput) []byte {
-	b := zap.NewBuilder(512)
-	chunksOff, chunksLen := addObjectList(b, in.Chunks)
-	extOff, extLen := addObjectList(b, in.Extended)
-	ob := b.StartObject(entrySize)
-	ob.SetText(entryNameOff, in.Name)
-	ob.SetBool(entryIsDirectoryOff, in.IsDirectory)
-	ob.SetList(entryChunksOff, chunksOff, chunksLen)
-	setNestedObject(b, ob, entryAttributesOff, in.Attributes)
-	ob.SetList(entryExtendedOff, extOff, extLen)
-	ob.SetBytes(entryHardLinkIDOff, in.HardLinkID)
-	ob.SetInt32(entryHardLinkCounterOff, in.HardLinkCounter)
-	ob.SetBytes(entryContentOff, in.Content)
-	setNestedObject(b, ob, entryRemoteEntryOff, in.RemoteEntry)
-	ob.SetInt64(entryQuotaOff, in.Quota)
-	ob.SetInt64(entryWormEnforcedAtTsNsOff, in.WormEnforcedAtTsNs)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + entrySize
+	n = objectListSize(n, in.Chunks)
+	n = objectListSize(n, in.Extended)
+	n = childEmbedSize(n, in.Attributes)
+	n = childEmbedSize(n, in.RemoteEntry)
+	n += len(in.Name) + len(in.HardLinkID) + len(in.Content)
+	e := newFlatEnc(n, entrySize)
+	e.setObjectList(entryChunksOff, in.Chunks)
+	e.setObjectList(entryExtendedOff, in.Extended)
+	e.setNestedObject(entryAttributesOff, in.Attributes)
+	e.setNestedObject(entryRemoteEntryOff, in.RemoteEntry)
+	e.setText(entryNameOff, in.Name)
+	e.setBool(entryIsDirectoryOff, in.IsDirectory)
+	e.setBytes(entryHardLinkIDOff, in.HardLinkID)
+	e.setInt32(entryHardLinkCounterOff, in.HardLinkCounter)
+	e.setBytes(entryContentOff, in.Content)
+	e.setInt64(entryQuotaOff, in.Quota)
+	e.setInt64(entryWormEnforcedAtTsNsOff, in.WormEnforcedAtTsNs)
+	return e.finish()
 }
 
 // --- FullEntry ---

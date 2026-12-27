@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"zap-proto.io/go/rpc"
+	"zap-proto.io/go/transport"
 )
 
 // Method ordinals for the Hanzo service (stable 1-based wire ids, in
@@ -79,13 +80,22 @@ func NewHanzoClient(ch HanzoChannel, capability []byte) *HanzoClient {
 // every method's public entry points.
 func (c *HanzoClient) invoke(ctx context.Context, method, target uint32, payload []byte) (rpc.Promise, []byte, error) {
 	p := rpc.Promise{ID: c.ch.NextPromiseID()}
-	resp, err := c.ch.CallContext(ctx, rpc.BuildRequest(rpc.Call{
+	call := rpc.Call{
 		Method:    method,
 		PromiseID: p.ID,
 		Target:    target,
 		Cap:       c.cap,
 		Payload:   payload,
-	}))
+	}
+	var (
+		resp rpc.Response
+		err  error
+	)
+	if conn, ok := c.ch.(transport.Conn); ok {
+		resp, err = transport.CallDirect(ctx, conn, call)
+	} else {
+		resp, err = c.ch.CallContext(ctx, rpc.BuildRequest(call))
+	}
 	if err != nil {
 		return p, nil, err
 	}

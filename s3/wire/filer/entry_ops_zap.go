@@ -85,18 +85,20 @@ type CreateEntryRequestInput struct {
 
 // NewCreateEntryRequest builds a ZAP-encoded CreateEntryRequest message from in.
 func NewCreateEntryRequest(in CreateEntryRequestInput) []byte {
-	b := zap.NewBuilder(512)
-	sigOff, sigLen := addInt32List(b, in.Signatures)
-	ob := b.StartObject(createEntryRequestSize)
-	ob.SetText(createEntryRequestDirectoryOff, in.Directory)
-	setNestedObject(b, ob, createEntryRequestEntryOff, in.Entry)
-	ob.SetBool(createEntryRequestOExclOff, in.OExcl)
-	ob.SetBool(createEntryRequestIsFromOtherClusterOff, in.IsFromOtherCluster)
-	ob.SetList(createEntryRequestSignaturesOff, sigOff, sigLen)
-	ob.SetBool(createEntryRequestSkipCheckParentDirectoryOff, in.SkipCheckParentDirectory)
-	setNestedObject(b, ob, createEntryRequestConditionOff, in.Condition)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + createEntryRequestSize
+	n = int32ListSize(n, in.Signatures)
+	n = childEmbedSize(n, in.Entry)
+	n = childEmbedSize(n, in.Condition)
+	n += len(in.Directory)
+	e := newFlatEnc(n, createEntryRequestSize)
+	e.setInt32List(createEntryRequestSignaturesOff, in.Signatures)
+	e.setNestedObject(createEntryRequestEntryOff, in.Entry)
+	e.setNestedObject(createEntryRequestConditionOff, in.Condition)
+	e.setText(createEntryRequestDirectoryOff, in.Directory)
+	e.setBool(createEntryRequestOExclOff, in.OExcl)
+	e.setBool(createEntryRequestIsFromOtherClusterOff, in.IsFromOtherCluster)
+	e.setBool(createEntryRequestSkipCheckParentDirectoryOff, in.SkipCheckParentDirectory)
+	return e.finish()
 }
 
 // --- CreateEntryResponse ---
@@ -147,13 +149,14 @@ type CreateEntryResponseInput struct {
 
 // NewCreateEntryResponse builds a ZAP-encoded CreateEntryResponse message from in.
 func NewCreateEntryResponse(in CreateEntryResponseInput) []byte {
-	b := zap.NewBuilder(256)
-	ob := b.StartObject(createEntryResponseSize)
-	ob.SetText(createEntryResponseErrorOff, in.Error)
-	setNestedObject(b, ob, createEntryResponseMetadataEventOff, in.MetadataEvent)
-	ob.SetUint32(createEntryResponseErrorCodeOff, in.ErrorCode)
-	ob.FinishAsRoot()
-	return b.Finish()
+	n := zap.HeaderSize + createEntryResponseSize
+	n = childEmbedSize(n, in.MetadataEvent)
+	n += len(in.Error)
+	e := newFlatEnc(n, createEntryResponseSize)
+	e.setNestedObject(createEntryResponseMetadataEventOff, in.MetadataEvent)
+	e.setText(createEntryResponseErrorOff, in.Error)
+	e.setUint32(createEntryResponseErrorCodeOff, in.ErrorCode)
+	return e.finish()
 }
 
 // --- UpdateEntryRequestExpectedExtendedEntry (map<string,bytes>) ---
