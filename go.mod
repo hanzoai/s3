@@ -73,13 +73,13 @@ require (
 	golang.org/x/time v0.15.0
 	golang.org/x/tools/godoc v0.1.0-deprecated
 	google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af
-	hanzo.ai/authz v1.10.59
+	hanzo.ai/authz v1.10.60-0.20261227084507-15fee48fc33c
 	hanzo.ai/backoff v0.1.0
 	hanzo.ai/ha v1.3.1
 	hanzo.ai/sqlite v0.5.12
 	hanzo.ai/ttl v0.1.0
 	lux.network/database v1.21.7
-	lux.network/kms v1.12.29
+	lux.network/kms v1.12.30-0.20261227074043-4002c5c5b322
 	lux.network/log v1.6.5
 	zap-proto.io/go v1.9.10
 )
@@ -261,8 +261,8 @@ require (
 	lux.network/pulsar v1.9.8 // indirect
 	lux.network/sampler v1.2.1 // indirect
 	lux.network/threshold v1.12.19 // indirect
-	lux.network/zap v1.2.14 // indirect
-	lux.network/zapdb v1.10.8 // indirect
+	lux.network/zap v1.2.15-0.20261227074439-9babd1952550 // indirect
+	lux.network/zapdb v1.10.10-0.20261227083531-3d0a4312ee09 // indirect
 	modernc.org/libc v1.72.3 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect

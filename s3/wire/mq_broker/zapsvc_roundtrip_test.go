@@ -6,6 +6,7 @@ package mq_brokerwire
 import (
 	"bytes"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 
@@ -38,7 +39,7 @@ type fakeBroker struct {
 
 func (f *fakeBroker) FindBrokerLeader(req FindBrokerLeaderRequest) (FindBrokerLeaderResponseInput, error) {
 	f.mu.Lock()
-	f.gotFilerGroup = req.FilerGroup()
+	f.gotFilerGroup = strings.Clone(req.FilerGroup())
 	f.mu.Unlock()
 	return FindBrokerLeaderResponseInput{Broker: "broker-1.hanzo.svc:17777"}, nil
 }
@@ -49,7 +50,7 @@ func (f *fakeBroker) FetchMessage(req FetchMessageRequest) (FetchMessageResponse
 	f.gotFetchPartition = append([]byte(nil), req.Partition()...)
 	f.gotFetchOffset = req.StartOffset()
 	f.gotFetchMaxMsgs = req.MaxMessages()
-	f.gotFetchGroup = req.ConsumerGroup()
+	f.gotFetchGroup = strings.Clone(req.ConsumerGroup())
 	f.mu.Unlock()
 
 	// Return two messages as a repeated DataMessage list.
