@@ -138,30 +138,18 @@ func startMasterFollower(masterOptions MasterOptions) {
 		glog.Fatalf("Master startup error: %v", e)
 	}
 
-	// Serve the WHOLE Hanzo master service (21 unary + 3 streaming RPCs) over the
-	// native ZAP transport on the deterministic grpcPort+10000 offset
-	// (ServerAddress.ToMasterZapAddress, derived via pb.ZapPort which is
-	// overflow-safe so server and client always agree). The follower carries no
-	// raft service, so — unlike the leader in command/master.go — it stands up NO
-	// gRPC server at all: the entire master API rides ZAP, exactly as
-	// command/filer.go serves the filer. Clients reach it via pb.WithMasterClient
-	// over the masterPool. PQ-mTLS gating mirrors the leader: grpc.master.cert/.key
-	// -> PQ-TLS (X25519MLKEM768), else plaintext (loopback / dev). The TLS config is
-	// the pb-local ServerTLSConfig. Fatal on bind error; the server handle is closed
-	// on interrupt.
+	// Serve the WHOLE Hanzo master service (21 unary + 3 streaming RPCs) over
+	// fail-closed Pure-PQ mTLS 1.3 ZAP (TLS 1.3 + MLKEM1024 + ML-DSA-65) on the
+	// deterministic pb.ZapPort(grpcPort) offset (ServerAddress.ToMasterZapAddress).
 	grpcPort := *masterOptions.portGrpc
 	masterZapAddr := util.JoinHostPort(*masterOptions.ipBind, pb.ZapPort(grpcPort))
 	masterDispatch := masterwire.Dispatch(master.NewServerBackend(ms))
 	masterStream := masterstream.Handler(master.NewStreamServer(ms))
-	masterZapSrv, pqTLS, zapErr := pb.ListenStreamZap(masterZapAddr, "grpc.master", masterDispatch, masterStream)
+	masterZapSrv, _, zapErr := pb.ListenStreamZap(masterZapAddr, "grpc.master", masterDispatch, masterStream)
 	if zapErr != nil {
-		glog.Fatalf("master follower failed to serve over ZAP on %s: %v", masterZapAddr, zapErr)
+		glog.Fatalf("master follower failed to serve over Pure-PQ ZAP on %s: %v", masterZapAddr, zapErr)
 	}
-	if pqTLS {
-		glog.V(0).Infof("Serving Hanzo S3 Master %s (follower) over PQ-TLS (X25519MLKEM768) ZAP transport at %s", version.Version(), masterZapAddr)
-	} else {
-		glog.V(0).Infof("Start Hanzo S3 Master %s (follower) ZAP transport (unary+streaming; plaintext, set grpc.master.cert/.key for PQ-TLS) at %s", version.Version(), masterZapAddr)
-	}
+	glog.V(0).Infof("Serving Hanzo S3 Master %s (follower) over Pure-PQ mTLS 1.3 (MLKEM1024 + ML-DSA-65) ZAP transport at %s", version.Version(), masterZapAddr)
 	grace.OnInterrupt(func() { masterZapSrv.Close() })
 
 	go ms.MasterClient.KeepConnectedToMaster(context.Background())

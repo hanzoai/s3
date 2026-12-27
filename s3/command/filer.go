@@ -459,29 +459,17 @@ func (fo *FilerOptions) startFiler() {
 		glog.V(0).Infof("Serving IAM service over Pure-PQ mTLS 1.3 ZAP transport on port %d", iamPort)
 	}
 
-	// Serve the HanzoFiler service over the native ZAP transport on the gRPC port.
-	// Clients reach it via ServerAddress.ToGrpcAddress() over transport.Dial
-	// (unary) and transport.OpenStream (streaming) — see pb.WithGrpcFilerClient and
-	// the filerzap backend. This replaces the legacy gRPC HanzoFiler server: the
-	// whole filer (28 unary + 5 streaming RPCs) now answers over ZAP, no gRPC.
-	//
-	// When grpc.filer.cert/.key is configured the listener is PQ-secured mTLS:
-	// transport.PQTLSConfig pins the X25519MLKEM768 hybrid (PQ X-Wing) and the
-	// same cert/CA/allowed-CN gate the legacy gRPC filer enforced applies — no
-	// security downgrade. Otherwise it is plaintext (loopback / dev), exactly as
-	// the gRPC filer was plaintext when no cert was configured.
+	// Serve the HanzoFiler service over fail-closed Pure-PQ mTLS 1.3 ZAP
+	// (TLS 1.3 + MLKEM1024 + ML-DSA-65) on the gRPC port. Clients reach it via
+	// ServerAddress.ToFilerZapAddress() through pb.WithGrpcFilerClient.
 	filerAddr := util.JoinHostPort(*fo.bindIp, grpcPort)
 	filerDispatch := filerwire.Dispatch(filersvc.NewServerBackend(fs))
 	filerStream := filerstream.Handler(filersvc.NewStreamServer(fs))
-	filerZapSrv, pqTLS, zapErr := pb.ListenStreamZap(filerAddr, "grpc.filer", filerDispatch, filerStream)
+	filerZapSrv, _, zapErr := pb.ListenStreamZap(filerAddr, "grpc.filer", filerDispatch, filerStream)
 	if zapErr != nil {
-		glog.Fatalf("failed to serve filer over ZAP on port %d: %v", grpcPort, zapErr)
+		glog.Fatalf("failed to serve filer over Pure-PQ ZAP on port %d: %v", grpcPort, zapErr)
 	}
-	if pqTLS {
-		glog.V(0).Infof("Serving HanzoFiler over PQ-TLS (X25519MLKEM768) ZAP transport on port %d", grpcPort)
-	} else {
-		glog.V(0).Infof("Serving HanzoFiler over native ZAP transport (plaintext; set grpc.filer.cert/.key for PQ-TLS) on port %d", grpcPort)
-	}
+	glog.V(0).Infof("Serving HanzoFiler over Pure-PQ mTLS 1.3 (MLKEM1024 + ML-DSA-65) ZAP transport on port %d", grpcPort)
 	zapServers = append(zapServers, filerZapSrv)
 	pb.RegisterLocalFilerClient(grpcPort, s3server.NewLocalFilerClient(fs, filerAddress), *fo.ip, *fo.bindIp)
 

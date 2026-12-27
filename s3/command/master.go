@@ -270,37 +270,17 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 	// vestigial reflection-only gRPC server is gone with the rest of the raft path.
 	grpcPort := *masterOption.portGrpc
 
-	// Serve the WHOLE Hanzo master service (21 unary + 3 streaming RPCs) over the
-	// native ZAP transport on the deterministic grpcPort+10000 offset
-	// (ServerAddress.ToMasterZapAddress, same convention as ToIamZapAddress).
-	// transport.ListenStream carries both the unary dispatch (masterwire.Dispatch
-	// over master.NewServerBackend) and the bidirectional streams
-	// (masterstream.Handler over master.NewStreamServer) on one listener —
-	// exactly as command/filer.go serves the filer. Clients reach it via
-	// pb.WithMasterClient over the masterPool. This replaces the legacy gRPC
-	// HanzoServer registration: no master RPC rides gRPC anymore.
-	//
-	// When grpc.master.cert/.key is configured the listener is PQ-secured mTLS:
-	// transport.PQTLSConfig pins the X25519MLKEM768 hybrid (PQ X-Wing) and the
-	// same cert/CA/allowed-CN gate the legacy gRPC master enforced (LoadServerTLS
-	// "grpc.master") applies — no security downgrade. The client mirrors this in
-	// pb.dialMasterZapAddr (DialTLS under grpc.master). Otherwise plaintext
-	// (loopback / dev), exactly as the gRPC master was plaintext with no cert.
-	// Fatal on bind error: the master cannot serve its API without it. The port is
-	// derived via pb.ZapPort (overflow-safe) so server and client agree even for
-	// high ephemeral ports, and the TLS config is the pb-local ServerTLSConfig.
+	// Serve the WHOLE Hanzo master service (21 unary + 3 streaming RPCs) over
+	// fail-closed Pure-PQ mTLS 1.3 ZAP (TLS 1.3 + MLKEM1024 + ML-DSA-65) on the
+	// deterministic pb.ZapPort(grpcPort) offset (ServerAddress.ToMasterZapAddress).
 	masterZapAddr := util.JoinHostPort(*masterOption.ipBind, pb.ZapPort(grpcPort))
 	masterDispatch := masterwire.Dispatch(master.NewServerBackend(ms))
 	masterStream := masterstream.Handler(master.NewStreamServer(ms))
-	masterZapSrv, pqTLS, zapErr := pb.ListenStreamZap(masterZapAddr, "grpc.master", masterDispatch, masterStream)
+	masterZapSrv, _, zapErr := pb.ListenStreamZap(masterZapAddr, "grpc.master", masterDispatch, masterStream)
 	if zapErr != nil {
-		glog.Fatalf("master failed to serve over ZAP on %s: %v", masterZapAddr, zapErr)
+		glog.Fatalf("master failed to serve over Pure-PQ ZAP on %s: %v", masterZapAddr, zapErr)
 	}
-	if pqTLS {
-		glog.V(0).Infof("Serving Hanzo S3 Master %s over PQ-TLS (X25519MLKEM768) ZAP transport at %s", version.Version(), masterZapAddr)
-	} else {
-		glog.V(0).Infof("Start Hanzo S3 Master %s ZAP transport (unary+streaming; plaintext, set grpc.master.cert/.key for PQ-TLS) at %s", version.Version(), masterZapAddr)
-	}
+	glog.V(0).Infof("Serving Hanzo S3 Master %s over Pure-PQ mTLS 1.3 (MLKEM1024 + ML-DSA-65) ZAP transport at %s", version.Version(), masterZapAddr)
 	pb.RegisterLocalMasterClient(grpcPort, s3server.NewLocalMasterClient(ms, myMasterAddress), *masterOption.ip, *masterOption.ipBind)
 	grace.OnInterrupt(func() {
 		pb.UnregisterLocalMasterClient(grpcPort)

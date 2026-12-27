@@ -172,14 +172,10 @@ func GrpcAddressToServerAddress(grpcAddress string) (serverAddress string) {
 	return util.JoinHostPort(host, port)
 }
 
-// DialMasterZapAddr opens a ZAP connection to a master's native ZAP transport
-// (the grpcPort+10000 offset, ToMasterZapAddress). Used by masterPool and by the
-// volume-server heartbeat, which owns a dedicated long-lived conn rather than a
-// pooled one. When grpc.master.cert/.key is
-// configured it is PQ-secured TLS (transport.PQTLSConfig pins X25519MLKEM768, the
-// PQ X-Wing curve) presenting the client cert and trusting grpc.ca — the same mTLS
-// the legacy gRPC master client used. Otherwise plaintext (loopback / dev). The
-// returned *Conn drives both unary Call and OpenStream.
+// DialMasterZapAddr opens a fail-closed Pure-PQ mTLS 1.3 ZAP connection
+// (TLS 1.3 + MLKEM1024 + ML-DSA-65) to a master's native ZAP transport
+// (the pb.ZapPort(grpcPort) offset, ToMasterZapAddress). Used by masterPool
+// and by the volume-server heartbeat, which owns a dedicated long-lived conn.
 func DialMasterZapAddr(addr string) (transport.Conn, error) {
 	return DialZap(addr, "grpc.master")
 }

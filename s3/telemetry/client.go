@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"hanzo.ai/s3/s3/glog"
+	"hanzo.ai/s3/s3/pb"
+	telemetrywire "hanzo.ai/s3/s3/wire/telemetry"
 	"hanzo.ai/s3/telemetry/proto"
 )
 
@@ -18,12 +21,22 @@ type Client struct {
 	enabled    bool
 	instanceID string
 	httpClient *http.Client
+	dialOption pb.DialOption
 	topologyId string
 	sync.RWMutex
 }
 
-// NewClient creates a new telemetry client
+// NewClient creates a new telemetry client.
+// When url uses a zap://, zap+pq://, or zap+purepq:// scheme, telemetry is
+// delivered over fail-closed Pure-PQ mTLS 1.3 ZAP (MLKEM1024 + ML-DSA-65).
+// HTTP/HTTPS URLs use JSON POST to /v1/collect for external collectors.
 func NewClient(url string, enabled bool) *Client {
+	return NewClientWithOption(url, enabled, pb.DialOption{})
+}
+
+// NewClientWithOption creates a telemetry client with an explicit Pure-PQ ZAP
+// dial option (used for per-cluster TLS configs and tests).
+func NewClientWithOption(url string, enabled bool, opt pb.DialOption) *Client {
 	return &Client{
 		url:        url,
 		enabled:    enabled,
@@ -31,6 +44,7 @@ func NewClient(url string, enabled bool) *Client {
 		httpClient: &http.Client{
 			Timeout: 10 * time.Second,
 		},
+		dialOption: opt,
 	}
 }
 
@@ -45,7 +59,25 @@ func (c *Client) IsEnabled() bool {
 	return c.enabled && c.url != ""
 }
 
-// SendTelemetry sends telemetry data synchronously using JSON format.
+// parseZAPEndpoint returns the host:port and true if raw uses a ZAP scheme
+// (zap://, zap+pq://, or zap+purepq://).
+func parseZAPEndpoint(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	low := strings.ToLower(trimmed)
+	for _, pfx := range []string{"zap+purepq://", "zap+pq://", "zap://"} {
+		if strings.HasPrefix(low, pfx) {
+			addr := trimmed[len(pfx):]
+			if i := strings.IndexByte(addr, '/'); i >= 0 {
+				addr = addr[:i]
+			}
+			return strings.TrimSpace(addr), true
+		}
+	}
+	return "", false
+}
+
+// SendTelemetry sends telemetry data synchronously. ZAP URLs ride fail-closed
+// Pure-PQ mTLS 1.3 ZAP; HTTP/HTTPS URLs use JSON POST.
 func (c *Client) SendTelemetry(data *proto.TelemetryData) error {
 	if !c.IsEnabled() || data == nil {
 		return nil
@@ -62,6 +94,9 @@ func (c *Client) SendTelemetry(data *proto.TelemetryData) error {
 	}
 	c.RUnlock()
 
+	if addr, isZAP := parseZAPEndpoint(c.url); isZAP {
+		return c.sendZAP(addr, clonedData)
+	}
 	return c.sendJSON(clonedData)
 }
 
@@ -76,6 +111,36 @@ func (c *Client) SendTelemetryAsync(data *proto.TelemetryData) {
 			glog.V(1).Infof("Failed to send telemetry: %v", err)
 		}
 	}()
+}
+
+// sendZAP delivers telemetry over fail-closed Pure-PQ mTLS 1.3 ZAP.
+func (c *Client) sendZAP(addr string, data *proto.TelemetryData) error {
+	conn, err := pb.DialZapWithOption(addr, "grpc.master", c.dialOption)
+	if err != nil {
+		return fmt.Errorf("failed to dial Pure-PQ ZAP telemetry server %s: %w", addr, err)
+	}
+	cli := telemetrywire.NewClient(conn)
+	defer cli.Close()
+
+	resp, err := cli.Collect(telemetrywire.CollectRequestInput{
+		TopologyId:        data.TopologyId,
+		Version:           data.Version,
+		Os:                data.Os,
+		VolumeServerCount: data.VolumeServerCount,
+		TotalDiskBytes:    data.TotalDiskBytes,
+		TotalVolumeCount:  data.TotalVolumeCount,
+		FilerCount:        data.FilerCount,
+		BrokerCount:       data.BrokerCount,
+		Timestamp:         data.Timestamp,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to send telemetry via ZAP: %w", err)
+	}
+	if !resp.Success {
+		return fmt.Errorf("telemetry ZAP server rejected payload: %s", resp.Message)
+	}
+	glog.V(2).Infof("Telemetry sent successfully via Pure-PQ ZAP")
+	return nil
 }
 
 // sendJSON sends data using JSON format.

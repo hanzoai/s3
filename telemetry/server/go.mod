@@ -5,6 +5,7 @@ go 1.27.1
 require (
 	github.com/prometheus/client_golang v1.23.2
 	hanzo.ai/s3 v0.0.0-00010101000000-000000000000
+	zap-proto.io/go v1.9.10
 )
 
 require (

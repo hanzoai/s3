@@ -16,6 +16,10 @@ import (
 
 var (
 	port            = flag.Int("port", 8080, "HTTP server port")
+	zapPort         = flag.Int("zap-port", 0, "Pure-PQ mTLS 1.3 ZAP server port for HanzoTelemetry (0 disables)")
+	zapCert         = flag.String("zap-cert", "", "Path to ML-DSA-65 server certificate for ZAP listener (defaults to /etc/hanzo/pq-zap-tls/tls.crt)")
+	zapKey          = flag.String("zap-key", "", "Path to ML-DSA-65 server private key for ZAP listener (defaults to /etc/hanzo/pq-zap-tls/tls.key)")
+	zapCA           = flag.String("zap-ca", "", "Path to ML-DSA-65/87 CA bundle for ZAP mTLS (defaults to /etc/hanzo/pq-zap-tls/ca.crt)")
 	enableCORS      = flag.Bool("cors", true, "Enable CORS for dashboard")
 	logRequests     = flag.Bool("log", true, "Log incoming requests")
 	enableDashboard = flag.Bool("dashboard", true, "Enable built-in dashboard (optional when using Grafana)")
@@ -50,6 +54,21 @@ func main() {
 	mux.HandleFunc("/v1/stats", corsMiddleware(logMiddleware(apiHandler.GetStats)))
 	mux.HandleFunc("/v1/instances", corsMiddleware(logMiddleware(apiHandler.GetInstances)))
 	mux.HandleFunc("/v1/metrics", corsMiddleware(logMiddleware(apiHandler.GetMetrics)))
+
+	// Optional Pure-PQ mTLS 1.3 ZAP listener for internal cluster telemetry
+	if *zapPort > 0 {
+		tlsCfg, err := api.LoadPurePQServerTLSConfig(*zapCert, *zapKey, *zapCA)
+		if err != nil {
+			log.Fatalf("Pure-PQ ZAP telemetry listener refused (fail-closed): %v", err)
+		}
+		zapAddr := fmt.Sprintf(":%d", *zapPort)
+		zapSrv, err := api.ServeZAPPurePQ(zapAddr, apiHandler, tlsCfg)
+		if err != nil {
+			log.Fatalf("Pure-PQ ZAP telemetry listener failed on %s: %v", zapAddr, err)
+		}
+		defer zapSrv.Close()
+		log.Printf("Serving HanzoTelemetry over Pure-PQ mTLS 1.3 (MLKEM1024 + ML-DSA-65) ZAP on %s", zapAddr)
+	}
 
 	// Dashboard (optional)
 	if *enableDashboard {

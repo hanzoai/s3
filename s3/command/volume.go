@@ -568,33 +568,21 @@ func (v VolumeServerOptions) isSeparatedPublicPort() bool {
 	return *v.publicPort != *v.port
 }
 
-// startGrpcService serves the VolumeServer service over the native ZAP transport
-// on the gRPC port. Clients reach it via ServerAddress.ToGrpcAddress() over
-// transport.Dial (unary) and transport.OpenStream (streaming) — see
-// pb.WithVolumeServerClient and the volume backend. This replaces the legacy
-// gRPC VolumeServer server: the whole volume server (37 unary + 11 streaming
-// RPCs) now answers over ZAP, no gRPC.
-//
-// When grpc.volume.cert/.key is configured the listener is PQ-secured mTLS:
-// transport.PQTLSConfig pins the X25519MLKEM768 hybrid (PQ X-Wing) and the same
-// cert/CA/allowed-CN gate the legacy gRPC volume server enforced applies — no
-// security downgrade. Otherwise it is plaintext (loopback / dev), exactly as the
-// gRPC volume server was plaintext when no cert was configured.
+// startGrpcService serves the VolumeServer service (37 unary + 11 streaming
+// RPCs) over fail-closed Pure-PQ mTLS 1.3 ZAP (TLS 1.3 + MLKEM1024 + ML-DSA-65)
+// on the gRPC port. Clients reach it via ServerAddress.ToGrpcAddress() through
+// pb.WithVolumeServerClient.
 func (v VolumeServerOptions) startGrpcService(vs volume_server_pb.VolumeServerServer) *transport.Server {
 	grpcPort := *v.portGrpc
 	volumeAddr := util.JoinHostPort(*v.bindIp, grpcPort)
 	store := volume.NewServerBackend(vs)
 	dispatch := volume_serverwire.Dispatch(store)
 	stream := volume_serverwire.StreamHandler(store)
-	srv, pqTLS, err := pb.ListenStreamZap(volumeAddr, "grpc.volume", dispatch, stream)
+	srv, _, err := pb.ListenStreamZap(volumeAddr, "grpc.volume", dispatch, stream)
 	if err != nil {
-		glog.Fatalf("failed to serve volume over ZAP on port %d: %v", grpcPort, err)
+		glog.Fatalf("failed to serve volume over Pure-PQ ZAP on port %d: %v", grpcPort, err)
 	}
-	if pqTLS {
-		glog.V(0).Infof("Serving VolumeServer over PQ-TLS (X25519MLKEM768) ZAP transport on port %d", grpcPort)
-	} else {
-		glog.V(0).Infof("Serving VolumeServer over native ZAP transport (plaintext; set grpc.volume.cert/.key for PQ-TLS) on port %d", grpcPort)
-	}
+	glog.V(0).Infof("Serving VolumeServer over Pure-PQ mTLS 1.3 (MLKEM1024 + ML-DSA-65) ZAP transport on port %d", grpcPort)
 	return srv
 }
 

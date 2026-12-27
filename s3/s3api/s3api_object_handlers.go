@@ -1142,7 +1142,8 @@ func (s3a *S3ApiServer) streamFromVolumeServers(w http.ResponseWriter, r *http.R
 	return nil
 }
 
-// Shared HTTP client for volume server requests (connection pooling)
+// Fallback HTTP client for volume server requests when the global cluster
+// HTTPClient has not been initialized (e.g. unit tests).
 var volumeServerHTTPClient = &http.Client{
 	Timeout: 5 * time.Minute,
 	Transport: &http.Transport{
@@ -1150,6 +1151,16 @@ var volumeServerHTTPClient = &http.Client{
 		MaxIdleConnsPerHost: 10,
 		IdleConnTimeout:     90 * time.Second,
 	},
+}
+
+// doVolumeServerHTTPRequest dispatches an internal volume-server HTTP request
+// through the global cluster HTTPClient when initialized so https.client mTLS
+// and scheme normalization (http -> https) are always honored.
+func doVolumeServerHTTPRequest(req *http.Request) (*http.Response, error) {
+	if c := util_http.GetGlobalHttpClient(); c != nil {
+		return c.Do(req)
+	}
+	return volumeServerHTTPClient.Do(req)
 }
 
 // createLookupFileIdFunction creates a reusable lookup function for resolving volume URLs
@@ -1827,8 +1838,8 @@ func (s3a *S3ApiServer) fetchFullChunk(ctx context.Context, fileId string) (io.R
 		req.Header.Set("Authorization", "BEARER "+jwt)
 	}
 
-	// Use shared HTTP client
-	resp, err := volumeServerHTTPClient.Do(req)
+	// Use global cluster HTTP client (honors https.client mTLS when configured)
+	resp, err := doVolumeServerHTTPRequest(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch chunk: %w", err)
 	}
@@ -1874,8 +1885,8 @@ func (s3a *S3ApiServer) fetchChunkViewData(ctx context.Context, chunkView *filer
 		req.Header.Set("Authorization", "BEARER "+jwt)
 	}
 
-	// Use shared HTTP client with connection pooling
-	resp, err := volumeServerHTTPClient.Do(req)
+	// Use global cluster HTTP client (honors https.client mTLS when configured)
+	resp, err := doVolumeServerHTTPRequest(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch chunk: %w", err)
 	}
@@ -2936,8 +2947,8 @@ func (s3a *S3ApiServer) createEncryptedChunkReader(ctx context.Context, chunk *f
 		req.Header.Set("Authorization", "BEARER "+jwt)
 	}
 
-	// Use shared HTTP client with connection pooling
-	resp, err := volumeServerHTTPClient.Do(req)
+	// Use global cluster HTTP client (honors https.client mTLS when configured)
+	resp, err := doVolumeServerHTTPRequest(req)
 	if err != nil {
 		return nil, fmt.Errorf("execute HTTP request for chunk: %v", err)
 	}

@@ -19,7 +19,21 @@ import (
 	"hanzo.ai/s3/s3/operation"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util"
+	util_http "hanzo.ai/s3/s3/util/http"
 )
+
+type copyHTTPClient interface {
+	Do(req *http.Request) (*http.Response, error)
+}
+
+var fallbackCopyHTTPClient = &http.Client{Timeout: 60 * time.Second}
+
+func getCopyHTTPClient() copyHTTPClient {
+	if c := util_http.GetGlobalHttpClient(); c != nil {
+		return c
+	}
+	return fallbackCopyHTTPClient
+}
 
 const recentCopyRequestTTL = 2 * time.Minute
 
@@ -240,8 +254,8 @@ func (fs *FilerServer) copyEntry(ctx context.Context, srcEntry *filer.Entry, dst
 	if len(srcEntry.GetChunks()) > 0 {
 		srcChunks := srcEntry.GetChunks()
 
-		// Create HTTP client once for reuse across all chunk operations
-		client := &http.Client{Timeout: 60 * time.Second}
+		// Reuse the global cluster HTTP client (honors https.client mTLS when configured)
+		client := getCopyHTTPClient()
 
 		// Check if any chunks are manifest chunks - these require special handling
 		if filer.HasChunkManifest(srcChunks) {
@@ -475,7 +489,7 @@ func setCopyResponseHeaders(w http.ResponseWriter, requestID string) {
 }
 
 // copyChunks creates new chunks by copying data from source chunks using parallel streaming approach
-func (fs *FilerServer) copyChunks(ctx context.Context, srcChunks []*filer_pb.FileChunk, so *operation.StorageOption, client *http.Client) ([]*filer_pb.FileChunk, error) {
+func (fs *FilerServer) copyChunks(ctx context.Context, srcChunks []*filer_pb.FileChunk, so *operation.StorageOption, client copyHTTPClient) ([]*filer_pb.FileChunk, error) {
 	if len(srcChunks) == 0 {
 		return nil, nil
 	}
@@ -548,7 +562,7 @@ func (fs *FilerServer) copyChunks(ctx context.Context, srcChunks []*filer_pb.Fil
 }
 
 // copyChunksWithManifest handles copying chunks that include manifest chunks
-func (fs *FilerServer) copyChunksWithManifest(ctx context.Context, srcChunks []*filer_pb.FileChunk, so *operation.StorageOption, client *http.Client) ([]*filer_pb.FileChunk, error) {
+func (fs *FilerServer) copyChunksWithManifest(ctx context.Context, srcChunks []*filer_pb.FileChunk, so *operation.StorageOption, client copyHTTPClient) ([]*filer_pb.FileChunk, error) {
 	if len(srcChunks) == 0 {
 		return nil, nil
 	}
@@ -612,7 +626,7 @@ func (fs *FilerServer) copyChunksWithManifest(ctx context.Context, srcChunks []*
 }
 
 // createManifestChunk creates a new manifest chunk that references the provided data chunks
-func (fs *FilerServer) createManifestChunk(ctx context.Context, dataChunks []*filer_pb.FileChunk, originalManifest *filer_pb.FileChunk, so *operation.StorageOption, client *http.Client) (*filer_pb.FileChunk, error) {
+func (fs *FilerServer) createManifestChunk(ctx context.Context, dataChunks []*filer_pb.FileChunk, originalManifest *filer_pb.FileChunk, so *operation.StorageOption, client copyHTTPClient) (*filer_pb.FileChunk, error) {
 	// Create the manifest data structure
 	filer_pb.BeforeEntrySerialization(dataChunks)
 
@@ -662,7 +676,7 @@ func (fs *FilerServer) createManifestChunk(ctx context.Context, dataChunks []*fi
 }
 
 // uploadData uploads data to a volume server
-func (fs *FilerServer) uploadData(ctx context.Context, reader io.Reader, urlLocation, auth string, client *http.Client) error {
+func (fs *FilerServer) uploadData(ctx context.Context, reader io.Reader, urlLocation, auth string, client copyHTTPClient) error {
 	req, err := http.NewRequestWithContext(ctx, "PUT", urlLocation, reader)
 	if err != nil {
 		return fmt.Errorf("failed to create upload request: %w", err)
@@ -728,7 +742,7 @@ func (fs *FilerServer) batchLookupVolumeLocations(ctx context.Context, chunks []
 }
 
 // streamCopyChunk copies a chunk using streaming to minimize memory usage
-func (fs *FilerServer) streamCopyChunk(ctx context.Context, srcChunk *filer_pb.FileChunk, so *operation.StorageOption, client *http.Client, locations []operation.Location) (*filer_pb.FileChunk, error) {
+func (fs *FilerServer) streamCopyChunk(ctx context.Context, srcChunk *filer_pb.FileChunk, so *operation.StorageOption, client copyHTTPClient, locations []operation.Location) (*filer_pb.FileChunk, error) {
 	// Assign a new file ID for destination
 	fileId, urlLocation, auth, err := fs.assignNewFileInfo(ctx, so, srcChunk.Size)
 	if err != nil {
@@ -768,7 +782,7 @@ func (fs *FilerServer) streamCopyChunk(ctx context.Context, srcChunk *filer_pb.F
 }
 
 // performStreamCopy performs the actual streaming copy from source URL to destination URL
-func (fs *FilerServer) performStreamCopy(ctx context.Context, srcUrl, dstUrl, auth string, expectedSize uint64, client *http.Client) error {
+func (fs *FilerServer) performStreamCopy(ctx context.Context, srcUrl, dstUrl, auth string, expectedSize uint64, client copyHTTPClient) error {
 	// Create HTTP request to read from source
 	req, err := http.NewRequestWithContext(ctx, "GET", srcUrl, nil)
 	if err != nil {

@@ -166,7 +166,7 @@ func NewMasterServer(r *mux.Router, option *MasterOption, peers map[string]pb.Se
 
 	// Initialize telemetry after topology is created
 	if option.TelemetryEnabled && option.TelemetryUrl != "" {
-		telemetryClient := telemetry.NewClient(option.TelemetryUrl, option.TelemetryEnabled)
+		telemetryClient := telemetry.NewClientWithOption(option.TelemetryUrl, option.TelemetryEnabled, ms.grpcDialOption)
 		ms.telemetryCollector = telemetry.NewCollector(telemetryClient, ms.Topo, ms.Cluster)
 		ms.telemetryCollector.SetMasterServer(ms)
 

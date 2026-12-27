@@ -98,17 +98,9 @@ func (mqBrokerOpt *MessageQueueBrokerOptions) startQueueServer() bool {
 		glog.Fatalf("failed to create new message broker for queue server: %v", err)
 	}
 
-	// Serve the HanzoMessaging service over the native ZAP transport on the broker
-	// port. Clients reach it via the broker address over transport.Dial (unary) and
-	// transport.OpenStream (streaming) — see pb.WithBrokerGrpcClient and the mqzap
-	// backend. This replaces the legacy gRPC HanzoMessaging server: the whole broker
-	// (14 unary + 7 streaming RPCs) now answers over ZAP, no gRPC.
-	//
-	// When grpc.msg_broker.cert/.key is configured the listener is PQ-secured mTLS:
-	// transport.PQTLSConfig pins the X25519MLKEM768 hybrid (PQ X-Wing) and the same
-	// cert/CA/allowed-CN gate the legacy gRPC broker enforced applies — no security
-	// downgrade. Otherwise it is plaintext (loopback / dev), exactly as the gRPC
-	// broker was plaintext when no cert was configured.
+	// Serve the HanzoMessaging service (14 unary + 7 streaming RPCs) over
+	// fail-closed Pure-PQ mTLS 1.3 ZAP (TLS 1.3 + MLKEM1024 + ML-DSA-65).
+	// Clients reach it through pb.WithBrokerGrpcClient.
 	dispatch := mq_brokerwire.Dispatch(mq.NewServerBackend(qs))
 	streamHandler := mq.NewStreamServer(qs).ServeStream
 	tlsCfg, tlsErr := pb.MustPQServerTLSConfig(util.GetViper(), "grpc.msg_broker")
@@ -136,11 +128,7 @@ func (mqBrokerOpt *MessageQueueBrokerOptions) startQueueServer() bool {
 		glog.Fatalf("failed to serve MQ Broker over ZAP on %s: %v", brokerAddr, merr)
 	}
 	zapServers = append(zapServers, mainSrv)
-	if tlsCfg != nil {
-		glog.V(0).Infof("Serving MQ Broker over PQ-TLS (X25519MLKEM768) ZAP transport on %s", brokerAddr)
-	} else {
-		glog.V(0).Infof("Serving MQ Broker over native ZAP transport (plaintext; set grpc.msg_broker.cert/.key for PQ-TLS) on %s", brokerAddr)
-	}
+	glog.V(0).Infof("Serving MQ Broker over Pure-PQ mTLS 1.3 (MLKEM1024 + ML-DSA-65) ZAP transport on %s", brokerAddr)
 
 	// transport.ListenStream backgrounds its own accept loop, so block here until
 	// shutdown — closing every ZAP listener on interrupt releases the ports for

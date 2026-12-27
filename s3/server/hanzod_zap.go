@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"hanzo.ai/ha/lease"
+	"zap-proto.io/go/transport"
 )
 
 // Native hanzod Pure-PQ binary ZAP lease wire constants (1-to-1 with daemon/src/ha/quasar_zap.rs).
@@ -150,6 +151,16 @@ func (s *HanzodStore) dialZAPConnLocked(ctx context.Context, addr string) (net.C
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("dial Pure-PQ ZAP: %w", err)
+	}
+	tlsConn, ok := conn.(*tls.Conn)
+	if !ok {
+		_ = conn.Close()
+		return nil, fmt.Errorf("%w: non-TLS connection from Pure-PQ dialer", transport.ErrPurePQRequired)
+	}
+	cs := tlsConn.ConnectionState()
+	if err := transport.VerifyPurePQTLSState(&cs); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("verify Pure-PQ ZAP state: %w", err)
 	}
 	_ = conn.SetDeadline(deadline)
 	if err := s3WriteLEFrame(conn, s3EncodeZAPNodeIDHandshake(s.nodeID)); err != nil {
