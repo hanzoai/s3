@@ -147,14 +147,15 @@ func NewBucketInfo(in BucketInfoInput) []byte {
 // --- ObjectInfo ---
 
 const (
-	objectInfoKeyOff              = 0
-	objectInfoEtagOff             = 8
-	objectInfoContentTypeOff      = 16
-	objectInfoCacheControlOff     = 24
-	objectInfoSizeOff             = 32
-	objectInfoLastModifiedUnixOff = 40
-	objectInfoMetadataOff         = 48
-	objectInfoFixedSize           = 56
+	objectInfoKeyOff                = 0
+	objectInfoEtagOff               = 8
+	objectInfoContentTypeOff        = 16
+	objectInfoCacheControlOff       = 24
+	objectInfoSizeOff               = 32
+	objectInfoLastModifiedUnixOff   = 40
+	objectInfoMetadataOff           = 48
+	objectInfoLastModifiedUnixNsOff = 56
+	objectInfoFixedSize             = 64
 )
 
 // ObjectInfo is a zero-copy view into an object metadata descriptor.
@@ -163,23 +164,25 @@ type ObjectInfo struct{ o zap.Object }
 // ObjectInfoFromObject wraps a zap.Object obtained from List.ObjectAt.
 func ObjectInfoFromObject(o zap.Object) ObjectInfo { return ObjectInfo{o: o} }
 
-func (t ObjectInfo) Key() string             { return t.o.Text(objectInfoKeyOff) }
-func (t ObjectInfo) Etag() string            { return t.o.Text(objectInfoEtagOff) }
-func (t ObjectInfo) ContentType() string     { return t.o.Text(objectInfoContentTypeOff) }
-func (t ObjectInfo) CacheControl() string    { return t.o.Text(objectInfoCacheControlOff) }
-func (t ObjectInfo) Size() int64             { return t.o.Int64(objectInfoSizeOff) }
-func (t ObjectInfo) LastModifiedUnix() int64 { return t.o.Int64(objectInfoLastModifiedUnixOff) }
-func (t ObjectInfo) Metadata() zap.List      { return t.o.List(objectInfoMetadataOff) }
+func (t ObjectInfo) Key() string               { return t.o.Text(objectInfoKeyOff) }
+func (t ObjectInfo) Etag() string              { return t.o.Text(objectInfoEtagOff) }
+func (t ObjectInfo) ContentType() string       { return t.o.Text(objectInfoContentTypeOff) }
+func (t ObjectInfo) CacheControl() string      { return t.o.Text(objectInfoCacheControlOff) }
+func (t ObjectInfo) Size() int64               { return t.o.Int64(objectInfoSizeOff) }
+func (t ObjectInfo) LastModifiedUnix() int64   { return t.o.Int64(objectInfoLastModifiedUnixOff) }
+func (t ObjectInfo) LastModifiedUnixNs() int64 { return t.o.Int64(objectInfoLastModifiedUnixNsOff) }
+func (t ObjectInfo) Metadata() zap.List        { return t.o.List(objectInfoMetadataOff) }
 
 // ObjectInfoInput collects fields for NewObjectInfo.
 type ObjectInfoInput struct {
-	Key              string
-	Etag             string
-	ContentType      string
-	CacheControl     string
-	Size             int64
-	LastModifiedUnix int64
-	Metadata         []MetadataEntryInput
+	Key                string
+	Etag               string
+	ContentType        string
+	CacheControl       string
+	Size               int64
+	LastModifiedUnix   int64
+	LastModifiedUnixNs int64
+	Metadata           []MetadataEntryInput
 }
 
 // NewObjectInfo builds a ZAP-encoded ObjectInfo.
@@ -192,6 +195,7 @@ func NewObjectInfo(in ObjectInfoInput) []byte {
 	ob.SetText(objectInfoCacheControlOff, in.CacheControl)
 	ob.SetInt64(objectInfoSizeOff, in.Size)
 	ob.SetInt64(objectInfoLastModifiedUnixOff, in.LastModifiedUnix)
+	ob.SetInt64(objectInfoLastModifiedUnixNsOff, in.LastModifiedUnixNs)
 	writeMetadataList(b, ob, objectInfoMetadataOff, in.Metadata)
 	ob.FinishAsRoot()
 	return b.Finish()
@@ -281,7 +285,10 @@ const (
 	getObjectRequestHasRangeOff    = 32
 	getObjectRequestIfMatchOff     = 40
 	getObjectRequestIfNoneMatchOff = 48
-	getObjectRequestSize           = 56
+	getObjectRequestMaxBytesOff    = 56
+	getObjectRequestHasMaxBytesOff = 64
+	getObjectRequestExactRangeOff  = 65
+	getObjectRequestSize           = 72
 )
 
 // GetObjectRequest is a zero-copy view into a ZAP-encoded GetObjectRequest.
@@ -303,6 +310,9 @@ func (t GetObjectRequest) RangeEnd() int64     { return t.o.Int64(getObjectReque
 func (t GetObjectRequest) HasRange() bool      { return t.o.Bool(getObjectRequestHasRangeOff) }
 func (t GetObjectRequest) IfMatch() string     { return t.o.Text(getObjectRequestIfMatchOff) }
 func (t GetObjectRequest) IfNoneMatch() string { return t.o.Text(getObjectRequestIfNoneMatchOff) }
+func (t GetObjectRequest) MaxBytes() int64     { return t.o.Int64(getObjectRequestMaxBytesOff) }
+func (t GetObjectRequest) HasMaxBytes() bool   { return t.o.Bool(getObjectRequestHasMaxBytesOff) }
+func (t GetObjectRequest) ExactRange() bool    { return t.o.Bool(getObjectRequestExactRangeOff) }
 
 // GetObjectRequestInput collects the field values for NewGetObjectRequest.
 type GetObjectRequestInput struct {
@@ -313,6 +323,9 @@ type GetObjectRequestInput struct {
 	RangeEnd    int64
 	IfMatch     string
 	IfNoneMatch string
+	HasMaxBytes bool
+	MaxBytes    int64
+	ExactRange  bool
 }
 
 // NewGetObjectRequest builds a ZAP-encoded GetObjectRequest and returns the bytes.
@@ -326,22 +339,26 @@ func NewGetObjectRequest(in GetObjectRequestInput) []byte {
 	ob.SetBool(getObjectRequestHasRangeOff, in.HasRange)
 	ob.SetText(getObjectRequestIfMatchOff, in.IfMatch)
 	ob.SetText(getObjectRequestIfNoneMatchOff, in.IfNoneMatch)
+	ob.SetInt64(getObjectRequestMaxBytesOff, in.MaxBytes)
+	ob.SetBool(getObjectRequestHasMaxBytesOff, in.HasMaxBytes)
+	ob.SetBool(getObjectRequestExactRangeOff, in.ExactRange)
 	ob.FinishAsRoot()
 	return b.Finish()
 }
 
 const (
-	getObjectResponseDataOff              = 0
-	getObjectResponseContentTypeOff       = 8
-	getObjectResponseEtagOff              = 16
-	getObjectResponseCacheControlOff      = 24
-	getObjectResponseSizeOff              = 32
-	getObjectResponseLastModifiedUnixOff  = 40
-	getObjectResponseMetadataOff          = 48
-	getObjectResponseContentRangeStartOff = 56
-	getObjectResponseContentRangeEndOff   = 64
-	getObjectResponseIsPartialOff         = 72
-	getObjectResponseSize                 = 80
+	getObjectResponseDataOff               = 0
+	getObjectResponseContentTypeOff        = 8
+	getObjectResponseEtagOff               = 16
+	getObjectResponseCacheControlOff       = 24
+	getObjectResponseSizeOff               = 32
+	getObjectResponseLastModifiedUnixOff   = 40
+	getObjectResponseMetadataOff           = 48
+	getObjectResponseContentRangeStartOff  = 56
+	getObjectResponseContentRangeEndOff    = 64
+	getObjectResponseIsPartialOff          = 72
+	getObjectResponseLastModifiedUnixNsOff = 80
+	getObjectResponseSize                  = 88
 )
 
 // GetObjectResponse is a zero-copy view into a ZAP-encoded GetObjectResponse.
@@ -364,6 +381,9 @@ func (t GetObjectResponse) Size() int64          { return t.o.Int64(getObjectRes
 func (t GetObjectResponse) LastModifiedUnix() int64 {
 	return t.o.Int64(getObjectResponseLastModifiedUnixOff)
 }
+func (t GetObjectResponse) LastModifiedUnixNs() int64 {
+	return t.o.Int64(getObjectResponseLastModifiedUnixNsOff)
+}
 func (t GetObjectResponse) Metadata() zap.List { return t.o.List(getObjectResponseMetadataOff) }
 func (t GetObjectResponse) ContentRangeStart() int64 {
 	return t.o.Int64(getObjectResponseContentRangeStartOff)
@@ -375,16 +395,17 @@ func (t GetObjectResponse) IsPartial() bool { return t.o.Bool(getObjectResponseI
 
 // GetObjectResponseInput collects the field values for NewGetObjectResponse.
 type GetObjectResponseInput struct {
-	Data              []byte
-	ContentType       string
-	Etag              string
-	CacheControl      string
-	Size              int64
-	LastModifiedUnix  int64
-	Metadata          []MetadataEntryInput
-	ContentRangeStart int64
-	ContentRangeEnd   int64
-	IsPartial         bool
+	Data               []byte
+	ContentType        string
+	Etag               string
+	CacheControl       string
+	Size               int64
+	LastModifiedUnix   int64
+	LastModifiedUnixNs int64
+	Metadata           []MetadataEntryInput
+	ContentRangeStart  int64
+	ContentRangeEnd    int64
+	IsPartial          bool
 }
 
 // NewGetObjectResponse builds a ZAP-encoded GetObjectResponse and returns the bytes.
@@ -397,6 +418,7 @@ func NewGetObjectResponse(in GetObjectResponseInput) []byte {
 	ob.SetText(getObjectResponseCacheControlOff, in.CacheControl)
 	ob.SetInt64(getObjectResponseSizeOff, in.Size)
 	ob.SetInt64(getObjectResponseLastModifiedUnixOff, in.LastModifiedUnix)
+	ob.SetInt64(getObjectResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
 	writeMetadataList(b, ob, getObjectResponseMetadataOff, in.Metadata)
 	ob.SetInt64(getObjectResponseContentRangeStartOff, in.ContentRangeStart)
 	ob.SetInt64(getObjectResponseContentRangeEndOff, in.ContentRangeEnd)
@@ -469,10 +491,11 @@ func NewPutObjectRequest(in PutObjectRequestInput) []byte {
 }
 
 const (
-	putObjectResponseEtagOff             = 0
-	putObjectResponseSizeOff             = 8
-	putObjectResponseLastModifiedUnixOff = 16
-	putObjectResponseSize                = 24
+	putObjectResponseEtagOff               = 0
+	putObjectResponseSizeOff               = 8
+	putObjectResponseLastModifiedUnixOff   = 16
+	putObjectResponseLastModifiedUnixNsOff = 24
+	putObjectResponseSize                  = 32
 )
 
 // PutObjectResponse is a zero-copy view into a ZAP-encoded PutObjectResponse.
@@ -492,12 +515,16 @@ func (t PutObjectResponse) Size() int64  { return t.o.Int64(putObjectResponseSiz
 func (t PutObjectResponse) LastModifiedUnix() int64 {
 	return t.o.Int64(putObjectResponseLastModifiedUnixOff)
 }
+func (t PutObjectResponse) LastModifiedUnixNs() int64 {
+	return t.o.Int64(putObjectResponseLastModifiedUnixNsOff)
+}
 
 // PutObjectResponseInput collects the field values for NewPutObjectResponse.
 type PutObjectResponseInput struct {
-	Etag             string
-	Size             int64
-	LastModifiedUnix int64
+	Etag               string
+	Size               int64
+	LastModifiedUnix   int64
+	LastModifiedUnixNs int64
 }
 
 // NewPutObjectResponse builds a ZAP-encoded PutObjectResponse and returns the bytes.
@@ -507,6 +534,7 @@ func NewPutObjectResponse(in PutObjectResponseInput) []byte {
 	ob.SetText(putObjectResponseEtagOff, in.Etag)
 	ob.SetInt64(putObjectResponseSizeOff, in.Size)
 	ob.SetInt64(putObjectResponseLastModifiedUnixOff, in.LastModifiedUnix)
+	ob.SetInt64(putObjectResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
 	ob.FinishAsRoot()
 	return b.Finish()
 }
@@ -789,14 +817,15 @@ func NewStatObjectRequest(in StatObjectRequestInput) []byte {
 }
 
 const (
-	statObjectResponseKeyOff              = 0
-	statObjectResponseEtagOff             = 8
-	statObjectResponseContentTypeOff      = 16
-	statObjectResponseCacheControlOff     = 24
-	statObjectResponseSizeOff             = 32
-	statObjectResponseLastModifiedUnixOff = 40
-	statObjectResponseMetadataOff         = 48
-	statObjectResponseSize                = 56
+	statObjectResponseKeyOff                = 0
+	statObjectResponseEtagOff               = 8
+	statObjectResponseContentTypeOff        = 16
+	statObjectResponseCacheControlOff       = 24
+	statObjectResponseSizeOff               = 32
+	statObjectResponseLastModifiedUnixOff   = 40
+	statObjectResponseMetadataOff           = 48
+	statObjectResponseLastModifiedUnixNsOff = 56
+	statObjectResponseSize                  = 64
 )
 
 type StatObjectResponse struct{ o zap.Object }
@@ -817,6 +846,9 @@ func (t StatObjectResponse) Size() int64          { return t.o.Int64(statObjectR
 func (t StatObjectResponse) LastModifiedUnix() int64 {
 	return t.o.Int64(statObjectResponseLastModifiedUnixOff)
 }
+func (t StatObjectResponse) LastModifiedUnixNs() int64 {
+	return t.o.Int64(statObjectResponseLastModifiedUnixNsOff)
+}
 func (t StatObjectResponse) Metadata() zap.List { return t.o.List(statObjectResponseMetadataOff) }
 
 type StatObjectResponseInput = ObjectInfoInput
@@ -830,6 +862,7 @@ func NewStatObjectResponse(in StatObjectResponseInput) []byte {
 	ob.SetText(statObjectResponseCacheControlOff, in.CacheControl)
 	ob.SetInt64(statObjectResponseSizeOff, in.Size)
 	ob.SetInt64(statObjectResponseLastModifiedUnixOff, in.LastModifiedUnix)
+	ob.SetInt64(statObjectResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
 	writeMetadataList(b, ob, statObjectResponseMetadataOff, in.Metadata)
 	ob.FinishAsRoot()
 	return b.Finish()
@@ -1233,10 +1266,11 @@ func NewCompleteMultipartUploadRequest(in CompleteMultipartUploadRequestInput) [
 }
 
 const (
-	completeMultipartUploadResponseEtagOff             = 0
-	completeMultipartUploadResponseSizeOff             = 8
-	completeMultipartUploadResponseLastModifiedUnixOff = 16
-	completeMultipartUploadResponseSize                = 24
+	completeMultipartUploadResponseEtagOff               = 0
+	completeMultipartUploadResponseSizeOff               = 8
+	completeMultipartUploadResponseLastModifiedUnixOff   = 16
+	completeMultipartUploadResponseLastModifiedUnixNsOff = 24
+	completeMultipartUploadResponseSize                  = 32
 )
 
 type CompleteMultipartUploadResponse struct{ o zap.Object }
@@ -1258,11 +1292,15 @@ func (t CompleteMultipartUploadResponse) Size() int64 {
 func (t CompleteMultipartUploadResponse) LastModifiedUnix() int64 {
 	return t.o.Int64(completeMultipartUploadResponseLastModifiedUnixOff)
 }
+func (t CompleteMultipartUploadResponse) LastModifiedUnixNs() int64 {
+	return t.o.Int64(completeMultipartUploadResponseLastModifiedUnixNsOff)
+}
 
 type CompleteMultipartUploadResponseInput struct {
-	Etag             string
-	Size             int64
-	LastModifiedUnix int64
+	Etag               string
+	Size               int64
+	LastModifiedUnix   int64
+	LastModifiedUnixNs int64
 }
 
 func NewCompleteMultipartUploadResponse(in CompleteMultipartUploadResponseInput) []byte {
@@ -1271,6 +1309,7 @@ func NewCompleteMultipartUploadResponse(in CompleteMultipartUploadResponseInput)
 	ob.SetText(completeMultipartUploadResponseEtagOff, in.Etag)
 	ob.SetInt64(completeMultipartUploadResponseSizeOff, in.Size)
 	ob.SetInt64(completeMultipartUploadResponseLastModifiedUnixOff, in.LastModifiedUnix)
+	ob.SetInt64(completeMultipartUploadResponseLastModifiedUnixNsOff, in.LastModifiedUnixNs)
 	ob.FinishAsRoot()
 	return b.Finish()
 }

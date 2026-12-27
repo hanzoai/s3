@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"math"
 	"net"
 	"sort"
 	"strings"
@@ -87,6 +88,13 @@ type GetOptions struct {
 	RangeEnd    int64
 	IfMatch     string
 	IfNoneMatch string
+	// HasMaxBytes enforces an upper bound on the full object size before
+	// reading payload bytes; objects larger than MaxBytes fail with ErrTooLarge.
+	HasMaxBytes bool
+	MaxBytes    int64
+	// ExactRange rejects byte ranges whose RangeEnd >= object size with
+	// ErrInvalidRange instead of clamping to EOF.
+	ExactRange bool
 }
 
 // GetResult is the response of GetObject.
@@ -255,19 +263,34 @@ func readMetaList(n int, at func(int) objectwire.MetadataEntry) map[string]strin
 	return out
 }
 
-func objectInfoToWire(in ObjectInfo) objectwire.ObjectInfoInput {
-	var mod int64
-	if !in.LastModified.IsZero() {
-		mod = in.LastModified.Unix()
+func modUnixAndNs(t time.Time) (int64, int64) {
+	if t.IsZero() {
+		return 0, 0
 	}
+	return t.Unix(), t.UnixNano()
+}
+
+func timeFromUnixAndNs(sec, ns int64) time.Time {
+	if ns > 0 {
+		return time.Unix(0, ns).UTC()
+	}
+	if sec > 0 {
+		return time.Unix(sec, 0).UTC()
+	}
+	return time.Time{}
+}
+
+func objectInfoToWire(in ObjectInfo) objectwire.ObjectInfoInput {
+	mod, modNs := modUnixAndNs(in.LastModified)
 	return objectwire.ObjectInfoInput{
-		Key:              in.Key,
-		Etag:             in.ETag,
-		ContentType:      in.ContentType,
-		CacheControl:     in.CacheControl,
-		Size:             in.Size,
-		LastModifiedUnix: mod,
-		Metadata:         metaToWire(in.Metadata),
+		Key:                in.Key,
+		Etag:               in.ETag,
+		ContentType:        in.ContentType,
+		CacheControl:       in.CacheControl,
+		Size:               in.Size,
+		LastModifiedUnix:   mod,
+		LastModifiedUnixNs: modNs,
+		Metadata:           metaToWire(in.Metadata),
 	}
 }
 
@@ -286,25 +309,26 @@ func (h handler) GetObject(capBytes, req []byte) ([]byte, error) {
 		RangeEnd:    v.RangeEnd(),
 		IfMatch:     v.IfMatch(),
 		IfNoneMatch: v.IfNoneMatch(),
+		HasMaxBytes: v.HasMaxBytes(),
+		MaxBytes:    v.MaxBytes(),
+		ExactRange:  v.ExactRange(),
 	})
 	if err != nil {
 		return nil, err
 	}
-	var mod int64
-	if !res.LastModified.IsZero() {
-		mod = res.LastModified.Unix()
-	}
+	mod, modNs := modUnixAndNs(res.LastModified)
 	return objectwire.NewGetObjectResponse(objectwire.GetObjectResponseInput{
-		Data:              res.Data,
-		ContentType:       res.ContentType,
-		Etag:              res.ETag,
-		CacheControl:      res.CacheControl,
-		Size:              res.Size,
-		LastModifiedUnix:  mod,
-		Metadata:          metaToWire(res.Metadata),
-		ContentRangeStart: res.ContentRangeStart,
-		ContentRangeEnd:   res.ContentRangeEnd,
-		IsPartial:         res.IsPartial,
+		Data:               res.Data,
+		ContentType:        res.ContentType,
+		Etag:               res.ETag,
+		CacheControl:       res.CacheControl,
+		Size:               res.Size,
+		LastModifiedUnix:   mod,
+		LastModifiedUnixNs: modNs,
+		Metadata:           metaToWire(res.Metadata),
+		ContentRangeStart:  res.ContentRangeStart,
+		ContentRangeEnd:    res.ContentRangeEnd,
+		IsPartial:          res.IsPartial,
 	}), nil
 }
 
@@ -317,28 +341,32 @@ func (h handler) PutObject(capBytes, req []byte) ([]byte, error) {
 	if _, err := h.authorize(ctx, capBytes, ActionWrite, v.Bucket(), v.Key()); err != nil {
 		return nil, err
 	}
+	data := v.Data()
+	ifMatch := v.IfMatch()
+	ifNoneMatch := v.IfNoneMatch()
+	if (ifMatch != "" || ifNoneMatch != "") && int64(len(data)) > objectwire.MaxSinglePutBytes {
+		return nil, Errorf(ErrTooLarge, "conditional put of %d bytes exceeds single-request limit %d", len(data), objectwire.MaxSinglePutBytes)
+	}
 	ml := v.Metadata()
 	meta := readMetaList(ml.Length(), func(i int) objectwire.MetadataEntry {
 		return objectwire.MetadataEntryFromObject(ml.ObjectAt(i))
 	})
-	res, err := h.store.Put(ctx, strings.Clone(v.Bucket()), strings.Clone(v.Key()), v.Data(), PutOptions{
+	res, err := h.store.Put(ctx, strings.Clone(v.Bucket()), strings.Clone(v.Key()), data, PutOptions{
 		ContentType:  strings.Clone(v.ContentType()),
 		CacheControl: strings.Clone(v.CacheControl()),
 		Metadata:     meta,
-		IfMatch:      v.IfMatch(),
-		IfNoneMatch:  v.IfNoneMatch(),
+		IfMatch:      ifMatch,
+		IfNoneMatch:  ifNoneMatch,
 	})
 	if err != nil {
 		return nil, err
 	}
-	var mod int64
-	if !res.LastModified.IsZero() {
-		mod = res.LastModified.Unix()
-	}
+	mod, modNs := modUnixAndNs(res.LastModified)
 	return objectwire.NewPutObjectResponse(objectwire.PutObjectResponseInput{
-		Etag:             res.ETag,
-		Size:             res.Size,
-		LastModifiedUnix: mod,
+		Etag:               res.ETag,
+		Size:               res.Size,
+		LastModifiedUnix:   mod,
+		LastModifiedUnixNs: modNs,
 	}), nil
 }
 
@@ -540,14 +568,12 @@ func (h handler) CompleteMultipartUpload(capBytes, req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var mod int64
-	if !res.LastModified.IsZero() {
-		mod = res.LastModified.Unix()
-	}
+	mod, modNs := modUnixAndNs(res.LastModified)
 	return objectwire.NewCompleteMultipartUploadResponse(objectwire.CompleteMultipartUploadResponseInput{
-		Etag:             res.ETag,
-		Size:             res.Size,
-		LastModifiedUnix: mod,
+		Etag:               res.ETag,
+		Size:               res.Size,
+		LastModifiedUnix:   mod,
+		LastModifiedUnixNs: modNs,
 	}), nil
 }
 
@@ -999,10 +1025,7 @@ func (c *Client) StatObject(bucket, key string) (ObjectInfo, error) {
 		return ObjectInfo{}, err
 	}
 	ml := resp.Metadata()
-	var mod time.Time
-	if ts := resp.LastModifiedUnix(); ts > 0 {
-		mod = time.Unix(ts, 0).UTC()
-	}
+	mod := timeFromUnixAndNs(resp.LastModifiedUnix(), resp.LastModifiedUnixNs())
 	return ObjectInfo{
 		Key:          resp.Key(),
 		Size:         resp.Size(),
@@ -1027,7 +1050,7 @@ func (c *Client) GetObject(bucket, key string) (data []byte, contentType, etag s
 }
 
 // GetObjectWithOptions fetches an object (optionally a byte range or with
-// conditional ETags) over ZAP.
+// conditional ETags / max_bytes bound) over ZAP.
 func (c *Client) GetObjectWithOptions(bucket, key string, opts GetOptions) (GetResult, error) {
 	req := objectwire.NewGetObjectRequest(objectwire.GetObjectRequestInput{
 		Bucket:      bucket,
@@ -1037,6 +1060,9 @@ func (c *Client) GetObjectWithOptions(bucket, key string, opts GetOptions) (GetR
 		RangeEnd:    opts.RangeEnd,
 		IfMatch:     opts.IfMatch,
 		IfNoneMatch: opts.IfNoneMatch,
+		HasMaxBytes: opts.HasMaxBytes,
+		MaxBytes:    opts.MaxBytes,
+		ExactRange:  opts.ExactRange,
 	})
 	_, body, err := c.rpc.GetObject(req)
 	if err != nil {
@@ -1047,10 +1073,7 @@ func (c *Client) GetObjectWithOptions(bucket, key string, opts GetOptions) (GetR
 		return GetResult{}, err
 	}
 	ml := resp.Metadata()
-	var mod time.Time
-	if ts := resp.LastModifiedUnix(); ts > 0 {
-		mod = time.Unix(ts, 0).UTC()
-	}
+	mod := timeFromUnixAndNs(resp.LastModifiedUnix(), resp.LastModifiedUnixNs())
 	return GetResult{
 		ObjectInfo: ObjectInfo{
 			Key:          key,
@@ -1068,6 +1091,53 @@ func (c *Client) GetObjectWithOptions(bucket, key string, opts GetOptions) (GetR
 		ContentRangeStart: resp.ContentRangeStart(),
 		ContentRangeEnd:   resp.ContentRangeEnd(),
 	}, nil
+}
+
+// GetRange fetches exactly length bytes starting at offset. Any range that
+// runs past EOF or is invalid returns ErrInvalidRange (never a short read).
+func (c *Client) GetRange(bucket, key string, offset, length int64) ([]byte, error) {
+	if offset < 0 || length < 0 {
+		return nil, Errorf(ErrInvalidRange, "invalid range offset=%d length=%d", offset, length)
+	}
+	if length == 0 {
+		info, err := c.StatObject(bucket, key)
+		if err != nil {
+			return nil, err
+		}
+		if offset > info.Size {
+			return nil, Errorf(ErrInvalidRange, "range offset %d > size %d", offset, info.Size)
+		}
+		return []byte{}, nil
+	}
+	if offset > math.MaxInt64-length {
+		return nil, Errorf(ErrInvalidRange, "range offset=%d length=%d overflows", offset, length)
+	}
+	res, err := c.GetObjectWithOptions(bucket, key, GetOptions{
+		HasRange:   true,
+		RangeStart: offset,
+		RangeEnd:   offset + length - 1,
+		ExactRange: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(res.Data)) != length {
+		return nil, Errorf(ErrInvalidRange, "range %d+%d returned %d bytes", offset, length, len(res.Data))
+	}
+	return res.Data, nil
+}
+
+// PutConditional writes data atomically with ifNoneMatch / ifMatch ETag
+// preconditions. Payloads larger than objectwire.MaxSinglePutBytes fail with
+// ErrTooLarge without sending anything over the wire.
+func (c *Client) PutConditional(bucket, key string, data []byte, ifNoneMatch, ifMatch string) (PutResult, error) {
+	if int64(len(data)) > objectwire.MaxSinglePutBytes {
+		return PutResult{}, Errorf(ErrTooLarge, "conditional put of %d bytes exceeds single-request limit %d", len(data), objectwire.MaxSinglePutBytes)
+	}
+	return c.PutObjectWithOptions(bucket, key, data, PutOptions{
+		IfNoneMatch: ifNoneMatch,
+		IfMatch:     ifMatch,
+	})
 }
 
 // PutObject stores an object over ZAP, returning its ETag (convenience wrapper
@@ -1101,10 +1171,7 @@ func (c *Client) PutObjectWithOptions(bucket, key string, data []byte, opts PutO
 	if err != nil {
 		return PutResult{}, err
 	}
-	var mod time.Time
-	if ts := resp.LastModifiedUnix(); ts > 0 {
-		mod = time.Unix(ts, 0).UTC()
-	}
+	mod := timeFromUnixAndNs(resp.LastModifiedUnix(), resp.LastModifiedUnixNs())
 	return PutResult{
 		ETag:         resp.Etag(),
 		Size:         resp.Size(),
@@ -1146,10 +1213,7 @@ func (c *Client) ListObjects(bucket string, opts ListOptions) (ListResult, error
 	for i := 0; i < ol.Length(); i++ {
 		o := objectwire.ObjectInfoFromObject(ol.ObjectAt(i))
 		ml := o.Metadata()
-		var mod time.Time
-		if ts := o.LastModifiedUnix(); ts > 0 {
-			mod = time.Unix(ts, 0).UTC()
-		}
+		mod := timeFromUnixAndNs(o.LastModifiedUnix(), o.LastModifiedUnixNs())
 		objs = append(objs, ObjectInfo{
 			Key:          o.Key(),
 			Size:         o.Size(),
@@ -1239,10 +1303,7 @@ func (c *Client) CompleteMultipartUpload(bucket, key, uploadID string, parts []C
 	if err != nil {
 		return PutResult{}, err
 	}
-	var mod time.Time
-	if ts := resp.LastModifiedUnix(); ts > 0 {
-		mod = time.Unix(ts, 0).UTC()
-	}
+	mod := timeFromUnixAndNs(resp.LastModifiedUnix(), resp.LastModifiedUnixNs())
 	return PutResult{
 		ETag:         resp.Etag(),
 		Size:         resp.Size(),

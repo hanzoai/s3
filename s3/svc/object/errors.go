@@ -63,6 +63,12 @@ var (
 	ErrInvalidPartOrder           = &Error{Code: "InvalidPartOrder", Status: rpc.StatusBadRequest, Message: "the list of parts was not in ascending order"}
 	ErrInvalidArgument            = &Error{Code: "InvalidArgument", Status: rpc.StatusBadRequest, Message: "invalid argument"}
 	ErrEntityTooSmall             = &Error{Code: "EntityTooSmall", Status: rpc.StatusBadRequest, Message: "your proposed upload is smaller than the minimum allowed object size"}
+	ErrEntityTooLarge             = &Error{Code: "EntityTooLarge", Status: 413, Message: "your proposed request exceeds the maximum allowed size"}
+
+	// Canonical contract aliases matching object-store consumers (e.g. hanzo.ai/vfs).
+	ErrNotFound = ErrNoSuchKey
+	ErrTooLarge = ErrEntityTooLarge
+	ErrConflict = ErrPreconditionFailed
 )
 
 // Errorf returns a new *Error sharing base's Code and Status with a formatted

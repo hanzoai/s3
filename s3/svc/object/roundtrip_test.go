@@ -118,7 +118,21 @@ func (m *memStore) Get(_ context.Context, bucket, key string, opts GetOptions) (
 	if !ok {
 		return GetResult{}, ErrNoSuchKey
 	}
-	start, end, isPartial, err := resolveByteRange(opts, int64(len(o.data)))
+	totalSize := int64(len(o.data))
+	if opts.HasMaxBytes {
+		if opts.MaxBytes < 0 {
+			return GetResult{}, Errorf(ErrInvalidArgument, "max_bytes %d must be non-negative", opts.MaxBytes)
+		}
+		if totalSize > opts.MaxBytes {
+			return GetResult{}, Errorf(ErrEntityTooLarge, "object %q size %d exceeds max_bytes %d", key, totalSize, opts.MaxBytes)
+		}
+	}
+	if opts.ExactRange && opts.HasRange {
+		if opts.RangeStart < 0 || opts.RangeEnd < opts.RangeStart || opts.RangeEnd >= totalSize {
+			return GetResult{}, Errorf(ErrInvalidRange, "range %d-%d out of bounds for object size %d", opts.RangeStart, opts.RangeEnd, totalSize)
+		}
+	}
+	start, end, isPartial, err := resolveByteRange(opts, totalSize)
 	if err != nil {
 		return GetResult{}, err
 	}

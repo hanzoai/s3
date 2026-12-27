@@ -16,6 +16,12 @@ import (
 	"zap-proto.io/go/transport"
 )
 
+// MaxSinglePutBytes is the largest object payload a single PutObject ZAP frame
+// carries, leaving headroom for metadata and RPC headers under transport's
+// 64 MiB frame limit. Larger unconditional puts use multipart upload; larger
+// conditional puts are refused with EntityTooLarge.
+const MaxSinglePutBytes = 60 << 20
+
 // Method ordinals for the HanzoS3Object service (stable 1-based wire ids).
 const (
 	// GetObject: GetObjectRequest -> GetObjectResponse.
