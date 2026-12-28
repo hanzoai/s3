@@ -59,10 +59,6 @@ reader does not have to find them by grep.
   BSD-3-Clause requires to be retained actually travel with the source. No
   header was changed.
 
-  third_party/go-bip39 is not upstream code. It is a first-party shim that
-  re-exports github.com/luxfi/go-bip39 under the deleted
-  github.com/tyler-smith/go-bip39 module path; see its go.mod for why.
-
 GIT HISTORY — MinIO, AGPL-3.0
 
 This repository's git history is not SeaweedFS's. Before 2026-06-19 this repo

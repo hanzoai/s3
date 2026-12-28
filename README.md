@@ -22,10 +22,6 @@ git clone https://git.hanzo.ai/hanzoai/s3
 cd s3 && go build -o s3 ./s3
 ```
 
-`go install github.com/hanzoai/s3/s3@latest` will not work. This tree replaces
-`github.com/tyler-smith/go-bip39`, whose upstream repository was deleted, and Go refuses
-replace directives when installing at a version.
-
 On macOS, if a downloaded binary is quarantined: `xattr -d com.apple.quarantine ./s3`.
 
 ## First run

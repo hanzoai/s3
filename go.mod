@@ -268,5 +268,3 @@ require (
 	modernc.org/memory v1.11.0 // indirect
 	modernc.org/sqlite v1.51.0 // indirect
 )
-
-replace github.com/tyler-smith/go-bip39 => ./third_party/go-bip39
