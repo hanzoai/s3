@@ -149,9 +149,9 @@ func TestMasterServerPing_MasterTarget_PurePQ(t *testing.T) {
 		t.Fatalf("RemoteTimeNs = %d, want %d", resp.RemoteTimeNs, wantRemoteNs)
 	}
 
-	// Clear certs and confirm Ping fails closed with ErrPurePQRequired.
+	// Keep the test CA configured. Clearing all three paths would load the
+	// host's fleet bundle and no longer exercise missing client credentials.
 	v := util.GetViper()
-	v.Set("grpc.ca", "")
 	v.Set("grpc.master.cert", "")
 	v.Set("grpc.master.key", "")
 	_, err = ms.Ping(context.Background(), &master_pb.PingRequest{

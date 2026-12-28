@@ -882,12 +882,12 @@ func TestQuasarCoordinator_KineRequirePQ_FailClosedAndPQTLS(t *testing.T) {
 		t.Fatalf("NewQuasarCoordinator(KineRequirePQ=true, TLS=nil) = %v, want kine.ErrPQConfigRequired", err)
 	}
 
-	// 2. LoadKinePQTLSConfigFromEnv unconditionally fails closed when no cert/CA set.
+	// 2. No explicit credentials and no bundle in the default directory.
 	t.Setenv("HANZO_HA_TLS_CERT", "")
 	t.Setenv("HANZO_HA_TLS_KEY", "")
 	t.Setenv("HANZO_HA_TLS_CA", "")
-	if cfg, req, envErr := LoadKinePQTLSConfigFromEnv(); !errors.Is(envErr, kine.ErrPQConfigRequired) || !req || cfg != nil {
-		t.Fatalf("LoadKinePQTLSConfigFromEnv(no TLS) = (%v, %v, %v), want kine.ErrPQConfigRequired", cfg, req, envErr)
+	if cfg, req, envErr := loadKinePQTLSConfigFromEnv(t.TempDir()); !errors.Is(envErr, kine.ErrPQConfigRequired) || !req || cfg != nil {
+		t.Fatalf("missing Kine TLS bundle: config present=%t, required=%t, err=%v, want kine.ErrPQConfigRequired", cfg != nil, req, envErr)
 	}
 
 	// 3. With a TLS config provided, kine.Store unconditionally pins TLS 1.3 + MLKEM1024 only.
