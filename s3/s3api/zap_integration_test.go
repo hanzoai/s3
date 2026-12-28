@@ -7,17 +7,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
-	"crypto/mldsa"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -39,11 +34,8 @@ import (
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/filerstub"
 	"hanzo.ai/s3/s3/s3api"
-	filersvc "hanzo.ai/s3/s3/svc/filer"
 	"hanzo.ai/s3/s3/svc/object"
 	util_http "hanzo.ai/s3/s3/util/http"
-	filerwire "hanzo.ai/s3/s3/wire/filer"
-	"hanzo.ai/s3/s3/wire/filer/filerstream"
 )
 
 // memVolumeServer is an in-process HTTP volume server backing both :9000 and :18901.
@@ -362,57 +354,6 @@ type dualStackEnv struct {
 	caPool       *x509.CertPool
 }
 
-func mintDualStackMLDSA65PKI(tb testing.TB) (srvCert, cliCert tls.Certificate, pool *x509.CertPool) {
-	tb.Helper()
-	caKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
-	if err != nil {
-		tb.Fatalf("mldsa CA key: %v", err)
-	}
-	caTmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "hanzo-dual-ca"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(24 * time.Hour),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-	}
-	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, caKey.Public(), caKey)
-	if err != nil {
-		tb.Fatalf("create CA: %v", err)
-	}
-	caCert, _ := x509.ParseCertificate(caDER)
-
-	mint := func(serial int64, cn string, eku x509.ExtKeyUsage) tls.Certificate {
-		k, err := mldsa.GenerateKey(mldsa.MLDSA65())
-		if err != nil {
-			tb.Fatalf("mldsa leaf: %v", err)
-		}
-		tmpl := &x509.Certificate{
-			SerialNumber: big.NewInt(serial),
-			Subject:      pkix.Name{CommonName: cn},
-			NotBefore:    time.Now().Add(-time.Hour),
-			NotAfter:     time.Now().Add(24 * time.Hour),
-			KeyUsage:     x509.KeyUsageDigitalSignature,
-			ExtKeyUsage:  []x509.ExtKeyUsage{eku},
-			DNSNames:     []string{"localhost", cn},
-			IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
-		}
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, k.Public(), caKey)
-		if err != nil {
-			tb.Fatalf("create leaf: %v", err)
-		}
-		leaf, _ := x509.ParseCertificate(der)
-		return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k, Leaf: leaf}
-	}
-
-	pool = x509.NewCertPool()
-	pool.AddCert(caCert)
-	return mint(2, "s3.hanzo.svc", x509.ExtKeyUsageServerAuth),
-		mint(3, "cloud.hanzo.svc", x509.ExtKeyUsageClientAuth),
-		pool
-}
-
 func startDualStackEnv(tb testing.TB, iamConfigJSON string) *dualStackEnv {
 	tb.Helper()
 	tb.Setenv("AWS_ACCESS_KEY_ID", "")
@@ -421,30 +362,9 @@ func startDualStackEnv(tb testing.TB, iamConfigJSON string) *dualStackEnv {
 		util_http.InitGlobalHttpClient()
 	}
 
-	srvCert, cliCert, pool := mintDualStackMLDSA65PKI(tb)
-	filerSrvTLS := &tls.Config{
-		Certificates: []tls.Certificate{srvCert},
-		ClientCAs:    pool,
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-	}
-	filerCliTLS := &tls.Config{
-		Certificates: []tls.Certificate{cliCert},
-		RootCAs:      pool,
-		ServerName:   "s3.hanzo.svc",
-	}
-	filerDialOpt := pb.DialOption{TLS: filerCliTLS}
-
 	vol := newMemVolumeServer(tb)
 	filerImpl := newMemFilerServer(vol)
-	filerSrv, err := transport.ListenStreamPurePQ("tcp", "127.0.0.1:0", filerSrvTLS,
-		filerwire.Dispatch(filersvc.NewServerBackend(filerImpl)),
-		filerstream.Handler(filersvc.NewStreamServer(filerImpl)))
-	if err != nil {
-		tb.Fatalf("listen filer ZAP: %v", err)
-	}
-	tb.Cleanup(func() { _ = filerSrv.Close() })
-	filerPort := filerSrv.Addr().(*net.TCPAddr).Port
-	filerAddr := pb.ServerAddress(fmt.Sprintf("127.0.0.1:8888.%d", filerPort))
+	filerAddr, filerDialOpt, filerSrvTLS := s3api.StartTestFiler(tb, filerImpl)
 
 	cfgPath := ""
 	if iamConfigJSON != "" {
@@ -481,10 +401,7 @@ func startDualStackEnv(tb testing.TB, iamConfigJSON string) *dualStackEnv {
 	})
 	auth := s3apiZAPAuth{s3a: s3a}
 
-	zapPQSrv, err := object.ServePurePQ("tcp", "127.0.0.1:0", zapStore, &tls.Config{
-		Certificates: []tls.Certificate{srvCert},
-		ClientCAs:    pool,
-	}, object.WithAuthorizer(auth))
+	zapPQSrv, err := object.ServePurePQ("tcp", "127.0.0.1:0", zapStore, filerSrvTLS, object.WithAuthorizer(auth))
 	if err != nil {
 		tb.Fatalf("ServePurePQ: %v", err)
 	}
@@ -503,8 +420,8 @@ func startDualStackEnv(tb testing.TB, iamConfigJSON string) *dualStackEnv {
 		s3a:          s3a,
 		vol:          vol,
 		filer:        filerImpl,
-		clientPQCert: cliCert,
-		caPool:       pool,
+		clientPQCert: filerDialOpt.TLS.Certificates[0],
+		caPool:       filerDialOpt.TLS.RootCAs,
 	}
 }
 

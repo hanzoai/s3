@@ -2,8 +2,6 @@ package s3api
 
 import (
 	"context"
-	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,10 +16,6 @@ import (
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/pb/filerstub"
 	"hanzo.ai/s3/s3/s3api/s3_constants"
-	filersvc "hanzo.ai/s3/s3/svc/filer"
-	filerwire "hanzo.ai/s3/s3/wire/filer"
-	"hanzo.ai/s3/s3/wire/filer/filerstream"
-	"zap-proto.io/go/transport"
 )
 
 // TestIsInRemoteOnly tests the IsInRemoteOnly method on filer_pb.Entry
@@ -512,26 +506,14 @@ func (f *fakeCacheFiler) CacheRemoteObjectToLocalCluster(ctx context.Context, re
 	return f.cache(ctx, req)
 }
 
-// startFakeCacheFiler serves impl over the native ZAP transport (the HanzoFiler
-// service rides the gRPC port directly) on a random localhost port and returns
-// the S3-style filer address whose ToGrpcAddress resolves back to that port.
-func startFakeCacheFiler(t *testing.T, impl *fakeCacheFiler) pb.ServerAddress {
+func newRemoteCacheTestServer(t *testing.T, impl *fakeCacheFiler) *S3ApiServer {
 	t.Helper()
-	srv, err := transport.ListenStream("tcp", "127.0.0.1:0",
-		filerwire.Dispatch(filersvc.NewServerBackend(impl)),
-		filerstream.Handler(filersvc.NewStreamServer(impl)))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = srv.Close() })
-	port := srv.Addr().(*net.TCPAddr).Port
-	return pb.ServerAddress(fmt.Sprintf("127.0.0.1:1.%d", port))
-}
-
-func newRemoteCacheTestServer(filerAddr pb.ServerAddress) *S3ApiServer {
+	filerAddr, dialOpt, _ := StartTestFiler(t, impl)
 	return &S3ApiServer{
 		option: &S3ApiServerOption{
 			Filers:         []pb.ServerAddress{filerAddr},
 			BucketsPath:    "/buckets",
-			GrpcDialOption: pb.DialOption{},
+			GrpcDialOption: dialOpt,
 		},
 	}
 }
@@ -545,13 +527,18 @@ func remoteOnlyEntry(name string, size int64) *filer_pb.Entry {
 // within its bound (so the handler emits 503 + Retry-After) instead of blocking
 // on the raw request context until the client gives up.
 func TestCacheRemoteObjectForStreamingTimeout(t *testing.T) {
-	filerAddr := startFakeCacheFiler(t, &fakeCacheFiler{
+	// Unary ZAP handlers outlive the client deadline. Release the fake when
+	// the test ends so the server does not leave a blocked handler behind.
+	stall, release := context.WithTimeout(t.Context(), 6*time.Second)
+	defer release()
+	var reached atomic.Bool
+	s3a := newRemoteCacheTestServer(t, &fakeCacheFiler{
 		cache: func(ctx context.Context, req *filer_pb.CacheRemoteObjectToLocalClusterRequest) (*filer_pb.CacheRemoteObjectToLocalClusterResponse, error) {
-			<-ctx.Done() // never finishes within the bound
-			return nil, ctx.Err()
+			reached.Store(true)
+			<-stall.Done()
+			return nil, stall.Err()
 		},
 	})
-	s3a := newRemoteCacheTestServer(filerAddr)
 
 	const shortTimeout = 200 * time.Millisecond
 	defer func(prev int64) { atomic.StoreInt64(&remoteCacheStreamingTimeoutNS, prev) }(atomic.LoadInt64(&remoteCacheStreamingTimeoutNS))
@@ -562,6 +549,7 @@ func TestCacheRemoteObjectForStreamingTimeout(t *testing.T) {
 	got := s3a.cacheRemoteObjectForStreaming(r, remoteOnlyEntry("large.bin", 1<<30), "mybucket", "large.bin", "")
 	elapsed := time.Since(start)
 
+	assert.True(t, reached.Load(), "cache request must reach the filer")
 	assert.Nil(t, got, "uncached object must return nil so the caller maps to 503")
 	assert.GreaterOrEqual(t, elapsed, shortTimeout/2, "must wait on the bounded timeout, not return early on a setup error")
 	assert.Less(t, elapsed, 5*time.Second, "must not block on the full download")
@@ -571,7 +559,7 @@ func TestCacheRemoteObjectForStreamingTimeout(t *testing.T) {
 // TestCacheRemoteObjectForStreamingCached confirms that once the filer reports
 // local chunks, the streaming path returns the cached entry to stream from.
 func TestCacheRemoteObjectForStreamingCached(t *testing.T) {
-	filerAddr := startFakeCacheFiler(t, &fakeCacheFiler{
+	s3a := newRemoteCacheTestServer(t, &fakeCacheFiler{
 		cache: func(ctx context.Context, req *filer_pb.CacheRemoteObjectToLocalClusterRequest) (*filer_pb.CacheRemoteObjectToLocalClusterResponse, error) {
 			return &filer_pb.CacheRemoteObjectToLocalClusterResponse{
 				Entry: &filer_pb.Entry{
@@ -581,7 +569,6 @@ func TestCacheRemoteObjectForStreamingCached(t *testing.T) {
 			}, nil
 		},
 	})
-	s3a := newRemoteCacheTestServer(filerAddr)
 
 	r := httptest.NewRequest(http.MethodGet, "/mybucket/obj.bin", nil)
 	got := s3a.cacheRemoteObjectForStreaming(r, remoteOnlyEntry("obj.bin", 100), "mybucket", "obj.bin", "")
