@@ -165,7 +165,8 @@ func TestRotation(t *testing.T) {
 			check(t, err)
 			first, err := inventory(root)
 			check(t, err)
-			r := report{Version: 1, Node: 1, Volumes: []volume{readVolume(root, 1, first[1], make([]row, 1))}}
+			buf := make([]row, 1)
+			r := report{Version: 1, Node: 1, Volumes: []volume{readVolume(root, 1, first[1], &buf)}}
 			if r.Volumes[0].Status != "stable" {
 				t.Fatal("invalid fixture")
 			}
@@ -286,15 +287,15 @@ func TestExtentAndDeleteSemantics(t *testing.T) {
 	f := files{index: stamp{size: int64(b.Len())}, data: stamp{size: end}}
 	buf := make([]row, len(records))
 	var v volume
-	if reason := fold(bytes.NewReader(b.Bytes()), f, buf, &v); reason != "" || v.Live != 1 || v.Bytes != 9 {
+	if reason := fold(bytes.NewReader(b.Bytes()), f, &buf, &v); reason != "" || v.Live != 1 || v.Bytes != 9 {
 		t.Fatal("incorrect 64-bit extent or delete replay", reason)
 	}
 	f.data.size--
-	if reason := fold(bytes.NewReader(b.Bytes()), f, buf, &volume{}); reason != "truncated_tail" {
+	if reason := fold(bytes.NewReader(b.Bytes()), f, &buf, &volume{}); reason != "truncated_tail" {
 		t.Fatal("missing final padded byte", reason)
 	}
 	f.data.size = end
-	if reason := fold(bytes.NewReader(b.Bytes()[:16]), f, buf, &volume{}); reason != "index_short_read" {
+	if reason := fold(bytes.NewReader(b.Bytes()[:16]), f, &buf, &volume{}); reason != "index_short_read" {
 		t.Fatal("undetected partial read", reason)
 	}
 }

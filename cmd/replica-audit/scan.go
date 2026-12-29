@@ -171,8 +171,8 @@ type row struct {
 
 // Replay the same delete predicate as storage.doLoading. The latest record
 // for each ID wins. Offset and log order never enter the canonical digest.
-func fold(file io.ReaderAt, f files, buf []row, v *volume) string {
-	rows := buf[:0]
+func fold(file io.ReaderAt, f files, buf *[]row, v *volume) string {
+	rows := (*buf)[:0]
 	var data [12]byte
 	count := int(f.index.size / types.NeedleMapEntrySize)
 	if count > cap(rows) {
@@ -209,14 +209,20 @@ func fold(file io.ReaderAt, f files, buf []row, v *volume) string {
 	h := sha256.New()
 	// Bind the local namespace to the evidence without exposing its name.
 	h.Write([]byte("s3-live-v1\x00" + f.base + "\x00"))
+	*buf = rows[:0]
 	for i, x := range rows {
-		if x.size.IsDeleted() || (i+1 < len(rows) && x.id == rows[i+1].id) {
+		if i+1 < len(rows) && x.id == rows[i+1].id {
+			continue
+		}
+		// Keep explicit latest deletions for the private pair classifier.
+		// They never enter a live digest or a sorted lookup comparison.
+		*buf = append(*buf, x)
+		if x.size.IsDeleted() {
 			continue
 		}
 		binary.BigEndian.PutUint64(data[:8], uint64(x.id))
 		binary.BigEndian.PutUint32(data[8:], uint32(x.size))
 		h.Write(data[:])
-		rows[v.Live] = x
 		v.Live++
 		v.Bytes += uint64(x.size)
 	}
@@ -243,6 +249,11 @@ func checkSorted(file io.ReaderAt, f files, live []row) string {
 	var prev types.NeedleId
 	var seen int64
 	var n int
+	skipDeleted := func() {
+		for n < len(live) && live[n].size.IsDeleted() {
+			n++
+		}
+	}
 	var reason string
 	err := idx.WalkIndexFile(io.NewSectionReader(file, 0, f.sorted.size), 0, func(id types.NeedleId, off types.Offset, size types.Size) error {
 		if seen > 0 && id <= prev {
@@ -260,6 +271,7 @@ func checkSorted(file io.ReaderAt, f files, live []row) string {
 		if size.IsTombstone() {
 			return nil
 		}
+		skipDeleted()
 		if n >= len(live) || live[n] != (row{id, off, size}) {
 			reason = mismatch
 			return errScan
@@ -267,6 +279,7 @@ func checkSorted(file io.ReaderAt, f files, live []row) string {
 		n++
 		return nil
 	})
+	skipDeleted()
 	switch {
 	case reason != "":
 		return reason
@@ -279,7 +292,7 @@ func checkSorted(file io.ReaderAt, f files, live []row) string {
 	}
 }
 
-func readVolume(root *os.Root, id uint32, f files, buf []row) volume {
+func readVolume(root *os.Root, id uint32, f files, buf *[]row) volume {
 	invalid := func(reason string) volume { return volume{ID: id, Status: "unsupported", Reason: reason} }
 	unstable := volume{ID: id, Status: "unstable"}
 	switch {
@@ -341,7 +354,7 @@ func readVolume(root *os.Root, id uint32, f files, buf []row) volume {
 			return unstable
 		}
 		defer table.Close()
-		reason = checkSorted(table, f, buf[:v.Live])
+		reason = checkSorted(table, f, *buf)
 		if !unchanged(table, f.sorted) {
 			return unstable
 		}
@@ -356,6 +369,10 @@ func readVolume(root *os.Root, id uint32, f files, buf []row) volume {
 }
 
 func scan(path string, node int) (report, error) {
+	return scanWith(path, node, nil)
+}
+
+func scanWith(path string, node int, visit func(volume, string, []row) error) (report, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return report{}, errScan
@@ -382,7 +399,13 @@ func scan(path string, node int) (report, error) {
 	slices.SortFunc(r.Volumes, func(a, b volume) int { return cmp.Compare(a.ID, b.ID) })
 	buf := make([]row, capacity)
 	for i, v := range r.Volumes {
-		r.Volumes[i] = readVolume(root, v.ID, first[v.ID], buf)
+		f := first[v.ID]
+		r.Volumes[i] = readVolume(root, v.ID, f, &buf)
+		if visit != nil {
+			if err := visit(r.Volumes[i], f.base, buf); err != nil {
+				return report{}, err
+			}
+		}
 	}
 	return finish(root, path, opened, first, r)
 }

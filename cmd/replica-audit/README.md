@@ -112,3 +112,54 @@ disagree. The latter includes equal timestamps. Both remain unsupported.
 Malformed or unreadable tables are also unsupported. A changed table
 invalidates the observation as unstable. A diagnostic is never an instruction
 to regenerate, delete or promote a copy.
+
+## Private three-host classification
+
+The optional `stream` and `classify` modes distinguish live, explicitly deleted
+and absent entries without transferring raw IDs, sizes or collection names.
+Only use on trusted operators' Linux processes over private authenticated
+binary channels. A trusted controller must connect all four processes
+concurrently. Use a fresh random 32-byte session from the operating system
+for each comparison. Supply identical bytes to **each** stdin by pipe or
+socket and close the write end immediately. Never use arguments, environment
+variables, logs, temp files, or a terminal for session bytes or binary output.
+
+1. On each host, run `replica-audit stream -node N -dir DIR -expect V`.
+   Assign a different N from 1 through 3. V is the expected global number
+   of distinct volumes. Forward each stdout directly through its own pipe.
+2. Run `replica-audit classify -expect V` with the three producer outputs
+   as inherited descriptors 3 (node 1), 4 (node 2), and 5 (node 3).
+   Keep stderr separate. Close unused pipe ends. Enforce a controller
+   deadline and cancel all peers if any producer fails or a pipe stalls.
+3. Require successful producer exits and a complete classifier response.
+   No counts are released before all three stream trailers and EOFs verify.
+   Exit 0 means matching live metadata. Exit 1 indicates a live difference.
+   Exit 2 means invalid input, topology, session, incomplete evidence or I/O
+   failure. Discard output from any failed round.
+
+Default policy requires all copies to be stable and supported. To exclude a
+known set of older/equal sorted-table disagreements, pass `-expect-stale K`
+to all four processes. K must equal the number of distinct affected volumes.
+Only stable `sorted_stale_mismatch` can be excluded. Other unsupported or
+changed copies invalidate the round. An excluded pair contributes to
+`Unsupported` and `UnsupportedIDs` with **no** classification counts. Exit 3
+signals this partial result, even if `Different` is nonzero. Check the exact
+numeric exclusions against the independent inventory. A count alone cannot
+prove the same affected set.
+
+For each verified volume, A and B are node numbers in ascending order.
+`LiveDeleted` means live on A and explicitly deleted on B, while
+`AbsentLive` means absent on A and live on B. `EqualLive` and `ConflictSize`
+compare sizes for shared live IDs. Tombstone-only differences do not change
+the live comparison. Absence cannot distinguish a discarded tombstone from
+a key never written. This tool cannot establish data equality or authority.
+
+The binary protocol uses per-session HMAC-SHA-256, with separate 128-bit
+tags for volume identity, ID and live size. A reserved zero size tag marks
+an explicit deletion. A full stream MAC binds each ordered sequence to its
+node slot and expected counts. The MAC cannot attest who ran a producer.
+The channels carry sensitive ephemeral metadata and must stay private.
+Producers reuse a 32 MiB token buffer alongside the row buffer. The consumer
+merges three ordered streams with bounded buffers and holds only aggregate
+volume results. Each latest index state costs 32 wire bytes plus framing.
+No object contents or persistent per-key evidence are produced.

@@ -196,6 +196,9 @@ func run(args []string, w io.Writer) int {
 }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "stream" || os.Args[1] == "classify") {
+		os.Exit(privateMode(os.Args[1:]))
+	}
 	code := run(os.Args[1:], os.Stdout)
 	if code == 2 {
 		fmt.Fprintln(os.Stderr, "invalid inventory, input or I/O error. Use scan -node 1|2|3 -dir DIR or compare -expect N REPORT1 REPORT2 REPORT3")
