@@ -182,6 +182,12 @@ type ObjectStore interface {
 	ListParts(ctx context.Context, bucket, key, uploadID string, marker, maxParts uint32) (ListPartsResult, error)
 }
 
+// MultipartCreateStore is an optional capability. Implementations must test
+// absence and publish the completed object in one authoritative transaction.
+type MultipartCreateStore interface {
+	CompleteMultipartUploadIfAbsent(ctx context.Context, bucket, key, uploadID string, parts []CompletedPart) (PutResult, error)
+}
+
 // ServerOption configures the ZAP object service dispatcher.
 type ServerOption func(*serverConfig)
 
@@ -547,6 +553,14 @@ func (h handler) UploadPart(capBytes, req []byte) ([]byte, error) {
 }
 
 func (h handler) CompleteMultipartUpload(capBytes, req []byte) ([]byte, error) {
+	return h.completeMultipartUpload(capBytes, req, false)
+}
+
+func (h handler) CompleteMultipartUploadIfAbsent(capBytes, req []byte) ([]byte, error) {
+	return h.completeMultipartUpload(capBytes, req, true)
+}
+
+func (h handler) completeMultipartUpload(capBytes, req []byte, ifAbsent bool) ([]byte, error) {
 	v, err := objectwire.WrapCompleteMultipartUploadRequest(req)
 	if err != nil {
 		return nil, Errorf(ErrInvalidArgument, "decode CompleteMultipartUploadRequest: %v", err)
@@ -555,6 +569,14 @@ func (h handler) CompleteMultipartUpload(capBytes, req []byte) ([]byte, error) {
 	if _, err := h.authorize(ctx, capBytes, ActionWrite, v.Bucket(), v.Key()); err != nil {
 		return nil, err
 	}
+	complete := h.store.CompleteMultipartUpload
+	if ifAbsent {
+		creator, ok := h.store.(MultipartCreateStore)
+		if !ok {
+			return nil, Errorf(ErrNotImplemented, "atomic multipart create unavailable")
+		}
+		complete = creator.CompleteMultipartUploadIfAbsent
+	}
 	pl := v.Parts()
 	parts := make([]CompletedPart, 0, pl.Length())
 	pl.Each(func(_ int, elem zap.Object) bool {
@@ -562,7 +584,7 @@ func (h handler) CompleteMultipartUpload(capBytes, req []byte) ([]byte, error) {
 		parts = append(parts, CompletedPart{PartNumber: p.PartNumber(), ETag: p.Etag()})
 		return true
 	})
-	res, err := h.store.CompleteMultipartUpload(ctx, v.Bucket(), v.Key(), v.UploadId(), parts)
+	res, err := complete(ctx, v.Bucket(), v.Key(), v.UploadId(), parts)
 	if err != nil {
 		return nil, err
 	}
@@ -1281,6 +1303,17 @@ func (c *Client) UploadPart(bucket, key, uploadID string, partNumber uint32, dat
 }
 
 func (c *Client) CompleteMultipartUpload(bucket, key, uploadID string, parts []CompletedPart) (PutResult, error) {
+	return c.completeMultipartUpload(bucket, key, uploadID, parts, false)
+}
+
+// CompleteMultipartUploadIfAbsent returns ErrPreconditionFailed if the key
+// exists at publication. A peer without atomic completion returns an error.
+// Never downgrade to unconditional completion on an error.
+func (c *Client) CompleteMultipartUploadIfAbsent(bucket, key, uploadID string, parts []CompletedPart) (PutResult, error) {
+	return c.completeMultipartUpload(bucket, key, uploadID, parts, true)
+}
+
+func (c *Client) completeMultipartUpload(bucket, key, uploadID string, parts []CompletedPart, ifAbsent bool) (PutResult, error) {
 	wireParts := make([]objectwire.CompletedPartInput, 0, len(parts))
 	for _, p := range parts {
 		wireParts = append(wireParts, objectwire.CompletedPartInput{
@@ -1294,7 +1327,11 @@ func (c *Client) CompleteMultipartUpload(bucket, key, uploadID string, parts []C
 		UploadId: uploadID,
 		Parts:    wireParts,
 	})
-	_, body, err := c.rpc.CompleteMultipartUpload(req)
+	complete := c.rpc.CompleteMultipartUpload
+	if ifAbsent {
+		complete = c.rpc.CompleteMultipartUploadIfAbsent
+	}
+	_, body, err := complete(req)
 	if err != nil {
 		return PutResult{}, decodeRPCError(err)
 	}

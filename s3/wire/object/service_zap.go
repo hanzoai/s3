@@ -52,6 +52,9 @@ const (
 	HanzoS3ObjectAbortMultipartUploadOrdinal uint32 = 13
 	// ListParts: ListPartsRequest -> ListPartsResponse.
 	HanzoS3ObjectListPartsOrdinal uint32 = 14
+	// CompleteMultipartUploadIfAbsent uses the existing completion payloads.
+	// A distinct ordinal prevents an old peer ignoring a new precondition field.
+	HanzoS3ObjectCompleteMultipartUploadIfAbsentOrdinal uint32 = 15
 )
 
 // StatusError may be implemented by handler errors to specify the ZAP RPC
@@ -191,6 +194,12 @@ func (c *HanzoS3ObjectClient) CompleteMultipartUpload(req []byte) (rpc.Promise, 
 	return c.invoke(HanzoS3ObjectCompleteMultipartUploadOrdinal, "CompleteMultipartUpload", rpc.NoTarget, req)
 }
 
+// CompleteMultipartUploadIfAbsent publishes the upload only if the key is absent.
+// Never retry an unsupported method as ordinary completion.
+func (c *HanzoS3ObjectClient) CompleteMultipartUploadIfAbsent(req []byte) (rpc.Promise, []byte, error) {
+	return c.invoke(HanzoS3ObjectCompleteMultipartUploadIfAbsentOrdinal, "CompleteMultipartUploadIfAbsent", rpc.NoTarget, req)
+}
+
 func (c *HanzoS3ObjectClient) AbortMultipartUpload(req []byte) (rpc.Promise, []byte, error) {
 	return c.invoke(HanzoS3ObjectAbortMultipartUploadOrdinal, "AbortMultipartUpload", rpc.NoTarget, req)
 }
@@ -218,6 +227,11 @@ type HanzoS3ObjectHandler interface {
 	CompleteMultipartUpload(cap, req []byte) ([]byte, error)
 	AbortMultipartUpload(cap, req []byte) ([]byte, error)
 	ListParts(cap, req []byte) ([]byte, error)
+}
+
+// HanzoS3ObjectCreateOnlyHandler is optional for existing handler implementations.
+type HanzoS3ObjectCreateOnlyHandler interface {
+	CompleteMultipartUploadIfAbsent(cap, req []byte) ([]byte, error)
 }
 
 func dispatchCall(h HanzoS3ObjectHandler, call rpc.Call) (uint32, []byte) {
@@ -250,6 +264,12 @@ func dispatchCall(h HanzoS3ObjectHandler, call rpc.Call) (uint32, []byte) {
 		body, err = h.UploadPart(call.Cap, call.Payload)
 	case HanzoS3ObjectCompleteMultipartUploadOrdinal:
 		body, err = h.CompleteMultipartUpload(call.Cap, call.Payload)
+	case HanzoS3ObjectCompleteMultipartUploadIfAbsentOrdinal:
+		creator, ok := h.(HanzoS3ObjectCreateOnlyHandler)
+		if !ok {
+			return rpc.StatusNotFound, nil
+		}
+		body, err = creator.CompleteMultipartUploadIfAbsent(call.Cap, call.Payload)
 	case HanzoS3ObjectAbortMultipartUploadOrdinal:
 		body, err = h.AbortMultipartUpload(call.Cap, call.Payload)
 	case HanzoS3ObjectListPartsOrdinal:

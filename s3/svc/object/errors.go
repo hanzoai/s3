@@ -48,6 +48,7 @@ func (e *Error) Is(target error) bool {
 // Standard S3 error sentinels, matching the S3 error codes expected by
 // hanzo-cloud (internal/driver/s3) and standard S3 clients.
 var (
+	ErrNotImplemented             = &Error{Code: "NotImplemented", Status: 501, Message: "the requested operation is not supported"}
 	ErrNoSuchBucket               = &Error{Code: "NoSuchBucket", Status: rpc.StatusNotFound, Message: "the specified bucket does not exist"}
 	ErrBucketAlreadyExists        = &Error{Code: "BucketAlreadyExists", Status: 409, Message: "the requested bucket name is not available"}
 	ErrBucketAlreadyOwnedByYou    = &Error{Code: "BucketAlreadyOwnedByYou", Status: 409, Message: "your previous request to create the named bucket succeeded and you already own it"}

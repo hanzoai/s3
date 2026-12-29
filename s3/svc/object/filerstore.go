@@ -1488,26 +1488,31 @@ func buildPutWriteCondition(opts PutOptions) (*filer_pb.WriteCondition, bool) {
 
 func (f *FilerStore) execObjectTransaction(ctx context.Context, preferred pb.ServerAddress, normKey string, req *filer_pb.ObjectTransactionRequest) error {
 	return f.withFilerClientFailoverTrack(preferred, false, nil, func(client filer_pb.HanzoFilerClient) error {
-		resp, txErr := client.ObjectTransaction(ctx, req)
-		if txErr != nil {
-			return txErr
-		}
-		if resp != nil {
-			if resp.ErrorCode == filer_pb.FilerError_PRECONDITION_FAILED {
-				return Errorf(ErrPreconditionFailed, "conditional put precondition failed for %q", normKey)
-			}
-			if resp.ErrorCode != filer_pb.FilerError_OK {
-				if sentinel := filer_pb.FilerErrorToSentinel(resp.ErrorCode); sentinel != nil {
-					return fmt.Errorf("ObjectTransaction %s: %w", req.LockKey, sentinel)
-				}
-				return fmt.Errorf("ObjectTransaction %s: %w: %s", req.LockKey, errObjectTxnApplication, resp.Error)
-			}
-			if resp.Error != "" {
-				return fmt.Errorf("ObjectTransaction %s: %w: %s", req.LockKey, errObjectTxnApplication, resp.Error)
-			}
-		}
-		return nil
+		return applyObjectTransaction(ctx, client, normKey, req)
 	})
+}
+
+func applyObjectTransaction(ctx context.Context, client filer_pb.HanzoFilerClient, normKey string, req *filer_pb.ObjectTransactionRequest) error {
+	resp, txErr := client.ObjectTransaction(ctx, req)
+	if txErr != nil {
+		return txErr
+	}
+	if resp == nil {
+		return fmt.Errorf("ObjectTransaction %s: %w: missing acknowledgement", req.LockKey, errObjectTxnApplication)
+	}
+	if resp.ErrorCode == filer_pb.FilerError_PRECONDITION_FAILED {
+		return Errorf(ErrPreconditionFailed, "conditional put precondition failed for %q", normKey)
+	}
+	if resp.ErrorCode != filer_pb.FilerError_OK {
+		if sentinel := filer_pb.FilerErrorToSentinel(resp.ErrorCode); sentinel != nil {
+			return fmt.Errorf("ObjectTransaction %s: %w", req.LockKey, sentinel)
+		}
+		return fmt.Errorf("ObjectTransaction %s: %w: %s", req.LockKey, errObjectTxnApplication, resp.Error)
+	}
+	if resp.Error != "" {
+		return fmt.Errorf("ObjectTransaction %s: %w: %s", req.LockKey, errObjectTxnApplication, resp.Error)
+	}
+	return nil
 }
 
 // --- Put / Delete ---
@@ -2214,6 +2219,16 @@ func (f *FilerStore) ListParts(ctx context.Context, bucket, key, uploadID string
 }
 
 func (f *FilerStore) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadID string, parts []CompletedPart) (PutResult, error) {
+	return f.completeMultipartUpload(ctx, bucket, key, uploadID, parts, false)
+}
+
+// CompleteMultipartUploadIfAbsent enforces If-None-Match: * at the final
+// metadata mutation. A collision leaves the losing upload available to abort.
+func (f *FilerStore) CompleteMultipartUploadIfAbsent(ctx context.Context, bucket, key, uploadID string, parts []CompletedPart) (PutResult, error) {
+	return f.completeMultipartUpload(ctx, bucket, key, uploadID, parts, true)
+}
+
+func (f *FilerStore) completeMultipartUpload(ctx context.Context, bucket, key, uploadID string, parts []CompletedPart, ifAbsent bool) (PutResult, error) {
 	if err := f.requireBucket(ctx, bucket); err != nil {
 		return PutResult{}, err
 	}
@@ -2351,18 +2366,32 @@ func (f *FilerStore) CompleteMultipartUpload(ctx context.Context, bucket, key, u
 	keyMu := f.keyLock(bucket, normKey)
 	keyMu.Lock()
 	owner := f.routableWriteOwner(bucket, normKey)
-	preferred := f.preferredOwnerForKey(bucket, normKey)
-	if owner != "" || f.hasMultipleFilers() {
-		filePath := f.objectFullPath(bucket, normKey)
-		err = f.execObjectTransaction(ctx, preferred, normKey, &filer_pb.ObjectTransactionRequest{
-			LockKey:  filePath,
+	if ifAbsent || owner != "" || f.hasMultipleFilers() {
+		txn := &filer_pb.ObjectTransactionRequest{
+			LockKey:  f.objectFullPath(bucket, normKey),
 			RouteKey: f.objectRouteKey(bucket, normKey),
 			Mutations: []*filer_pb.ObjectMutation{{
 				Type:      filer_pb.ObjectMutation_PUT,
 				Directory: dir,
 				Entry:     finalEntry,
 			}},
-		})
+		}
+		if ifAbsent {
+			txn.Condition = &filer_pb.WriteCondition{Clauses: []*filer_pb.WriteCondition_Clause{{
+				Kind: filer_pb.WriteCondition_IF_NOT_EXISTS,
+			}}}
+		}
+		switch {
+		case ifAbsent && owner != "":
+			// A stale replica must never substitute for the authoritative owner.
+			err = f.callFilerAddr(owner, false, func(client filer_pb.HanzoFilerClient) error {
+				return applyObjectTransaction(ctx, client, normKey, txn)
+			})
+		case ifAbsent && f.hasMultipleFilers():
+			err = Errorf(ErrNotImplemented, "atomic multipart create requires a write owner")
+		default:
+			err = f.execObjectTransaction(ctx, f.preferredOwnerForKey(bucket, normKey), normKey, txn)
+		}
 	} else {
 		err = f.WithFilerClient(false, func(client filer_pb.HanzoFilerClient) error {
 			return filer_pb.CreateEntry(ctx, client, &filer_pb.CreateEntryRequest{
