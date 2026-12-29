@@ -21,7 +21,7 @@ images:
   - name: s3
     context: .
     dockerfile: Dockerfile
-    repo: ghcr.io/hanzoai/s3
+    repo: oci.hanzo.ai/hanzoai/s3
     platforms: [linux/amd64, linux/arm64]
 
 # The gate, and its SCOPE is the considered part, not laziness: a full
@@ -36,5 +36,7 @@ test:
   - name: build
     run: |
       set -e
-      go vet ./s3/s3api/... ./s3/server/... ./s3/command/...
-      go test -count=1 ./s3/s3api/... ./s3/server/... ./s3/command/... ./s3/filer/...
+      go vet ./s3/s3api/... ./s3/server/... ./s3/command/... ./s3/svc/object ./s3/wire/object ./s3/util/version
+      go test -count=1 ./s3/s3api/... ./s3/server/... ./s3/command/... ./s3/filer/... ./s3/svc/object ./s3/wire/object ./s3/util/version
+      export S3_TEST_BUILD_VERSION=1.2.3 S3_TEST_BUILD_REVISION=0123456789abcdef0123456789abcdef01234567
+      go test -count=1 -ldflags "-X hanzo.ai/s3/s3/util/version.COMMIT=${S3_TEST_BUILD_REVISION} -X hanzo.ai/s3/s3/util/version.releaseVersion=${S3_TEST_BUILD_VERSION}" ./s3/util/version

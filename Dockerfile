@@ -20,6 +20,8 @@ RUN --mount=type=secret,id=gh_token \
 COPY . .
 ARG VERSION=dev
 ARG COMMIT=unknown
+ARG REVISION=${COMMIT}
+ARG GIT_VERSION
 RUN --mount=type=secret,id=gh_token \
     --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
@@ -29,7 +31,7 @@ RUN --mount=type=secret,id=gh_token \
              GIT_CONFIG_VALUE_0="https://github.com/"; \
     fi; \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
-      -ldflags "-s -w -X hanzo.ai/s3/s3/util/version.COMMIT=${COMMIT}" \
+      -ldflags "-s -w -X hanzo.ai/s3/s3/util/version.COMMIT=${REVISION} -X hanzo.ai/s3/s3/util/version.releaseVersion=${GIT_VERSION}" \
       -o /out/s3 ./s3
 
 # One directory in an empty image: the static binary and the data directory it
@@ -39,6 +41,9 @@ FROM alpine:3.22 AS root
 RUN apk add --no-cache ca-certificates tzdata && mkdir -p /data && chown 65532:65532 /data
 
 FROM scratch
+ARG COMMIT=unknown
+ARG REVISION=${COMMIT}
+LABEL org.opencontainers.image.revision="${REVISION}"
 LABEL org.opencontainers.image.title="Hanzo S3" \
       org.opencontainers.image.description="S3-compatible object storage (Hanzo engine)" \
       org.opencontainers.image.source="https://github.com/hanzoai/s3" \

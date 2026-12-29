@@ -20,9 +20,14 @@ var (
 	VERSION_NUMBER = fmt.Sprintf("%d.%d.%d", MAJOR_VERSION, MINOR_VERSION, PATCH_VERSION)
 	VERSION        = util.SizeLimit + " " + VERSION_NUMBER
 	COMMIT         = ""
+	releaseVersion = "" // Factory supplies the image tag without its leading v.
 )
 
 func init() {
+	if releaseVersion != "" {
+		VERSION_NUMBER = releaseVersion
+		VERSION = util.SizeLimit + " " + releaseVersion
+	}
 	// Set version info in stats for Prometheus metrics
 	stats.SetVersionInfo(VERSION_NUMBER, COMMIT, util.SizeLimit)
 }
