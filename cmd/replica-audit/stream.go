@@ -13,6 +13,8 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 var (
@@ -22,7 +24,34 @@ var (
 )
 
 type session [32]byte
-type contract struct{ total, stale int }
+type contract struct {
+	total, stale int
+	only         []uint32
+}
+
+// The canonical representation has at most ten decimal digits and a
+// separator per volume. Reject empty and repeated options rather than
+// falling back to a whole-directory scan.
+func (c *contract) selectIDs(text string) error {
+	if c.only != nil || len(text) == 0 || len(text) > 11*maxVolumes-1 {
+		return errLayout
+	}
+	var prev uint32
+	for part := range strings.SplitSeq(text, ",") {
+		n, err := strconv.ParseUint(part, 10, 32)
+		if err != nil || strconv.FormatUint(n, 10) != part || uint32(n) <= prev || len(c.only) >= maxVolumes {
+			return errLayout
+		}
+		prev = uint32(n)
+		c.only = append(c.only, prev)
+	}
+	return nil
+}
+
+func (c contract) valid() bool {
+	return c.total > 0 && c.total <= maxVolumes && c.stale >= 0 && c.stale < c.total &&
+		(c.only == nil || (len(c.only) == c.total && c.stale == 0))
+}
 
 func (c contract) allowed(v volume) bool {
 	return v.Status == "stable" || (c.stale > 0 && v.Status == "unsupported" && v.Reason == "sorted_stale_mismatch")
@@ -56,6 +85,15 @@ func (s *session) header(node int, expect contract) []byte {
 	binary.BigEndian.PutUint32(b[4:], uint32(expect.total))
 	binary.BigEndian.PutUint32(b[8:], uint32(expect.stale))
 	h.Write(b[:])
+	// Preserve the whole-inventory wire contract byte for byte. Selection
+	// binds the complete ordered set, even on hosts with no selected files.
+	if expect.only != nil {
+		h.Write([]byte("/only"))
+		for _, id := range expect.only {
+			binary.BigEndian.PutUint32(b[:4], id)
+			h.Write(b[:4])
+		}
+	}
 	return h.Sum(nil)
 }
 func (s *session) mac(header []byte) hash.Hash {
@@ -127,6 +165,9 @@ func (s *session) frame(w io.Writer, v volume, base string, rows []row, buf []to
 }
 
 func (s *session) stream(dir string, node int, expect contract, out io.Writer) error {
+	if !expect.valid() {
+		return errLayout
+	}
 	header := s.header(node, expect)
 	if _, err := out.Write(header); err != nil {
 		return errWire
@@ -135,7 +176,7 @@ func (s *session) stream(dir string, node int, expect contract, out io.Writer) e
 	w := bufio.NewWriterSize(io.MultiWriter(out, mac), 64<<10)
 	buf := make([]token, maxRows)
 	count := 0
-	report, err := scanWith(dir, node, func(v volume, base string, rows []row) error {
+	report, err := scanWith(dir, node, expect.only, func(v volume, base string, rows []row) error {
 		count++
 		if count > expect.total {
 			return errLayout
@@ -165,15 +206,16 @@ func (s *session) stream(dir string, node int, expect contract, out io.Writer) e
 }
 
 type source struct {
-	node      int
-	raw       *bufio.Reader
-	mac       hash.Hash
-	r         io.Reader
-	id, left  uint32
-	namespace [16]byte
-	current   token
-	has       bool
-	stale     bool
+	allowEmpty bool
+	node       int
+	raw        *bufio.Reader
+	mac        hash.Hash
+	r          io.Reader
+	id, left   uint32
+	namespace  [16]byte
+	current    token
+	has        bool
+	stale      bool
 }
 
 func matches(r io.Reader, want []byte) bool {
@@ -189,7 +231,7 @@ func (s *session) open(in io.Reader, node int, expect contract) (*source, error)
 	}
 	raw := bufio.NewReaderSize(in, 64<<10)
 	mac := s.mac(header)
-	src := &source{node: node, raw: raw, mac: mac, r: io.TeeReader(raw, mac)}
+	src := &source{node: node, raw: raw, mac: mac, r: io.TeeReader(raw, mac), allowEmpty: expect.only != nil}
 	return src, src.advance()
 }
 
@@ -200,7 +242,7 @@ func (src *source) advance() error {
 	}
 	id := binary.BigEndian.Uint32(b[:])
 	if id == 0 {
-		if src.id == 0 || !matches(src.raw, src.mac.Sum(nil)) || !atEOF(src.raw) {
+		if (src.id == 0 && !src.allowEmpty) || !matches(src.raw, src.mac.Sum(nil)) || !atEOF(src.raw) {
 			return errWire
 		}
 		src.id = 0

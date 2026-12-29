@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -42,7 +43,7 @@ func streamAll(t *testing.T, key session, dirs [3]string) (all [3][]byte) {
 	t.Helper()
 	for i, dir := range dirs {
 		var b bytes.Buffer
-		check(t, key.stream(dir, i+1, contract{3, 0}, &b))
+		check(t, key.stream(dir, i+1, contract{total: 3, stale: 0}, &b))
 		all[i] = b.Bytes()
 	}
 	return
@@ -68,7 +69,7 @@ func TestStream(t *testing.T) {
 	s := fresh(t)
 	dirs := directories(t)
 	all := streamAll(t, s, dirs)
-	got, err := s.classify(readers(all), contract{3, 0})
+	got, err := s.classify(readers(all), contract{total: 3, stale: 0})
 	check(t, err)
 	verify(t, got)
 	other := fresh(t)
@@ -107,7 +108,7 @@ func TestStream(t *testing.T) {
 			case "huge":
 				x[2][36] = 255
 			}
-			if partial, err := s.classify(readers(x), contract{n, 0}); err == nil || len(partial.Volumes) > 0 {
+			if partial, err := s.classify(readers(x), contract{total: n, stale: 0}); err == nil || len(partial.Volumes) > 0 {
 				t.Fatal("accepted invalid input or released partial evidence")
 			}
 		})
@@ -135,7 +136,7 @@ func TestStreamCoverage(t *testing.T) {
 					check(t, os.Rename(filepath.Join(dirs[2], secret+"2"+suffix), filepath.Join(dirs[2], "other_2"+suffix)))
 				}
 			}
-			if _, err := s.classify(readers(streamAll(t, s, dirs)), contract{3, 0}); !errors.Is(err, errLayout) {
+			if _, err := s.classify(readers(streamAll(t, s, dirs)), contract{total: 3, stale: 0}); !errors.Is(err, errLayout) {
 				t.Fatal("bad coverage accepted", err)
 			}
 		})
@@ -164,11 +165,11 @@ func TestNoFinalProofOnChange(t *testing.T) {
 	}
 	base := fixture(t, dir, 1, rows...)
 	w := &callbackWriter{change: func() { check(t, os.Truncate(base+".idx", 0)) }}
-	if err := s.stream(dir, 1, contract{3, 0}, w); !errors.Is(err, errScan) || w.change != nil {
+	if err := s.stream(dir, 1, contract{total: 3, stale: 0}, w); !errors.Is(err, errScan) || w.change != nil {
 		t.Fatal("concurrent change missed")
 	}
 	put(t, base+".sdx", []byte{1})
-	if err := s.stream(dir, 1, contract{3, 0}, io.Discard); !errors.Is(err, errScan) {
+	if err := s.stream(dir, 1, contract{total: 3, stale: 0}, io.Discard); !errors.Is(err, errScan) {
 		t.Fatal("unsupported input accepted")
 	}
 }
@@ -196,18 +197,18 @@ func TestStaleException(t *testing.T) {
 	put(t, path, nil)
 	past := time.Unix(123, 0)
 	check(t, os.Chtimes(path, past, past))
-	if err := key.stream(dirs[0], 1, contract{3, 0}, io.Discard); !errors.Is(err, errScan) {
+	if err := key.stream(dirs[0], 1, contract{total: 3, stale: 0}, io.Discard); !errors.Is(err, errScan) {
 		t.Fatal("missing opt-in")
 	}
 	for _, n := range []int{1, 2} {
-		c := contract{3, n}
+		c := contract{total: 3, stale: n}
 		var all [3][]byte
 		for i, d := range dirs {
 			var b bytes.Buffer
 			check(t, key.stream(d, i+1, c, &b))
 			all[i] = b.Bytes()
 		}
-		if _, err := key.classify(readers(all), contract{3, 0}); err == nil {
+		if _, err := key.classify(readers(all), contract{total: 3, stale: 0}); err == nil {
 			t.Fatal("incompatible expectation")
 		}
 		got, err := key.classify(readers(all), c)
@@ -224,7 +225,7 @@ func TestStaleException(t *testing.T) {
 	}
 	future := time.Now().Add(time.Hour)
 	check(t, os.Chtimes(path, future, future))
-	if err := key.stream(dirs[0], 1, contract{3, 1}, io.Discard); !errors.Is(err, errScan) {
+	if err := key.stream(dirs[0], 1, contract{total: 3, stale: 1}, io.Discard); !errors.Is(err, errScan) {
 		t.Fatal("newer disagreement accepted")
 	}
 }
@@ -237,6 +238,11 @@ func TestPipeHelper(t *testing.T) {
 	os.Exit(privateMode(os.Args[3:]))
 }
 func TestThreePipes(t *testing.T) {
+	t.Run("whole", func(t *testing.T) { exercisePipes(t, false) })
+	t.Run("selected", func(t *testing.T) { exercisePipes(t, true) })
+}
+
+func exercisePipes(t *testing.T, selected bool) {
 	dirs := directories(t)
 	// Exceed both a frame buffer and the usual OS pipe capacity. Ensure
 	// the reader can advance hosts that hold different subsets of IDs.
@@ -252,6 +258,9 @@ func TestThreePipes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := func(args ...string) *exec.Cmd {
+		if selected {
+			args = append(args, "-only", "1,2,3,4")
+		}
 		c := exec.CommandContext(ctx, executable, append([]string{"-test.run=^TestPipeHelper$", "--"}, args...)...)
 		c.Env = []string{"GOMAXPROCS=1"}
 		c.Stdin = bytes.NewReader(key[:])
@@ -280,6 +289,9 @@ func TestThreePipes(t *testing.T) {
 	}
 	var got classification
 	check(t, json.Unmarshal(raw, &got))
+	if got.Partial != selected || (got.Coverage == "selected_only") != selected {
+		t.Fatal("incorrect coverage")
+	}
 	if len(got.Volumes) != 4 || got.Volumes[3] != (counts{ID: 4, A: 1, B: 3, EqualLive: 8192}) {
 		t.Fatal("incorrect large pair")
 	}
@@ -289,5 +301,128 @@ func TestThreePipes(t *testing.T) {
 	verify(t, got)
 	if bytes.Contains(raw, key[:]) || bytes.Contains(raw, []byte(secret)) || bytes.Contains(raw, []byte("9384398291")) {
 		t.Fatal("private data in output")
+	}
+}
+
+func TestSelectionContract(t *testing.T) {
+	for _, input := range []string{"", "0", "01", "2,1", "2,2", "-1", "+1", "1, 2", "1,,2", ",1", "2,", "4294967296", "1.0", "1\n2", strings.Repeat("1,", maxVolumes*6)} {
+		var c contract
+		if c.selectIDs(input) == nil {
+			t.Fatal("invalid selector accepted")
+		}
+	}
+	c := contract{total: 2}
+	check(t, c.selectIDs("1,4294967295"))
+	if !c.valid() || c.selectIDs("2") == nil {
+		t.Fatal("invalid repeated selection")
+	}
+	c.total = 3
+	if c.valid() {
+		t.Fatal("wrong selection size")
+	}
+	c.total = 2
+	c.stale = 1
+	if c.valid() {
+		t.Fatal("stale override with selection")
+	}
+	var b strings.Builder
+	for i := 1; i <= maxVolumes; i++ {
+		if i != 1 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(i))
+	}
+	max := contract{total: maxVolumes}
+	check(t, max.selectIDs(b.String()))
+	if !max.valid() {
+		t.Fatal("maximum rejected")
+	}
+	var tooMany contract
+	if tooMany.selectIDs(b.String()+",8193") == nil {
+		t.Fatal("too many selected")
+	}
+}
+
+func TestSelectionCoverage(t *testing.T) {
+	dirs := directories(t)
+	s := fresh(t)
+	makeStreams := func(c contract) (all [3][]byte) {
+		for i, d := range dirs {
+			var b bytes.Buffer
+			check(t, s.stream(d, i+1, c, &b))
+			all[i] = b.Bytes()
+		}
+		return
+	}
+	full := contract{total: 3}
+	selected := contract{total: 3, only: []uint32{1, 2, 3}}
+	if _, err := s.classify(readers(makeStreams(full)), selected); err == nil {
+		t.Fatal("whole streams accepted as selection")
+	}
+	if _, err := s.classify(readers(makeStreams(selected)), full); err == nil {
+		t.Fatal("selection accepted as whole")
+	}
+	c := contract{total: 1, only: []uint32{1}}
+	all := makeStreams(c)
+	if len(all[2]) != 32+4+32 {
+		t.Fatal("nonselected state emitted by third node")
+	}
+	r, err := s.classify(readers(all), c)
+	check(t, err)
+	if r.Total != 1 || !r.Partial || r.Coverage != "selected_only" || r.Different != 1 || r.Volumes[0].ID != 1 {
+		t.Fatal("selection mislabeled")
+	}
+	other := contract{total: 1, only: []uint32{3}}
+	all[2] = makeStreams(other)[2]
+	if _, err := s.classify(readers(all), c); err == nil {
+		t.Fatal("mixed selected sets accepted")
+	}
+	unknown := contract{total: 2, only: []uint32{1, 4}}
+	if _, err := s.classify(readers(makeStreams(unknown)), unknown); !errors.Is(err, errLayout) {
+		t.Fatal("missing global ID accepted")
+	}
+	put(t, filepath.Join(dirs[0], secret+"2.idx"), []byte{1})
+	if _, err := s.classify(readers(makeStreams(c)), c); err != nil {
+		t.Fatal("unrelated file invalidated exact set")
+	}
+	if err := s.stream(dirs[0], 1, contract{total: 1, only: []uint32{2}}, io.Discard); !errors.Is(err, errScan) {
+		t.Fatal("selected unsupported accepted")
+	}
+	fixture(t, dirs[2], 1)
+	if _, err := s.classify(readers(makeStreams(c)), c); !errors.Is(err, errLayout) {
+		t.Fatal("third copy accepted")
+	}
+}
+
+func TestSelectionRechecks(t *testing.T) {
+	s := fresh(t)
+	c := contract{total: 2, only: []uint32{1, 3}}
+	for _, which := range []string{"changed", "replaced", "new", "outside"} {
+		t.Run(which, func(t *testing.T) {
+			d := t.TempDir()
+			rows := make([]rec, 4096)
+			for i := range rows {
+				rows[i] = rec{uint64(i + 1), 1, 5}
+			}
+			p := fixture(t, d, 1, rows...)
+			q := fixture(t, d, 2, rec{1, 1, 3})
+			w := &callbackWriter{change: func() {
+				switch which {
+				case "changed":
+					check(t, os.Truncate(p+".idx", 0))
+				case "replaced":
+					put(t, p+".new", nil)
+					check(t, os.Rename(p+".new", p+".idx"))
+				case "new":
+					fixture(t, d, 3)
+				case "outside":
+					check(t, os.Truncate(q+".idx", 0))
+				}
+			}}
+			err := s.stream(d, 1, c, w)
+			if w.change != nil || (which == "outside") != (err == nil) {
+				t.Fatal("incorrect stability outcome", err)
+			}
+		})
 	}
 }

@@ -163,3 +163,28 @@ Producers reuse a 32 MiB token buffer alongside the row buffer. The consumer
 merges three ordered streams with bounded buffers and holds only aggregate
 volume results. Each latest index state costs 32 wire bytes plus framing.
 No object contents or persistent per-key evidence are produced.
+
+### Exact partial coverage
+
+After independently verifying the whole inventory, use `-only` on all three
+`stream` commands and on `classify` to compare just the selected pairs.
+For example, for a prevalidated list of 439 numeric volume numbers, supply
+`-expect 439 -only "$CSV"` on each process. The list must be strictly
+ascending positive decimal uint32 values separated only by commas, with
+no padding, spaces or ranges. The upper bound is 8,192 IDs. Never pass
+needle IDs. These volume numbers are visible as command arguments.
+
+Selection forbids the stale exception. All four processes must supply the
+same list, which is bound to the session. Every requested ID must occur
+exactly twice across the three nodes. Even a node with no selected volumes
+must supply a complete authenticated stream from a recognized inventory.
+The initial and final inventories filter to selected IDs before reading file
+metadata. Changes to unrelated indexes do not affect the result. Directory
+enumeration still fails closed on ambiguous file names or concurrent changes
+during an inventory pass. Selected additions, removals, modifications,
+unsupported states and rotation invalidate the round.
+
+A selected report includes `"Coverage":"selected_only"` and `"Partial":true`.
+Its volume list is exactly the requested set in ascending order. `Total`,
+`Matched`, `Different` and exit status describe only those pairs. This mode
+cannot establish the health or completeness of the rest of the store.

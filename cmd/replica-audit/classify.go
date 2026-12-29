@@ -19,6 +19,8 @@ type counts struct {
 }
 
 type classification struct {
+	Coverage                  string `json:",omitempty"`
+	Partial                   bool   `json:",omitempty"`
 	Total, Matched, Different int
 	Unsupported               int
 	UnsupportedIDs            []uint32
@@ -77,6 +79,9 @@ func pair(a, b *source) (counts, error) {
 }
 
 func (s *session) classify(inputs [3]io.Reader, expect contract) (classification, error) {
+	if !expect.valid() {
+		return classification{}, errLayout
+	}
 	var sources [3]*source
 	for i, r := range inputs {
 		src, err := s.open(r, i+1, expect)
@@ -86,6 +91,10 @@ func (s *session) classify(inputs [3]io.Reader, expect contract) (classification
 		sources[i] = src
 	}
 	out := classification{}
+	if expect.only != nil {
+		out.Coverage = "selected_only"
+		out.Partial = true
+	}
 	for {
 		var id uint32
 		for _, src := range sources {
@@ -103,6 +112,9 @@ func (s *session) classify(inputs [3]io.Reader, expect contract) (classification
 			}
 		}
 		if len(copies) != 2 || out.Total >= expect.total || copies[0].namespace != copies[1].namespace {
+			return classification{}, errLayout
+		}
+		if expect.only != nil && expect.only[out.Total] != id {
 			return classification{}, errLayout
 		}
 		out.Total++
@@ -159,13 +171,14 @@ func execute(args []string) (int, error) {
 	var expect contract
 	flags.IntVar(&expect.total, "expect", 0, "")
 	flags.IntVar(&expect.stale, "expect-stale", 0, "")
+	flags.Func("only", "ascending comma-separated volume IDs", expect.selectIDs)
 	var dir string
 	var node int
 	if args[0] == "stream" {
 		flags.StringVar(&dir, "dir", "", "")
 		flags.IntVar(&node, "node", 0, "")
 	}
-	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || expect.total < 1 || expect.total > maxVolumes || expect.stale < 0 || expect.stale >= expect.total {
+	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || !expect.valid() {
 		return 2, errLayout
 	}
 	if !private(os.Stdin) {

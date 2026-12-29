@@ -163,7 +163,7 @@ func TestRotation(t *testing.T) {
 			defer root.Close()
 			info, err := root.Stat(".")
 			check(t, err)
-			first, err := inventory(root)
+			first, err := inventory(root, nil)
 			check(t, err)
 			buf := make([]row, 1)
 			r := report{Version: 1, Node: 1, Volumes: []volume{readVolume(root, 1, first[1], &buf)}}
@@ -184,7 +184,7 @@ func TestRotation(t *testing.T) {
 			case "new":
 				fixture(t, dir, 2)
 			}
-			got, err := finish(root, dir, info, first, r)
+			got, err := finish(root, dir, info, first, r, nil)
 			if kind == "new" {
 				if err == nil {
 					t.Fatal("new volume accepted")
@@ -368,7 +368,7 @@ func TestSortedRotationAndEmpty(t *testing.T) {
 	defer root.Close()
 	info, err := root.Stat(".")
 	check(t, err)
-	first, err := inventory(root)
+	first, err := inventory(root, nil)
 	check(t, err)
 	r, err := scan(dir, 1)
 	check(t, err)
@@ -377,7 +377,7 @@ func TestSortedRotationAndEmpty(t *testing.T) {
 	}
 	put(t, p+".new", nil)
 	check(t, os.Rename(p+".new", p+".sdx"))
-	got, err := finish(root, dir, info, first, r)
+	got, err := finish(root, dir, info, first, r, nil)
 	check(t, err)
 	if got.Volumes[0].Status != "unstable" {
 		t.Fatal("missed sidecar rotation")

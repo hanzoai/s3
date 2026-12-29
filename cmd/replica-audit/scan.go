@@ -70,7 +70,7 @@ func (f *files) block(code string) {
 
 var errScan = errors.New("incomplete or unsupported volume directory")
 
-func inventory(root *os.Root) (map[uint32]files, error) {
+func inventory(root *os.Root, only []uint32) (map[uint32]files, error) {
 	dir, err := root.Open(".")
 	if err != nil {
 		return nil, errScan
@@ -81,6 +81,7 @@ func inventory(root *os.Root) (map[uint32]files, error) {
 		return nil, errScan
 	}
 	result := map[uint32]files{}
+	foundVolume := false
 	for {
 		entries, e := dir.ReadDir(256)
 		if e != nil && e != io.EOF {
@@ -103,6 +104,12 @@ func inventory(root *os.Root) (map[uint32]files, error) {
 				return nil, errScan
 			}
 			id := uint32(n)
+			foundVolume = true
+			if only != nil {
+				if _, selected := slices.BinarySearch(only, id); !selected {
+					continue
+				}
+			}
 			f := result[id]
 			if f.base != "" && f.base != base {
 				return nil, errScan
@@ -141,7 +148,7 @@ func inventory(root *os.Root) (map[uint32]files, error) {
 		}
 	}
 	after, err := dir.Stat()
-	if err != nil || snapshot(before) != snapshot(after) || len(result) == 0 {
+	if err != nil || snapshot(before) != snapshot(after) || !foundVolume {
 		return nil, errScan
 	}
 	return result, nil
@@ -369,10 +376,10 @@ func readVolume(root *os.Root, id uint32, f files, buf *[]row) volume {
 }
 
 func scan(path string, node int) (report, error) {
-	return scanWith(path, node, nil)
+	return scanWith(path, node, nil, nil)
 }
 
-func scanWith(path string, node int, visit func(volume, string, []row) error) (report, error) {
+func scanWith(path string, node int, only []uint32, visit func(volume, string, []row) error) (report, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return report{}, errScan
@@ -386,7 +393,7 @@ func scanWith(path string, node int, visit func(volume, string, []row) error) (r
 	if err != nil || !os.SameFile(opened, current) {
 		return report{}, errScan
 	}
-	first, err := inventory(root)
+	first, err := inventory(root, only)
 	if err != nil {
 		return report{}, err
 	}
@@ -407,13 +414,13 @@ func scanWith(path string, node int, visit func(volume, string, []row) error) (r
 			}
 		}
 	}
-	return finish(root, path, opened, first, r)
+	return finish(root, path, opened, first, r, only)
 }
 
-func finish(root *os.Root, path string, opened os.FileInfo, first map[uint32]files, r report) (report, error) {
-	// Check the whole inventory again, including the data file metadata. Never
+func finish(root *os.Root, path string, opened os.FileInfo, first map[uint32]files, r report, only []uint32) (report, error) {
+	// Check the scoped inventory again, including the data file metadata. Never
 	// open a .dat file. A newly discovered volume invalidates the topology.
-	last, err := inventory(root)
+	last, err := inventory(root, only)
 	if err != nil || len(last) != len(first) {
 		return report{}, errScan
 	}
