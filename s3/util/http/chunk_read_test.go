@@ -29,6 +29,9 @@ func TestReplicaReadPrivacy(t *testing.T) {
 		if key == nil && !errors.Is(err, ErrNotFound) {
 			t.Fatal("lost not found")
 		}
+		if strings.Contains(err.Error(), "404 Not Found: not found") != (key == nil) {
+			t.Fatal("text-only backup sinks lost the distinction between a missing object and a routing miss")
+		}
 		if key != nil && ChunkReadReason(err) != "HTTP 404" {
 			t.Fatal("missing encrypted retry reason")
 		}
@@ -42,6 +45,19 @@ func TestReplicaReadPrivacy(t *testing.T) {
 		if !errors.Is(safe, cause) || strings.Contains(safe.Error(), sensitive) || strings.Contains(ChunkReadReason(safe), sensitive) {
 			t.Fatal("lost cause or leaked detail")
 		}
+	}
+}
+
+func TestFlattenedChunkReadErrors(t *testing.T) {
+	const marker = "404 Not Found: not found"
+	for _, cause := range []error{ErrNoChunkLocations, chunkHTTPStatus(http.StatusNotFound), chunkHTTPStatus(http.StatusForbidden), ErrTooManyRequests, io.ErrUnexpectedEOF, errors.New(marker)} {
+		if strings.Contains(SafeChunkError(cause).Error(), marker) {
+			t.Fatal("an unconfirmed failure acquired a missing-object marker")
+		}
+	}
+	err := SafeChunkError(fmt.Errorf("private-fixture: %w", ErrNotFound))
+	if !strings.Contains(err.Error(), marker) || strings.Contains(err.Error(), "private-fixture") || !errors.Is(err, ErrNotFound) {
+		t.Fatal("missing object must keep a fixed marker and the wrapped cause")
 	}
 }
 

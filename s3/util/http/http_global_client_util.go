@@ -400,7 +400,15 @@ func (s chunkHTTPStatus) Error() string { return fmt.Sprintf("HTTP %d", s) }
 type chunkReadError struct{ cause error }
 
 func (e *chunkReadError) Unwrap() error { return e.cause }
-func (e *chunkReadError) Error() string { return "chunk read failed: " + ChunkReadReason(e.cause) }
+func (e *chunkReadError) Error() string {
+	// Some backup sinks flatten wrapped errors to text. Keep the canonical
+	// missing-object marker without echoing a URL or a remote status line.
+	// A routed HTTP 404 without ErrNotFound remains a distinct failure.
+	if errors.Is(e.cause, ErrNotFound) {
+		return "chunk read failed: 404 Not Found: not found"
+	}
+	return "chunk read failed: " + ChunkReadReason(e.cause)
+}
 
 // SafeChunkError hides untrusted error text while preserving its cause.
 func SafeChunkError(err error) error {

@@ -41,7 +41,7 @@ test:
       set -e
       sh scripts/download-modules.sh
       export GOWORK=off GOPROXY=off
-      go vet ./cmd/replica-audit ./s3/s3api/... ./s3/server/... ./s3/command/... ./s3/svc/object ./s3/wire/object ./s3/util/version
-      go test -count=1 ./cmd/replica-audit ./s3/s3api/... ./s3/server/... ./s3/command/... ./s3/filer/... ./s3/svc/object ./s3/wire/object ./s3/util/version
+      go vet ./cmd/replica-audit ./s3/s3api/... ./s3/server/... ./s3/command/... ./s3/svc/object ./s3/wire/object ./s3/util/version ./s3/util/http ./s3/replication/repl_util
+      go test -count=1 ./cmd/replica-audit ./s3/s3api/... ./s3/server/... ./s3/command/... ./s3/filer/... ./s3/svc/object ./s3/wire/object ./s3/util/version ./s3/util/http ./s3/replication/repl_util
       export S3_TEST_BUILD_VERSION=1.2.3 S3_TEST_BUILD_REVISION=0123456789abcdef0123456789abcdef01234567
       go test -count=1 -ldflags "-X hanzo.ai/s3/s3/util/version.COMMIT=${S3_TEST_BUILD_REVISION} -X hanzo.ai/s3/s3/util/version.releaseVersion=${S3_TEST_BUILD_VERSION}" ./s3/util/version
