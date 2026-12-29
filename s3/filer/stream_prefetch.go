@@ -10,6 +10,7 @@ import (
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/stats"
 	"hanzo.ai/s3/s3/util"
+	util_http "hanzo.ai/s3/s3/util/http"
 	"hanzo.ai/s3/s3/util/mem"
 	"hanzo.ai/s3/s3/wdclient"
 )
@@ -177,7 +178,7 @@ func streamChunksPrefetched(
 				consumeErr = err
 				break
 			}
-			retryErr := retryWithCacheInvalidation(localCtx, writer, chunkView, result.urlStrings, jwtFunc, masterClient)
+			retryErr := retryWithCacheInvalidation(localCtx, writer, chunkView, result.urlStrings, jwtFunc, masterClient, result.fetchErr)
 			if retryErr != nil {
 				stats.FilerHandlerCounter.WithLabelValues("chunkDownloadError").Inc()
 				consumeErr = fmt.Errorf("read chunk: %w", retryErr)
@@ -239,31 +240,32 @@ func retryWithCacheInvalidation(
 	oldUrlStrings []string,
 	jwtFunc VolumeServerJwtFunction,
 	masterClient wdclient.HasLookupFileIdFunction,
+	originalErr error,
 ) error {
 	invalidator, ok := masterClient.(CacheInvalidator)
 	if !ok {
-		return fmt.Errorf("read chunk %s failed and no cache invalidator available", chunkView.FileId)
+		return originalErr
 	}
 
-	glog.V(0).InfofCtx(ctx, "prefetch read chunk %s failed, invalidating cache and retrying", chunkView.FileId)
+	glog.V(0).Infof("chunk read failed, refreshing locations")
 	invalidator.InvalidateCache(chunkView.FileId)
 
 	newUrlStrings, lookupErr := masterClient.GetLookupFileIdFunction()(ctx, chunkView.FileId)
 	if lookupErr != nil {
-		glog.WarningfCtx(ctx, "failed to re-lookup chunk %s after cache invalidation: %v", chunkView.FileId, lookupErr)
-		return fmt.Errorf("re-lookup chunk %s: %w", chunkView.FileId, lookupErr)
+		glog.Warningf("chunk location refresh failed: %s", util_http.ChunkReadReason(lookupErr))
+		return util_http.SafeChunkError(lookupErr)
 	}
 	if len(newUrlStrings) == 0 {
-		glog.WarningfCtx(ctx, "re-lookup for chunk %s returned no locations, skipping retry", chunkView.FileId)
-		return fmt.Errorf("re-lookup chunk %s: no locations", chunkView.FileId)
+		glog.Warningf("chunk location refresh returned no locations")
+		return util_http.ErrNoChunkLocations
 	}
 
 	if urlSlicesEqual(oldUrlStrings, newUrlStrings) {
-		glog.V(0).InfofCtx(ctx, "re-lookup returned same locations for chunk %s, skipping retry", chunkView.FileId)
-		return fmt.Errorf("read chunk %s failed, same locations after cache invalidation", chunkView.FileId)
+		glog.V(0).Infof("chunk locations unchanged, skipping retry")
+		return originalErr
 	}
 
-	glog.V(0).InfofCtx(ctx, "retrying read chunk %s with new locations: %v", chunkView.FileId, newUrlStrings)
+	glog.V(0).Infof("retrying chunk with refreshed locations")
 	jwt := jwtFunc(chunkView.FileId)
 	_, err := retriedStreamFetchChunkData(
 		ctx, writer, newUrlStrings, jwt,

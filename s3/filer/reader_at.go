@@ -12,6 +12,7 @@ import (
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/util"
+	util_http "hanzo.ai/s3/s3/util/http"
 	"hanzo.ai/s3/s3/wdclient"
 )
 
@@ -245,7 +246,7 @@ func (c *ChunkReadAt) doReadAt(ctx context.Context, p []byte, offset int64) (n i
 			copied, readErr := c.readChunkSliceAt(ctx, p[task.bufferStart:task.bufferEnd], task.chunk, nil, task.chunkOffset)
 			ts = max(ts, task.chunk.ModifiedTsNs)
 			if readErr != nil {
-				glog.Errorf("fetching chunk %+v: %v\n", task.chunk, readErr)
+				glog.Errorf("fetching chunk failed: %s", util_http.ChunkReadReason(readErr))
 				return n + copied, ts, readErr
 			}
 			n += copied

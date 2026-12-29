@@ -196,7 +196,7 @@ func PrepareStreamContentWithThrottler(ctx context.Context, masterClient wdclien
 			// If read failed, try to invalidate cache and re-lookup
 			if canRefreshChunkLocations(err, written) {
 				if invalidator, ok := masterClient.(CacheInvalidator); ok {
-					glog.V(0).InfofCtx(ctx, "read chunk %s failed, invalidating cache and retrying", chunkView.FileId)
+					glog.V(0).Infof("chunk read failed, refreshing locations")
 					invalidator.InvalidateCache(chunkView.FileId)
 
 					// Re-lookup
@@ -204,20 +204,20 @@ func PrepareStreamContentWithThrottler(ctx context.Context, masterClient wdclien
 					if lookupErr == nil && len(newUrlStrings) > 0 {
 						// Check if new URLs are different from old ones to avoid infinite retry
 						if !urlSlicesEqual(urlStrings, newUrlStrings) {
-							glog.V(0).InfofCtx(ctx, "retrying read chunk %s with new locations: %v", chunkView.FileId, newUrlStrings)
+							glog.V(0).Infof("retrying chunk with refreshed locations")
 							_, err = retriedStreamFetchChunkData(ctx, writer, newUrlStrings, jwt, chunkView.CipherKey, chunkView.IsGzipped, chunkView.IsFullChunk(), chunkView.OffsetInChunk, int(chunkView.ViewSize))
 							// Update the map so subsequent references use fresh URLs
 							if err == nil {
 								fileId2Url[chunkView.FileId] = newUrlStrings
 							}
 						} else {
-							glog.V(0).InfofCtx(ctx, "re-lookup returned same locations for chunk %s, skipping retry", chunkView.FileId)
+							glog.V(0).Infof("chunk locations unchanged, skipping retry")
 						}
 					} else {
 						if lookupErr != nil {
-							glog.WarningfCtx(ctx, "failed to re-lookup chunk %s after cache invalidation: %v", chunkView.FileId, lookupErr)
+							glog.Warningf("chunk location refresh failed: %s", util_http.ChunkReadReason(lookupErr))
 						} else {
-							glog.WarningfCtx(ctx, "re-lookup for chunk %s returned no locations, skipping retry", chunkView.FileId)
+							glog.Warningf("chunk location refresh returned no locations")
 						}
 					}
 				}
@@ -496,7 +496,7 @@ func (c *ChunkStreamReader) fetchChunkToBuffer(chunkView *ChunkView) error {
 			break
 		}
 		if err != nil {
-			glog.V(1).Infof("read %s failed, err: %v", chunkView.FileId, err)
+			glog.V(1).Infof("chunk read failed: %s", util_http.ChunkReadReason(err))
 			buffer.Reset()
 		} else {
 			break
