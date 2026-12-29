@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 jobs:
   cicd:
-    uses: hanzoai/ci/.github/workflows/build.yml@441000b546c887654646cff737fe94f48151b1b3
+    uses: hanzoai/ci/.github/workflows/build.yml@b5439d94ada128de0fc1165920c714403b28a282
     permissions:
       contents: write
       packages: write
@@ -22,4 +22,5 @@ jobs:
     # an amd64 runner. The gate still runs here; what this skips is buildx.
     with:
       mode: delegate
+      wait: 'true'
     secrets: inherit
