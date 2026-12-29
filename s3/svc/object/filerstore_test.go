@@ -249,15 +249,7 @@ func (fc *fakeFilerClient) ObjectTransaction(_ context.Context, in *filer_pb.Obj
 			full := cleanFullPath(m.Directory, m.Entry.Name)
 			fc.entries[full] = proto.Clone(m.Entry).(*filer_pb.Entry)
 		case filer_pb.ObjectMutation_DELETE:
-			full := cleanFullPath(m.Directory, m.Name)
-			if entry := fc.entries[full]; entry != nil && m.IsDeleteData && fc.vol != nil {
-				for _, ch := range entry.GetChunks() {
-					fc.vol.mu.Lock()
-					delete(fc.vol.chunks, ch.GetFileIdString())
-					fc.vol.mu.Unlock()
-				}
-			}
-			delete(fc.entries, full)
+			fc.deleteEntryLocked(&filer_pb.DeleteEntryRequest{Directory: m.Directory, Name: m.Name, IsRecursive: m.IsRecursive, IsDeleteData: m.IsDeleteData})
 		}
 	}
 	return &filer_pb.ObjectTransactionResponse{}, nil
@@ -274,6 +266,12 @@ func (fc *fakeFilerClient) conditionSatisfiedLocked(cond *filer_pb.WriteConditio
 	}
 	for _, c := range cond.Clauses {
 		switch c.Kind {
+		case filer_pb.WriteCondition_IF_EXTENDED_NOT_EQUAL:
+			if exists {
+				if val, ok := current.Extended[c.ExtKey]; ok && string(val) == c.ExtValue {
+					return false
+				}
+			}
 		case filer_pb.WriteCondition_IF_NOT_EXISTS:
 			if exists {
 				return false
@@ -298,10 +296,15 @@ func (fc *fakeFilerClient) conditionSatisfiedLocked(cond *filer_pb.WriteConditio
 func (fc *fakeFilerClient) DeleteEntry(_ context.Context, in *filer_pb.DeleteEntryRequest) (*filer_pb.DeleteEntryResponse, error) {
 	fc.mu.Lock()
 	defer fc.mu.Unlock()
+	fc.deleteEntryLocked(in)
+	return &filer_pb.DeleteEntryResponse{}, nil
+}
+
+func (fc *fakeFilerClient) deleteEntryLocked(in *filer_pb.DeleteEntryRequest) {
 	full := cleanFullPath(in.Directory, in.Name)
 	e, ok := fc.entries[full]
 	if !ok {
-		return &filer_pb.DeleteEntryResponse{}, nil
+		return
 	}
 	toDelete := []string{full}
 	if in.IsRecursive && e.IsDirectory {
@@ -322,7 +325,6 @@ func (fc *fakeFilerClient) DeleteEntry(_ context.Context, in *filer_pb.DeleteEnt
 		}
 		delete(fc.entries, p)
 	}
-	return &filer_pb.DeleteEntryResponse{}, nil
 }
 
 type sliceListStream struct {

@@ -229,3 +229,179 @@ func TestMultipartCreateOnlyBeyondSingleFrame(t *testing.T) {
 		t.Fatalf("tail: %x %v", got.Data, err)
 	}
 }
+
+// Simulate a response lost after the authority has already linked the chunks.
+type lostAckFiler struct{ *fakeFilerClient }
+
+func (f lostAckFiler) ObjectTransaction(ctx context.Context, req *filer_pb.ObjectTransactionRequest) (*filer_pb.ObjectTransactionResponse, error) {
+	resp, err := f.fakeFilerClient.ObjectTransaction(ctx, req)
+	if err == nil && resp.ErrorCode == filer_pb.FilerError_OK && req.Mutations[0].Type == filer_pb.ObjectMutation_PUT {
+		return nil, context.DeadlineExceeded
+	}
+	return resp, err
+}
+
+func TestMultipartCreateOnlyLostAck(t *testing.T) {
+	vol := newFakeVolumeServer(t)
+	defer vol.close()
+	fc := newFakeFilerClient(vol)
+	store := NewFilerStoreWithOptions(FilerStoreOptions{WithFilerClientFn: func(_ bool, fn func(filer_pb.HanzoFilerClient) error) error { return fn(lostAckFiler{fc}) }})
+	ctx := t.Context()
+	const bucket, key = "archive", "repo"
+	if err := store.MakeBucket(ctx, bucket, ""); err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.CreateMultipartUpload(ctx, bucket, key, PutOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := deterministicPayload(1<<16, 42)
+	part, err := store.UploadPart(ctx, bucket, key, id, 1, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := []CompletedPart{{PartNumber: 1, ETag: part.ETag}}
+	if _, err = store.CompleteMultipartUploadIfAbsent(ctx, bucket, key, id, parts); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("lost ack: %v", err)
+	}
+	if _, err = store.CompleteMultipartUploadIfAbsent(ctx, bucket, key, id, parts); !errors.Is(err, ErrPreconditionFailed) {
+		t.Fatalf("retry after lost ack: %v", err)
+	}
+	if err = store.AbortMultipartUpload(ctx, bucket, key, id); err != nil && !errors.Is(err, ErrNoSuchUpload) {
+		t.Fatalf("abort: %v", err)
+	}
+	got, err := store.Get(ctx, bucket, key, GetOptions{})
+	if err != nil || !bytes.Equal(got.Data, content) {
+		t.Fatalf("abort damaged published bytes: size %d, err %v", len(got.Data), err)
+	}
+}
+
+func TestMultipartCreateOnlyHandoff(t *testing.T) {
+	vol := newFakeVolumeServer(t)
+	defer vol.close()
+	addrs, replicas, stores, ring := buildReplicaCluster(t, vol)
+	const bucket, key = "org-db", "repo"
+	ctx := t.Context()
+	route := stores[addrs[0]].objectRouteKey(bucket, key)
+	prior := ring.PrimaryForKey(route)
+	seedInlineEntry(replicas[prior].inner, bucket, key, []byte("original"))
+	var remaining []pb.ServerAddress
+	for _, addr := range addrs {
+		if addr != prior {
+			remaining = append(remaining, addr)
+		}
+	}
+	ring.SetRing(remaining, 2)
+	owner := ring.PrimaryForKey(route)
+	store := stores[owner]
+	id, err := store.CreateMultipartUpload(ctx, bucket, key, PutOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := store.UploadPart(ctx, bucket, key, id, 1, []byte("other"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.CompleteMultipartUploadIfAbsent(ctx, bucket, key, id, []CompletedPart{{PartNumber: 1, ETag: part.ETag}})
+	if !errors.Is(err, ErrConditionalRequestConflict) {
+		t.Fatalf("handoff must block publication, got %v", err)
+	}
+	if replicas[owner].txnCalls.Load() != 0 {
+		t.Fatal("transaction reached the new owner")
+	}
+	got, err := store.Get(ctx, bucket, key, GetOptions{})
+	if err != nil || string(got.Data) != "original" {
+		t.Fatalf("original lost: %v", err)
+	}
+}
+
+func TestMultipartCreateOnlyInterrupted(t *testing.T) {
+	cli, _, _, cleanup := newTestFilerStoreServer(t, 1<<20, -1, nil)
+	defer cleanup()
+	const bucket, key = "archive", "repo"
+	if err := cli.MakeBucket(bucket, ""); err != nil {
+		t.Fatal(err)
+	}
+	id, err := cli.CreateMultipartUpload(bucket, key, PutOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := cli.UploadPart(bucket, key, id, 1, []byte("partial"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := []CompletedPart{{PartNumber: 1, ETag: p.ETag}, {PartNumber: 2, ETag: "missing"}}
+	if _, err := cli.CompleteMultipartUploadIfAbsent(bucket, key, id, parts); !errors.Is(err, ErrInvalidPart) {
+		t.Fatalf("missing part: %v", err)
+	}
+	if _, _, _, err := cli.GetObject(bucket, key); !errors.Is(err, ErrNoSuchKey) {
+		t.Fatalf("visible before publish: %v", err)
+	}
+	if err := cli.AbortMultipartUpload(bucket, key, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.CompleteMultipartUploadIfAbsent(bucket, key, id, parts[:1]); !errors.Is(err, ErrNoSuchUpload) {
+		t.Fatalf("replayed abort: %v", err)
+	}
+	if _, _, _, err := cli.GetObject(bucket, key); !errors.Is(err, ErrNoSuchKey) {
+		t.Fatalf("aborted data visible: %v", err)
+	}
+}
+
+// Drop the reply after deleting the losing upload. Another upload with the
+// same destination may have won by the time the first caller retries.
+type lostAbortAckFiler struct{ *fakeFilerClient }
+
+func (f lostAbortAckFiler) ObjectTransaction(ctx context.Context, req *filer_pb.ObjectTransactionRequest) (*filer_pb.ObjectTransactionResponse, error) {
+	resp, err := f.fakeFilerClient.ObjectTransaction(ctx, req)
+	if err == nil && resp.ErrorCode == filer_pb.FilerError_OK && req.Mutations[0].IsDeleteData {
+		return nil, context.DeadlineExceeded
+	}
+	return resp, err
+}
+
+func TestMultipartCreateOnlyLostAbortAckDifferentIDs(t *testing.T) {
+	vol := newFakeVolumeServer(t)
+	defer vol.close()
+	fc := newFakeFilerClient(vol)
+	store := NewFilerStoreWithOptions(FilerStoreOptions{WithFilerClientFn: func(_ bool, fn func(filer_pb.HanzoFilerClient) error) error { return fn(lostAbortAckFiler{fc}) }})
+	ctx := t.Context()
+	const bucket, key = "archive", "repo"
+	if err := store.MakeBucket(ctx, bucket, ""); err != nil {
+		t.Fatal(err)
+	}
+	stage := func(data []byte) (string, []CompletedPart) {
+		t.Helper()
+		id, err := store.CreateMultipartUpload(ctx, bucket, key, PutOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		part, err := store.UploadPart(ctx, bucket, key, id, 1, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, []CompletedPart{{PartNumber: 1, ETag: part.ETag}}
+	}
+	loser, first := stage(deterministicPayload(1<<16, 1))
+	want := deterministicPayload(1<<16, 2)
+	winner, second := stage(want)
+	if loser == winner {
+		t.Fatal("expected distinct upload IDs")
+	}
+	if err := store.AbortMultipartUpload(ctx, bucket, key, loser); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("lost abort ack: %v", err)
+	}
+	if _, err := store.CompleteMultipartUploadIfAbsent(ctx, bucket, key, winner, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbortMultipartUpload(ctx, bucket, key, loser); !errors.Is(err, ErrNoSuchUpload) {
+		t.Fatalf("abort retry: %v", err)
+	}
+	if _, err := store.CompleteMultipartUploadIfAbsent(ctx, bucket, key, loser, first); !errors.Is(err, ErrNoSuchUpload) {
+		t.Fatalf("completion retry: %v", err)
+	}
+	got, err := store.Get(ctx, bucket, key, GetOptions{})
+	if err != nil || !bytes.Equal(got.Data, want) {
+		t.Fatalf("winner lost: size %d, err %v", len(got.Data), err)
+	}
+}

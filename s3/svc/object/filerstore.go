@@ -2218,6 +2218,25 @@ func (f *FilerStore) ListParts(ctx context.Context, bucket, key, uploadID string
 	return res, nil
 }
 
+// multipartTransaction serializes publish and abort at the same authority. During a known
+// handoff a new owner's negative lookup is not proof of absence: reads still
+// consult the prior owner. Refuse both mutations until the ring stabilizes.
+func (f *FilerStore) multipartTransaction(ctx context.Context, bucket, normKey string, txn *filer_pb.ObjectTransactionRequest) error {
+	owner := f.routableWriteOwner(bucket, normKey)
+	if f.priorWriteOwner(bucket, normKey) != "" || owner != f.routableWriteOwner(bucket, normKey) {
+		return Errorf(ErrConditionalRequestConflict, "multipart ownership is changing")
+	}
+	if owner != "" {
+		return f.callFilerAddr(owner, false, func(client filer_pb.HanzoFilerClient) error {
+			return applyObjectTransaction(ctx, client, normKey, txn)
+		})
+	}
+	if f.hasMultipleFilers() {
+		return Errorf(ErrNotImplemented, "atomic multipart mutation requires a write owner")
+	}
+	return f.execObjectTransaction(ctx, "", normKey, txn)
+}
+
 func (f *FilerStore) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadID string, parts []CompletedPart) (PutResult, error) {
 	return f.completeMultipartUpload(ctx, bucket, key, uploadID, parts, false)
 }
@@ -2380,16 +2399,13 @@ func (f *FilerStore) completeMultipartUpload(ctx context.Context, bucket, key, u
 			txn.Condition = &filer_pb.WriteCondition{Clauses: []*filer_pb.WriteCondition_Clause{{
 				Kind: filer_pb.WriteCondition_IF_NOT_EXISTS,
 			}}}
-		}
-		switch {
-		case ifAbsent && owner != "":
-			// A stale replica must never substitute for the authoritative owner.
-			err = f.callFilerAddr(owner, false, func(client filer_pb.HanzoFilerClient) error {
-				return applyObjectTransaction(ctx, client, normKey, txn)
-			})
-		case ifAbsent && f.hasMultipleFilers():
-			err = Errorf(ErrNotImplemented, "atomic multipart create requires a write owner")
-		default:
+			// An abort may have retired the upload while we assembled parts.
+			if _, err := f.lookupUploadEntry(ctx, bucket, normKey, uploadID); err != nil {
+				keyMu.Unlock()
+				return PutResult{}, err
+			}
+			err = f.multipartTransaction(ctx, bucket, normKey, txn)
+		} else {
 			err = f.execObjectTransaction(ctx, f.preferredOwnerForKey(bucket, normKey), normKey, txn)
 		}
 	} else {
@@ -2433,8 +2449,27 @@ func (f *FilerStore) AbortMultipartUpload(ctx context.Context, bucket, key, uplo
 	if err != nil {
 		return err
 	}
+	keyMu := f.keyLock(bucket, normKey)
+	keyMu.Lock()
+	defer keyMu.Unlock()
 	if _, err := f.lookupUploadEntry(ctx, bucket, normKey, uploadID); err != nil {
 		return err
 	}
-	return filer_pb.Remove(ctx, f.filerClientForKey(bucket, normKey), f.uploadsDir(bucket), uploadID, true, true, true, false, nil)
+	// Completion links the part chunks into the destination before dropping
+	// staging metadata. A lost reply must not turn a later abort into a
+	// deletion of those published chunks. Compare under the destination lock.
+	txn := &filer_pb.ObjectTransactionRequest{
+		LockKey: f.objectFullPath(bucket, normKey), RouteKey: f.objectRouteKey(bucket, normKey),
+		Condition: &filer_pb.WriteCondition{Clauses: []*filer_pb.WriteCondition_Clause{{
+			Kind: filer_pb.WriteCondition_IF_EXTENDED_NOT_EQUAL, ExtKey: s3_constants.HanzoUploadId, ExtValue: uploadID,
+		}}},
+		Mutations: []*filer_pb.ObjectMutation{{Type: filer_pb.ObjectMutation_DELETE, Directory: f.uploadsDir(bucket), Name: uploadID, IsRecursive: true, IsDeleteData: true}},
+	}
+	if err := f.multipartTransaction(ctx, bucket, normKey, txn); !errors.Is(err, ErrPreconditionFailed) {
+		return err
+	}
+	// Already published. Retire stale staging metadata only.
+	txn.Condition = nil
+	txn.Mutations[0].IsDeleteData = false
+	return f.multipartTransaction(ctx, bucket, normKey, txn)
 }
