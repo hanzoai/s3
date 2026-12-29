@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 jobs:
   cicd:
-    uses: hanzoai/ci/.github/workflows/build.yml@b5439d94ada128de0fc1165920c714403b28a282
+    uses: hanzoai/ci/.github/workflows/build.yml@a9d450617fc9e98508cf24a159ea9ec84416b8c7
     permissions:
       contents: write
       packages: write
