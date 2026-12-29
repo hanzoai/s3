@@ -72,11 +72,53 @@ func TestReplay(t *testing.T) {
 }
 
 func TestRefuse(t *testing.T) {
-	for _, kind := range []string{"truncated", "remote", "format", "width", "replication", "offset", "marker", "unsupported", "symlink", "large", "missing"} {
+	for kind, want := range map[string]string{"truncated": "partial_index_row",
+		"remote":      "remote",
+		"format":      "volume_version",
+		"width":       "offset_width",
+		"replication": "replication",
+		"offset":      "truncated_tail",
+		"past":        "offset_past_end",
+		"marker":      "compaction",
+		"unsupported": "erasure_coded",
+		"symlink":     "nonregular",
+		"large":       "row_limit",
+		"missing":     "missing_index",
+		"decode":      "metadata_decode",
+		"empty":       "empty_metadata",
+		"short":       "short_data_header",
+		"missingdata": "missing_data",
+		"missingmeta": "missing_metadata",
+		"sorted":      "sorted_index",
+		"metadata":    "metadata_limit",
+		"linked":      "multiple_links",
+		"ec":          "ec_config"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
 			p := fixture(t, dir, 5, rec{key, 1, 9})
 			switch kind {
+			case "past":
+				check(t, os.Chmod(p+".dat", 0600))
+				check(t, os.Truncate(p+".dat", 8))
+			case "decode":
+				put(t, p+".vif", []byte(secret))
+			case "empty":
+				put(t, p+".vif", nil)
+			case "short":
+				check(t, os.Chmod(p+".dat", 0600))
+				check(t, os.Truncate(p+".dat", 7))
+			case "missingdata":
+				check(t, os.Remove(p+".dat"))
+			case "missingmeta":
+				check(t, os.Remove(p+".vif"))
+			case "sorted":
+				put(t, p+".sdx", nil)
+			case "metadata":
+				check(t, os.Truncate(p+".vif", maxMetadata+1))
+			case "linked":
+				check(t, os.Link(p+".idx", p+".link"))
+			case "ec":
+				put(t, p+".vif", []byte(`{"version":3,"bytesOffset":4,"ecShardConfig":{}}`))
 			case "truncated":
 				check(t, os.Truncate(p+".idx", 15))
 			case "remote":
@@ -104,6 +146,9 @@ func TestRefuse(t *testing.T) {
 			}
 			r, err := scan(dir, 1)
 			check(t, err)
+			if !valid(r) || r.Volumes[0].Reason != want {
+				t.Fatalf("got %q want %q", r.Volumes[0].Reason, want)
+			}
 			if r.Volumes[0].Status != "unsupported" || r.Volumes[0].Digest != "" {
 				t.Fatal("unsupported snapshot accepted")
 			}
@@ -209,5 +254,50 @@ func TestCompare(t *testing.T) {
 	paths[0] = paths[1]
 	if call("3") != 2 {
 		t.Fatal("duplicate source accepted")
+	}
+}
+
+func TestFixedReasons(t *testing.T) {
+	stable := volume{ID: 2, Status: "stable", Digest: strings.Repeat("0", 64)}
+	a := volume{ID: 1, Status: "unsupported", Reason: "offset_past_end"}
+	b := volume{ID: 1, Status: "unsupported", Reason: "truncated_tail"}
+	reports := []report{{1, 1, []volume{a, stable}}, {1, 2, []volume{b}}, {1, 3, []volume{stable}}}
+	got, ok := compare(reports, 2)
+	if ok || got.Unsupported != 1 || got.Matched != 1 || got.Reasons[a.Reason] != 1 || got.Reasons[b.Reason] != 1 || len(got.Issues[0].Reasons) != 2 {
+		t.Fatal("bad per-copy aggregation")
+	}
+	reports[0].Volumes[0].Reason = ""
+	if !valid(reports[0]) {
+		t.Fatal("legacy report rejected")
+	}
+	reports[0].Volumes[0].Reason = secret
+	if got, ok = compare(reports, 2); ok || got.Total != 0 {
+		t.Fatal("untrusted diagnostic accepted")
+	}
+	stable.Reason = "metadata_limit"
+	if validReason(stable) {
+		t.Fatal("stable row with diagnostic accepted")
+	}
+}
+
+func TestExtentAndDeleteSemantics(t *testing.T) {
+	const last = uint32(0xffffffff)
+	const end = int64(last)*8 + 40 // v3: header 16 + size 9 + CRC 4 + timestamp 8 + padding 3
+	var b bytes.Buffer
+	records := []rec{{key, 1, 0}, {key, 0, 9}, {1, last, -1}, {2, last, -88}, {3, last, 9}}
+	check(t, binary.Write(&b, binary.BigEndian, records))
+	f := files{index: stamp{size: int64(b.Len())}, data: stamp{size: end}}
+	buf := make([]row, len(records))
+	var v volume
+	if reason := fold(bytes.NewReader(b.Bytes()), f, buf, &v); reason != "" || v.Live != 1 || v.Bytes != 9 {
+		t.Fatal("incorrect 64-bit extent or delete replay", reason)
+	}
+	f.data.size--
+	if reason := fold(bytes.NewReader(b.Bytes()), f, buf, &volume{}); reason != "truncated_tail" {
+		t.Fatal("missing final padded byte", reason)
+	}
+	f.data.size = end
+	if reason := fold(bytes.NewReader(b.Bytes()[:16]), f, buf, &volume{}); reason != "index_short_read" {
+		t.Fatal("undetected partial read", reason)
 	}
 }

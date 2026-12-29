@@ -72,3 +72,21 @@ Treat reports as internal metadata.
   remote or erasure-coded metadata, sorted indexes and compaction markers.
   Limits are 8,192 volumes, 64 KiB per metadata file and 2 MiB per report.
   Directory inventory and report metadata take additional bounded memory.
+
+Unsupported scan rows include a fixed `Reason`. The comparison's `Reasons`
+histogram counts **copies** with diagnostics. Two affected copies still count
+as one unsupported volume. Older reports lack reasons and remain comparable.
+
+- `partial_index_row` means a nonintegral 16-byte record count.
+- `offset_past_end` means an indexed active record starts at or beyond EOF.
+- `truncated_tail` means a record starts before EOF and its declared size,
+  header, checksum, timestamp and padding extend beyond EOF. This is a
+  bounds finding and does not establish why the record cannot fit.
+- Extent checks cover all nondeleted writes, including superseded writes.
+  They use the four-byte offset multiplied by eight in 64-bit arithmetic.
+  The server may retry a size mismatch at an offset 32 GiB higher. Only
+  reading payload headers can distinguish wrapped offsets. This audit makes
+  no assertion about which copy would serve a read.
+- Zero-sized entries with nonzero offsets remain in the live index even
+  though some compaction paths omit them. Runtime TTL, cookies and actual
+  payload checksums cannot be inferred from index metadata.

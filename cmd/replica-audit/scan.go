@@ -32,6 +32,7 @@ const (
 type volume struct {
 	ID          uint32
 	Status      string
+	Reason      string `json:",omitempty"`
 	Live, Bytes uint64
 	Digest      string
 }
@@ -57,7 +58,14 @@ func snapshot(info os.FileInfo) stamp {
 type files struct {
 	base              string
 	index, meta, data stamp
-	blocked           bool
+	blocked           string
+}
+
+func (f *files) block(code string) {
+	// Directory entry order is unspecified. Report a deterministic guard.
+	if f.blocked == "" || code < f.blocked {
+		f.blocked = code
+	}
 }
 
 var errScan = errors.New("incomplete or unsupported volume directory")
@@ -104,9 +112,6 @@ func inventory(root *os.Root) (map[uint32]files, error) {
 			if err != nil {
 				return nil, errScan
 			}
-			if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
-				f.blocked = true
-			}
 			switch ext {
 			case ".idx":
 				f.index = snapshot(info)
@@ -114,8 +119,17 @@ func inventory(root *os.Root) (map[uint32]files, error) {
 				f.data = snapshot(info)
 			case ".vif":
 				f.meta = snapshot(info)
+			case ".sdx":
+				f.block("sorted_index")
+			case ".cpc", ".cpd", ".cpx", ".cpldb":
+				f.block("compaction")
 			default:
-				f.blocked = true
+				f.block("erasure_coded")
+			}
+			if !info.Mode().IsRegular() {
+				f.block("nonregular")
+			} else if info.Sys().(*syscall.Stat_t).Nlink != 1 {
+				f.block("multiple_links")
 			}
 			result[id] = f
 			if len(result) > maxVolumes {
@@ -157,25 +171,36 @@ type row struct {
 
 // Replay the same delete predicate as storage.doLoading. The latest record
 // for each ID wins. Offset and log order never enter the canonical digest.
-func fold(file io.ReaderAt, f files, buf []row, v *volume) bool {
+func fold(file io.ReaderAt, f files, buf []row, v *volume) string {
 	rows := buf[:0]
 	var data [12]byte
 	count := int(f.index.size / types.NeedleMapEntrySize)
 	if count > cap(rows) {
-		return false
+		return "row_limit"
 	}
 	r := io.NewSectionReader(file, 0, f.index.size)
+	var reason string
 	err := idx.WalkIndexFile(r, 0, func(id types.NeedleId, off types.Offset, size types.Size) error {
 		if off.IsZero() || size.IsDeleted() {
 			size = types.TombstoneFileSize
-		} else if off.ToActualOffset()+needle.GetActualSize(size, needle.Version3) > f.data.size {
+		} else if off.ToActualOffset() >= f.data.size {
+			reason = "offset_past_end"
+			return errScan
+		} else if needle.GetActualSize(size, needle.Version3) > f.data.size-off.ToActualOffset() {
+			reason = "truncated_tail"
 			return errScan
 		}
 		rows = append(rows, row{id, uint32(len(rows)), size})
 		return nil
 	})
-	if err != nil || len(rows) != count {
-		return false
+	if reason != "" {
+		return reason
+	}
+	if err != nil {
+		return "index_read"
+	}
+	if len(rows) != count {
+		return "index_short_read"
 	}
 	slices.SortFunc(rows, func(a, b row) int {
 		if c := cmp.Compare(a.id, b.id); c != 0 {
@@ -197,14 +222,33 @@ func fold(file io.ReaderAt, f files, buf []row, v *volume) bool {
 		v.Bytes += uint64(x.size)
 	}
 	v.Digest = hex.EncodeToString(h.Sum(nil))
-	return true
+	return ""
 }
 
 func readVolume(root *os.Root, id uint32, f files, buf []row) volume {
-	invalid := volume{ID: id, Status: "unsupported"}
+	invalid := func(reason string) volume { return volume{ID: id, Status: "unsupported", Reason: reason} }
 	unstable := volume{ID: id, Status: "unstable"}
-	if f.blocked || f.index == (stamp{}) || f.data.size < 8 || f.meta.size <= 0 || f.meta.size > maxMetadata || f.index.size%types.NeedleMapEntrySize != 0 || f.index.size/types.NeedleMapEntrySize > maxRows {
-		return invalid
+	switch {
+	case f.blocked != "":
+		return invalid(f.blocked)
+	case f.index == (stamp{}):
+		return invalid("missing_index")
+	case f.data == (stamp{}):
+		return invalid("missing_data")
+	case f.data.size < 8:
+		return invalid("short_data_header")
+	case f.meta == (stamp{}):
+		return invalid("missing_metadata")
+	case f.meta.size <= 0:
+		return invalid("empty_metadata")
+	case f.meta.size > maxMetadata:
+		return invalid("metadata_limit")
+	case types.OffsetSize != 4:
+		return invalid("build_offset_width")
+	case f.index.size%types.NeedleMapEntrySize != 0:
+		return invalid("partial_index_row")
+	case f.index.size/types.NeedleMapEntrySize > maxRows:
+		return invalid("row_limit")
 	}
 	vf, err := openStable(root, f.base+".vif", f.meta)
 	if err != nil {
@@ -216,9 +260,19 @@ func readVolume(root *os.Root, id uint32, f files, buf []row) volume {
 		return unstable
 	}
 	var meta volume_server_pb.VolumeInfo
-	if protojson.Unmarshal(b, &meta) != nil || meta.Version != 3 || meta.BytesOffset != 4 || types.OffsetSize != 4 ||
-		(meta.Replication != "" && meta.Replication != "010") || len(meta.Files) != 0 || meta.EcShardConfig != nil {
-		return invalid
+	switch {
+	case protojson.Unmarshal(b, &meta) != nil:
+		return invalid("metadata_decode")
+	case meta.Version != 3:
+		return invalid("volume_version")
+	case meta.BytesOffset != 4:
+		return invalid("offset_width")
+	case meta.Replication != "" && meta.Replication != "010":
+		return invalid("replication")
+	case len(meta.Files) != 0:
+		return invalid("remote")
+	case meta.EcShardConfig != nil:
+		return invalid("ec_config")
 	}
 	ix, err := openStable(root, f.base+".idx", f.index)
 	if err != nil {
@@ -226,12 +280,12 @@ func readVolume(root *os.Root, id uint32, f files, buf []row) volume {
 	}
 	defer ix.Close()
 	v := volume{ID: id, Status: "stable"}
-	ok := fold(ix, f, buf, &v)
+	reason := fold(ix, f, buf, &v)
 	if !unchanged(ix, f.index) || !unchanged(vf, f.meta) {
 		return unstable
 	}
-	if !ok {
-		return invalid
+	if reason != "" {
+		return invalid(reason)
 	}
 	return v
 }

@@ -16,14 +16,34 @@ import (
 )
 
 type issue struct {
-	ID     uint32
-	Status string
-	Live   []uint64
-	Bytes  []uint64
+	ID      uint32
+	Status  string
+	Live    []uint64
+	Bytes   []uint64
+	Reasons []string `json:",omitempty"`
 }
 type result struct {
 	Total, Matched, Different, Topology, Unstable, Unsupported int
 	Issues                                                     []issue
+	Reasons                                                    map[string]int `json:",omitempty"`
+}
+
+// Preserve legacy reports with no reason. Never echo arbitrary report text.
+func validReason(v volume) bool {
+	if v.Reason == "" {
+		return true
+	}
+	if v.Status != "unsupported" {
+		return false
+	}
+	switch v.Reason {
+	case "compaction", "sorted_index", "erasure_coded", "nonregular", "multiple_links",
+		"missing_index", "missing_data", "short_data_header", "missing_metadata", "empty_metadata", "metadata_limit",
+		"build_offset_width", "partial_index_row", "row_limit", "metadata_decode", "volume_version", "offset_width",
+		"replication", "remote", "ec_config", "index_read", "index_short_read", "offset_past_end", "truncated_tail":
+		return true
+	}
+	return false
 }
 
 func valid(r report) bool {
@@ -32,7 +52,7 @@ func valid(r report) bool {
 	}
 	var prev uint32
 	for _, v := range r.Volumes {
-		if v.ID <= prev {
+		if v.ID <= prev || !validReason(v) {
 			return false
 		}
 		prev = v.ID
@@ -68,7 +88,7 @@ func compare(reports []report, expect int) (result, bool) {
 			byID[v.ID] = append(byID[v.ID], v)
 		}
 	}
-	out := result{Total: len(byID)}
+	out := result{Total: len(byID), Reasons: map[string]int{}}
 	for _, id := range slices.Sorted(maps.Keys(byID)) {
 		copies := byID[id]
 		item := issue{ID: id}
@@ -90,6 +110,10 @@ func compare(reports []report, expect int) (result, bool) {
 			continue
 		}
 		for _, v := range copies {
+			if v.Reason != "" {
+				item.Reasons = append(item.Reasons, v.Reason)
+				out.Reasons[v.Reason]++
+			}
 			if v.Status == "stable" {
 				item.Live = append(item.Live, v.Live)
 				item.Bytes = append(item.Bytes, v.Bytes)
