@@ -3,11 +3,11 @@ package filer
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"sync"
-	"time"
 
 	"hanzo.ai/s3/s3/wdclient"
 
@@ -15,7 +15,6 @@ import (
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/filer_pb"
-	"hanzo.ai/s3/s3/util"
 	util_http "hanzo.ai/s3/s3/util/http"
 )
 
@@ -126,89 +125,52 @@ func fetchChunkRange(ctx context.Context, buffer []byte, lookupFileIdFn wdclient
 	return util_http.RetriedFetchChunkData(ctx, buffer, urlStrings, cipherKey, isGzipped, false, offset, fileId)
 }
 
+var errTerminalChunkRead = errors.New("terminal chunk read failure")
+
+func canRefreshChunkLocations(err error, written int64) bool {
+	return err != nil && written == 0 && !errors.Is(err, errTerminalChunkRead)
+}
+
 func retriedStreamFetchChunkData(ctx context.Context, writer io.Writer, urlStrings []string, jwt string, cipherKey []byte, isGzipped bool, isFullChunk bool, offset int64, size int) (written int64, err error) {
-
-	var shouldRetry bool
-	var totalWritten int
-
-	for waitTime := time.Second; waitTime < util.RetryWaitTime; waitTime += waitTime / 2 {
-		// Check for context cancellation before starting retry loop
-		select {
-		case <-ctx.Done():
-			return int64(totalWritten), ctx.Err()
-		default:
+	if len(urlStrings) == 0 {
+		return 0, util_http.ErrNoChunkLocations
+	}
+	for _, location := range urlStrings {
+		if ctx.Err() != nil {
+			return written, ctx.Err()
 		}
-
-		retriedCnt := 0
-		for _, urlString := range urlStrings {
-			// Check for context cancellation before each volume server request
-			select {
-			case <-ctx.Done():
-				return int64(totalWritten), ctx.Err()
-			default:
-			}
-
-			retriedCnt++
-			var localProcessed int
-			var writeErr error
-			shouldRetry, err = util_http.ReadUrlAsStream(ctx, util_http.AppendQueryParameter(urlString, "readDeleted", "true"), jwt, cipherKey, isGzipped, isFullChunk, offset, size, func(data []byte) {
-				// Check for context cancellation during data processing
-				select {
-				case <-ctx.Done():
-					writeErr = ctx.Err()
-					return
-				default:
-				}
-
-				if totalWritten > localProcessed {
-					toBeSkipped := totalWritten - localProcessed
-					if len(data) <= toBeSkipped {
-						localProcessed += len(data)
-						return // skip if already processed
-					}
-					data = data[toBeSkipped:]
-					localProcessed += toBeSkipped
-				}
-				var writtenCount int
-				writtenCount, writeErr = writer.Write(data)
-				localProcessed += writtenCount
-				totalWritten += writtenCount
-			})
-			if !shouldRetry {
-				break
-			}
+		var writeErr error
+		var retry bool
+		retry, err = util_http.ReadUrlAsStream(ctx, util_http.AppendQueryParameter(location, "readDeleted", "true"), jwt, cipherKey, isGzipped, isFullChunk, offset, size, func(data []byte) {
 			if writeErr != nil {
-				err = writeErr
-				break
+				return
 			}
-			if err != nil {
-				glog.V(0).InfofCtx(ctx, "read %s failed, err: %v", urlString, err)
-			} else {
-				break
+			if writeErr = ctx.Err(); writeErr != nil {
+				return
 			}
+			var n int
+			n, writeErr = writer.Write(data)
+			written += int64(n)
+			if writeErr == nil && n != len(data) {
+				writeErr = io.ErrShortWrite
+			}
+		})
+		if writeErr != nil {
+			return written, fmt.Errorf("%w: %w", errTerminalChunkRead, writeErr)
 		}
-		// all nodes have tried it
-		if retriedCnt == len(urlStrings) {
-			break
+		if err == nil {
+			return written, nil
 		}
-		if err != nil && shouldRetry {
-			glog.V(0).InfofCtx(ctx, "retry reading in %v", waitTime)
-			// Sleep with proper context cancellation and timer cleanup
-			timer := time.NewTimer(waitTime)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return int64(totalWritten), ctx.Err()
-			case <-timer.C:
-				// Continue with retry
-			}
-		} else {
-			break
+		if !retry {
+			return written, fmt.Errorf("%w: %w", errTerminalChunkRead, err)
+		}
+		// A streaming writer cannot rewind. Never splice a failed replica's
+		// prefix onto another copy, even if both advertise the same length.
+		if written != 0 {
+			return written, err
 		}
 	}
-
-	return int64(totalWritten), err
-
+	return written, err
 }
 
 func MaybeManifestize(saveFunc SaveDataAsChunkFunctionType, inputChunks []*filer_pb.FileChunk) (chunks []*filer_pb.FileChunk, err error) {

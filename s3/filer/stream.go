@@ -194,7 +194,7 @@ func PrepareStreamContentWithThrottler(ctx context.Context, masterClient wdclien
 			}
 
 			// If read failed, try to invalidate cache and re-lookup
-			if err != nil && written == 0 {
+			if canRefreshChunkLocations(err, written) {
 				if invalidator, ok := masterClient.(CacheInvalidator); ok {
 					glog.V(0).InfofCtx(ctx, "read chunk %s failed, invalidating cache and retrying", chunkView.FileId)
 					invalidator.InvalidateCache(chunkView.FileId)

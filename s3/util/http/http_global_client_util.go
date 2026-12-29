@@ -26,6 +26,9 @@ import (
 )
 
 var ErrNotFound = fmt.Errorf("not found")
+
+// Missing routing information is not evidence that persisted data was deleted.
+var ErrNoChunkLocations = errors.New("no chunk locations available")
 var ErrTooManyRequests = fmt.Errorf("too many requests")
 
 type jwtSigningReadConfig struct {
@@ -102,7 +105,11 @@ func Get(url string) ([]byte, bool, error) {
 }
 
 func GetAuthenticated(url, jwt string) ([]byte, bool, error) {
-	request, err := http.NewRequest(http.MethodGet, url, nil)
+	return getAuthenticated(context.Background(), url, jwt, false)
+}
+
+func getAuthenticated(ctx context.Context, url, jwt string, chunk bool) ([]byte, bool, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, true, err
 	}
@@ -114,6 +121,18 @@ func GetAuthenticated(url, jwt string) ([]byte, bool, error) {
 		return nil, true, err
 	}
 	defer CloseResponse(response)
+
+	// Classify before decoding an error page. Only chunk replicas can
+	// recover a 404 from another location, never generic metadata GETs.
+	if chunk && response.StatusCode >= 400 {
+		// Keep the encrypted path's original error classification for
+		// persisted log replay, which skips ErrNotFound as deleted data.
+		if response.StatusCode == http.StatusNotFound {
+			return nil, true, fmt.Errorf("%s: %s", url, response.Status)
+		}
+		retry, err := chunkStatusError(url, response)
+		return nil, retry, err
+	}
 
 	var reader io.ReadCloser
 	switch response.Header.Get("Content-Encoding") {
@@ -372,7 +391,22 @@ func ReadUrl(ctx context.Context, fileUrl string, cipherKey []byte, isContentCom
 	return n, err
 }
 
+func chunkStatusError(fileURL string, r *http.Response) (bool, error) {
+	switch r.StatusCode {
+	case http.StatusNotFound:
+		return true, fmt.Errorf("%s: %s: %w", fileURL, r.Status, ErrNotFound)
+	case http.StatusTooManyRequests:
+		return false, fmt.Errorf("%s: %s: %w", fileURL, r.Status, ErrTooManyRequests)
+	}
+	return r.StatusCode >= 499, fmt.Errorf("%s: %s", fileURL, r.Status)
+}
+
+var errChunkTooLong = errors.New("decoded chunk exceeds expected length")
+
 func ReadUrlAsStream(ctx context.Context, fileUrl, jwt string, cipherKey []byte, isContentGzipped bool, isFullChunk bool, offset int64, size int, fn func(data []byte)) (retryable bool, err error) {
+	if offset < 0 || size < 0 {
+		return false, errors.New("invalid chunk range")
+	}
 	if cipherKey != nil {
 		return readEncryptedUrl(ctx, fileUrl, jwt, cipherKey, isContentGzipped, isFullChunk, offset, size, fn)
 	}
@@ -396,14 +430,7 @@ func ReadUrlAsStream(ctx context.Context, fileUrl, jwt string, cipherKey []byte,
 	}
 	defer CloseResponse(r)
 	if r.StatusCode >= 400 {
-		if r.StatusCode == http.StatusNotFound {
-			return true, fmt.Errorf("%s: %s: %w", fileUrl, r.Status, ErrNotFound)
-		}
-		if r.StatusCode == http.StatusTooManyRequests {
-			return false, fmt.Errorf("%s: %s: %w", fileUrl, r.Status, ErrTooManyRequests)
-		}
-		retryable = r.StatusCode >= 499
-		return retryable, fmt.Errorf("%s: %s", fileUrl, r.Status)
+		return chunkStatusError(fileUrl, r)
 	}
 
 	var reader io.ReadCloser
@@ -419,9 +446,9 @@ func ReadUrlAsStream(ctx context.Context, fileUrl, jwt string, cipherKey []byte,
 		reader = r.Body
 	}
 
-	var (
-		m int
-	)
+	// A full manifest is fetched without a known size (zero).
+	remaining := size
+	var m int
 	buf := mem.Allocate(256 * 1024)
 	defer mem.Free(buf)
 
@@ -435,9 +462,18 @@ func ReadUrlAsStream(ctx context.Context, fileUrl, jwt string, cipherKey []byte,
 
 		m, err = reader.Read(buf)
 		if m > 0 {
+			if size > 0 {
+				if m > remaining {
+					return true, errChunkTooLong
+				}
+				remaining -= m
+			}
 			fn(buf[:m])
 		}
 		if err == io.EOF {
+			if remaining != 0 {
+				return true, io.ErrUnexpectedEOF
+			}
 			return false, nil
 		}
 		if err != nil {
@@ -448,9 +484,9 @@ func ReadUrlAsStream(ctx context.Context, fileUrl, jwt string, cipherKey []byte,
 }
 
 func readEncryptedUrl(ctx context.Context, fileUrl, jwt string, cipherKey []byte, isContentCompressed bool, isFullChunk bool, offset int64, size int, fn func(data []byte)) (bool, error) {
-	encryptedData, retryable, err := GetAuthenticated(fileUrl, jwt)
+	encryptedData, retryable, err := getAuthenticated(ctx, fileUrl, jwt, true)
 	if err != nil {
-		return retryable, fmt.Errorf("fetch %s: %v", fileUrl, err)
+		return retryable, fmt.Errorf("fetch chunk: %w", err)
 	}
 	decryptedData, err := util.Decrypt(encryptedData, util.CipherKey(cipherKey))
 	if err != nil {
@@ -459,13 +495,16 @@ func readEncryptedUrl(ctx context.Context, fileUrl, jwt string, cipherKey []byte
 	if isContentCompressed {
 		decryptedData, err = util.DecompressData(decryptedData)
 		if err != nil {
-			glog.V(0).InfofCtx(ctx, "unzip decrypt %s: %v", fileUrl, err)
+			return true, fmt.Errorf("decompress chunk: %w", err)
 		}
 	}
-	if len(decryptedData) < int(offset)+size {
-		return false, fmt.Errorf("read decrypted %s size %d [%d, %d)", fileUrl, len(decryptedData), offset, int(offset)+size)
+	if size > len(decryptedData) || offset > int64(len(decryptedData)-size) {
+		return true, io.ErrUnexpectedEOF
 	}
 	if isFullChunk {
+		if size > 0 && len(decryptedData) != size {
+			return true, errChunkTooLong
+		}
 		fn(decryptedData)
 	} else {
 		sliceEnd := int(offset) + size
@@ -545,6 +584,12 @@ func (r *CountingReader) Read(p []byte) (n int, err error) {
 }
 
 func RetriedFetchChunkData(ctx context.Context, buffer []byte, urlStrings []string, cipherKey []byte, isGzipped bool, isFullChunk bool, offset int64, fileId string) (n int, err error) {
+	if len(urlStrings) == 0 {
+		return 0, ErrNoChunkLocations
+	}
+	if len(buffer) == 0 {
+		return 0, nil
+	}
 
 	loadJwtConfigOnce.Do(loadJwtConfig)
 	var jwt security.EncodedJwt
@@ -589,11 +634,14 @@ func RetriedFetchChunkData(ctx context.Context, buffer []byte, urlStrings []stri
 				default:
 				}
 
-				if n < len(buffer) {
-					x := copy(buffer[n:], data)
-					n += x
-				}
+				n += copy(buffer[n:], data)
 			})
+			if err == nil && n != len(buffer) {
+				if ctx.Err() != nil {
+					return n, ctx.Err()
+				}
+				shouldRetry, err = true, io.ErrUnexpectedEOF
+			}
 			if !shouldRetry {
 				break
 			}
@@ -687,14 +735,8 @@ func readUrlDirectToBuffer(ctx context.Context, fileUrl, jwt string, buffer []by
 	defer CloseResponse(r)
 
 	if r.StatusCode >= 400 {
-		if r.StatusCode == http.StatusNotFound {
-			return 0, true, fmt.Errorf("%s: %s: %w", fileUrl, r.Status, ErrNotFound)
-		}
-		if r.StatusCode == http.StatusTooManyRequests {
-			return 0, false, fmt.Errorf("%s: %s: %w", fileUrl, r.Status, ErrTooManyRequests)
-		}
-		retryable = r.StatusCode >= 499
-		return 0, retryable, fmt.Errorf("%s: %s", fileUrl, r.Status)
+		retryable, err = chunkStatusError(fileUrl, r)
+		return 0, retryable, err
 	}
 
 	// Read directly into the buffer without intermediate copying
@@ -722,5 +764,13 @@ func readUrlDirectToBuffer(ctx context.Context, fileUrl, jwt string, buffer []by
 		}
 	}
 
+	// Reading exactly len(buffer) bytes need not have consumed the body.
+	// Require EOF, including any transparent decoder's trailer checks.
+	var extra [1]byte
+	if n, err := io.ReadFull(r.Body, extra[:]); n > 0 {
+		return totalRead, true, errChunkTooLong
+	} else if err != io.EOF {
+		return totalRead, true, err
+	}
 	return totalRead, false, nil
 }

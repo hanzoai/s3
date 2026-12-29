@@ -3,6 +3,7 @@ package filer
 import (
 	"context"
 	"fmt"
+	"io"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -232,7 +233,10 @@ func (s *SingleChunkCacher) startCaching() {
 	// Allocate buffer and download without holding the lock
 	// This allows multiple downloads to proceed in parallel
 	data := mem.Allocate(s.chunkSize)
-	_, fetchErr := util_http.RetriedFetchChunkData(context.Background(), data, urlStrings, s.cipherKey, s.isGzipped, true, 0, s.chunkFileId)
+	n, fetchErr := util_http.RetriedFetchChunkData(context.Background(), data, urlStrings, s.cipherKey, s.isGzipped, true, 0, s.chunkFileId)
+	if fetchErr == nil && n != s.chunkSize {
+		fetchErr = io.ErrUnexpectedEOF
+	}
 
 	// Now acquire lock to update state
 	if fetchErr != nil {

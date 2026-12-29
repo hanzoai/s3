@@ -172,7 +172,7 @@ func streamChunksPrefetched(
 		// + re-fetch (same as sequential path stream.go:197). We check result.fetchErr
 		// and result.written (not copied) to avoid wrongly retrying when the fetch
 		// succeeded but the response writer failed on the first write.
-		if result.fetchErr != nil && result.written == 0 {
+		if canRefreshChunkLocations(result.fetchErr, result.written) {
 			if err := localCtx.Err(); err != nil {
 				consumeErr = err
 				break
