@@ -69,7 +69,7 @@ Treat reports as internal metadata.
   says nothing about payload bytes, checksums or read availability.
 - The command processes one volume at a time and reuses a row buffer capped
   at 16 MiB (1,048,576 entries). It refuses larger indexes, partial records,
-  remote or erasure-coded metadata, sorted indexes and compaction markers.
+  remote or erasure-coded metadata and compaction markers.
   Limits are 8,192 volumes, 64 KiB per metadata file and 2 MiB per report.
   Directory inventory and report metadata take additional bounded memory.
 
@@ -90,3 +90,25 @@ as one unsupported volume. Older reports lack reasons and remain comparable.
 - Zero-sized entries with nonzero offsets remain in the live index even
   though some compaction paths omit them. Runtime TTL, cookies and actual
   payload checksums cannot be inferred from index metadata.
+
+## Sorted replica indexes
+
+Read-only volumes can use a sorted table alongside the append log.
+`NewSortedFileNeedleMap` normally reuses a strictly newer table and
+regenerates an older or equal one. An offline audit cannot know which view
+a running process uses. It always requires the append log and checks any
+sorted table independently by streaming it in key order. Both files must
+remain stable throughout the observation.
+
+The sorted table must have strictly increasing keys and nonzero offsets.
+In-place tombstones (-1) retain their original key and offset. After excluding
+those tombstones, every live key, size and local offset must match the replayed
+log. Offsets still do not enter the cross-replica digest. Empty sorted tables
+are valid only with an empty live set. Each table has the same row cap as
+the log and shares its 16 MiB working buffer.
+
+`sorted_newer_mismatch` and `sorted_stale_mismatch` mean the local views
+disagree. The latter includes equal timestamps. Both remain unsupported.
+Malformed or unreadable tables are also unsupported. A changed table
+invalidates the observation as unstable. A diagnostic is never an instruction
+to regenerate, delete or promote a copy.

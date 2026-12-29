@@ -56,9 +56,9 @@ func snapshot(info os.FileInfo) stamp {
 }
 
 type files struct {
-	base              string
-	index, meta, data stamp
-	blocked           string
+	base                      string
+	index, meta, data, sorted stamp
+	blocked                   string
 }
 
 func (f *files) block(code string) {
@@ -120,7 +120,7 @@ func inventory(root *os.Root) (map[uint32]files, error) {
 			case ".vif":
 				f.meta = snapshot(info)
 			case ".sdx":
-				f.block("sorted_index")
+				f.sorted = snapshot(info)
 			case ".cpc", ".cpd", ".cpx", ".cpldb":
 				f.block("compaction")
 			default:
@@ -164,9 +164,9 @@ func unchanged(f *os.File, want stamp) bool {
 }
 
 type row struct {
-	id   types.NeedleId
-	seq  uint32
-	size types.Size
+	id     types.NeedleId
+	offset types.Offset
+	size   types.Size
 }
 
 // Replay the same delete predicate as storage.doLoading. The latest record
@@ -190,7 +190,7 @@ func fold(file io.ReaderAt, f files, buf []row, v *volume) string {
 			reason = "truncated_tail"
 			return errScan
 		}
-		rows = append(rows, row{id, uint32(len(rows)), size})
+		rows = append(rows, row{id, off, size})
 		return nil
 	})
 	if reason != "" {
@@ -202,12 +202,10 @@ func fold(file io.ReaderAt, f files, buf []row, v *volume) string {
 	if len(rows) != count {
 		return "index_short_read"
 	}
-	slices.SortFunc(rows, func(a, b row) int {
-		if c := cmp.Compare(a.id, b.id); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.seq, b.seq)
-	})
+	// Stable sort preserves write order among repeated IDs and leaves
+	// space in each 16-byte row for the local offset. Compact into the
+	// same buffer so a sorted sidecar needs no second resident table.
+	slices.SortStableFunc(rows, func(a, b row) int { return cmp.Compare(a.id, b.id) })
 	h := sha256.New()
 	// Bind the local namespace to the evidence without exposing its name.
 	h.Write([]byte("s3-live-v1\x00" + f.base + "\x00"))
@@ -218,11 +216,67 @@ func fold(file io.ReaderAt, f files, buf []row, v *volume) string {
 		binary.BigEndian.PutUint64(data[:8], uint64(x.id))
 		binary.BigEndian.PutUint32(data[8:], uint32(x.size))
 		h.Write(data[:])
+		rows[v.Live] = x
 		v.Live++
 		v.Bytes += uint64(x.size)
 	}
 	v.Digest = hex.EncodeToString(h.Sum(nil))
 	return ""
+}
+
+// SortedFileNeedleMap.Get binary-searches this table. A strictly newer
+// table can be reused on open; older or equal would normally be rebuilt.
+// Neither timestamp proves which table is active, so require both live
+// views to agree, including offsets within this replica's own data file.
+func checkSorted(file io.ReaderAt, f files, live []row) string {
+	if f.sorted.size%types.NeedleMapEntrySize != 0 {
+		return "partial_sorted_row"
+	}
+	count := f.sorted.size / types.NeedleMapEntrySize
+	if count > maxRows {
+		return "sorted_limit"
+	}
+	mismatch := "sorted_stale_mismatch"
+	if f.sorted.modified.Nano() > f.index.modified.Nano() {
+		mismatch = "sorted_newer_mismatch"
+	}
+	var prev types.NeedleId
+	var seen int64
+	var n int
+	var reason string
+	err := idx.WalkIndexFile(io.NewSectionReader(file, 0, f.sorted.size), 0, func(id types.NeedleId, off types.Offset, size types.Size) error {
+		if seen > 0 && id <= prev {
+			reason = "sorted_order"
+			return errScan
+		}
+		prev = id
+		seen++
+		// The encoder emits only live rows. Delete patches the size
+		// in place to -1, preserving the existing key and offset.
+		if off.IsZero() || (size.IsDeleted() && !size.IsTombstone()) {
+			reason = "sorted_encoding"
+			return errScan
+		}
+		if size.IsTombstone() {
+			return nil
+		}
+		if n >= len(live) || live[n] != (row{id, off, size}) {
+			reason = mismatch
+			return errScan
+		}
+		n++
+		return nil
+	})
+	switch {
+	case reason != "":
+		return reason
+	case err != nil || seen != count:
+		return "sorted_read"
+	case n != len(live):
+		return mismatch
+	default:
+		return ""
+	}
 }
 
 func readVolume(root *os.Root, id uint32, f files, buf []row) volume {
@@ -281,6 +335,17 @@ func readVolume(root *os.Root, id uint32, f files, buf []row) volume {
 	defer ix.Close()
 	v := volume{ID: id, Status: "stable"}
 	reason := fold(ix, f, buf, &v)
+	if reason == "" && f.sorted != (stamp{}) {
+		table, err := openStable(root, f.base+".sdx", f.sorted)
+		if err != nil {
+			return unstable
+		}
+		defer table.Close()
+		reason = checkSorted(table, f, buf[:v.Live])
+		if !unchanged(table, f.sorted) {
+			return unstable
+		}
+	}
 	if !unchanged(ix, f.index) || !unchanged(vf, f.meta) {
 		return unstable
 	}

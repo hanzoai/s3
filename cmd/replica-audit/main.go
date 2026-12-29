@@ -37,6 +37,8 @@ func validReason(v volume) bool {
 		return false
 	}
 	switch v.Reason {
+	case "partial_sorted_row", "sorted_limit", "sorted_stale_mismatch", "sorted_newer_mismatch", "sorted_order", "sorted_encoding", "sorted_read":
+		return true
 	case "compaction", "sorted_index", "erasure_coded", "nonregular", "multiple_links",
 		"missing_index", "missing_data", "short_data_header", "missing_metadata", "empty_metadata", "metadata_limit",
 		"build_offset_width", "partial_index_row", "row_limit", "metadata_decode", "volume_version", "offset_width",

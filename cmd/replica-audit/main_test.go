@@ -89,7 +89,6 @@ func TestRefuse(t *testing.T) {
 		"short":       "short_data_header",
 		"missingdata": "missing_data",
 		"missingmeta": "missing_metadata",
-		"sorted":      "sorted_index",
 		"metadata":    "metadata_limit",
 		"linked":      "multiple_links",
 		"ec":          "ec_config"} {
@@ -111,8 +110,6 @@ func TestRefuse(t *testing.T) {
 				check(t, os.Remove(p+".dat"))
 			case "missingmeta":
 				check(t, os.Remove(p+".vif"))
-			case "sorted":
-				put(t, p+".sdx", nil)
 			case "metadata":
 				check(t, os.Truncate(p+".vif", maxMetadata+1))
 			case "linked":
@@ -299,5 +296,95 @@ func TestExtentAndDeleteSemantics(t *testing.T) {
 	f.data.size = end
 	if reason := fold(bytes.NewReader(b.Bytes()[:16]), f, buf, &volume{}); reason != "index_short_read" {
 		t.Fatal("undetected partial read", reason)
+	}
+}
+
+func TestSortedSidecar(t *testing.T) {
+	// Index log has an overwrite, an active zero-size record and a deleted
+	// key. A freshly regenerated table may omit the in-place tombstone.
+	a, b, c := rec{1, 2, 8}, rec{2, 12, 0}, rec{3, 20, -1}
+	for _, tc := range []struct {
+		name    string
+		records []rec
+		delta   int
+		want    string
+	}{
+		{"newer", []rec{a, b, c}, 1, ""},
+		{"older-agrees", []rec{a, b}, -1, ""},
+		{"equal-time-agrees", []rec{a, b}, 0, ""},
+		{"wrong-offset", []rec{{1, 1, 8}, b}, 1, "sorted_newer_mismatch"},
+		{"stale-size", []rec{{1, 2, 7}, b}, -1, "sorted_stale_mismatch"},
+		{"equal-time-missing", []rec{a}, 0, "sorted_stale_mismatch"},
+		{"extra", []rec{a, b, {3, 20, 4}}, 1, "sorted_newer_mismatch"},
+		{"duplicate", []rec{a, a, b}, 1, "sorted_order"},
+		{"unordered", []rec{a, b, c, {2, 1, -1}}, 1, "sorted_order"},
+		{"zero-offset", []rec{a, b, {3, 0, -1}}, 1, "sorted_encoding"},
+		{"bad-negative", []rec{a, b, {3, 20, -6}}, 1, "sorted_encoding"},
+		{"partial", nil, 1, "partial_sorted_row"},
+		{"over-cap", nil, 1, "sorted_limit"},
+		{"empty", nil, 1, "sorted_newer_mismatch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := fixture(t, dir, 1, rec{1, 1, 7}, b, rec{3, 20, 4}, a, rec{3, 0, -1})
+			base, err := scan(dir, 1)
+			check(t, err)
+			var encoded bytes.Buffer
+			check(t, binary.Write(&encoded, binary.BigEndian, tc.records))
+			put(t, p+".sdx", encoded.Bytes())
+			switch tc.name {
+			case "partial":
+				check(t, os.Truncate(p+".sdx", 1))
+			case "over-cap":
+				check(t, os.Truncate(p+".sdx", (maxRows+1)*16))
+			}
+			when := time.Unix(100000, 0)
+			check(t, os.Chtimes(p+".idx", when, when))
+			check(t, os.Chtimes(p+".sdx", when, when.Add(time.Duration(tc.delta)*time.Second)))
+			r, err := scan(dir, 1)
+			check(t, err)
+			got := r.Volumes[0]
+			if !valid(r) || got.Reason != tc.want {
+				t.Fatalf("got %q want %q", got.Reason, tc.want)
+			}
+			if tc.want == "" {
+				if got != base.Volumes[0] || got.Live != 2 || got.Bytes != 8 {
+					t.Fatal("different local representations should agree")
+				}
+			} else if got.Status != "unsupported" || got.Digest != "" {
+				t.Fatal("ambiguous sorted sidecar accepted")
+			}
+		})
+	}
+}
+
+func TestSortedRotationAndEmpty(t *testing.T) {
+	dir := t.TempDir()
+	p := fixture(t, dir, 1, rec{1, 1, 3}, rec{1, 0, -1})
+	put(t, p+".sdx", nil)
+	root, err := os.OpenRoot(dir)
+	check(t, err)
+	defer root.Close()
+	info, err := root.Stat(".")
+	check(t, err)
+	first, err := inventory(root)
+	check(t, err)
+	r, err := scan(dir, 1)
+	check(t, err)
+	if r.Volumes[0].Status != "stable" || r.Volumes[0].Live != 0 {
+		t.Fatal("empty table after deletions rejected")
+	}
+	put(t, p+".new", nil)
+	check(t, os.Rename(p+".new", p+".sdx"))
+	got, err := finish(root, dir, info, first, r)
+	check(t, err)
+	if got.Volumes[0].Status != "unstable" {
+		t.Fatal("missed sidecar rotation")
+	}
+	check(t, os.Remove(p+".idx"))
+	got, err = scan(dir, 1)
+	check(t, err)
+	if got.Volumes[0].Reason != "missing_index" {
+		t.Fatal("solo sidecar accepted")
 	}
 }
