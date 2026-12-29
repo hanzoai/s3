@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"hanzo.ai/s3/s3/cluster"
 	"hanzo.ai/s3/s3/filer"
@@ -81,7 +82,18 @@ func syntheticZAPRequest(ctx context.Context, bucket, key, sessionToken string) 
 			path += "/" + key
 		}
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://zap.local"+path, nil)
+	// ZAP supplies a literal object name. Parsing it as a URL can lose part
+	// of the key or leave IAM without a request. This adapter is local only.
+	const host = "zap.local"
+	req := (&http.Request{
+		Method:     http.MethodGet,
+		URL:        &url.URL{Scheme: "http", Host: host, Path: path},
+		Host:       host,
+		Header:     make(http.Header),
+		Proto:      "HTTP/1.1",
+		ProtoMajor: 1,
+		ProtoMinor: 1,
+	}).WithContext(ctx)
 	if sessionToken != "" {
 		req.Header.Set("X-Amz-Security-Token", sessionToken)
 	}

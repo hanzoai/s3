@@ -2295,6 +2295,10 @@ func (iam *IdentityAccessManagement) evaluateIAMPolicies(r *http.Request, identi
 // VerifyActionPermission checks if the identity is allowed to perform the action on the resource.
 // It handles both traditional identities (via Actions) and IAM/STS identities (via Policy).
 func (iam *IdentityAccessManagement) VerifyActionPermission(r *http.Request, identity *Identity, action Action, bucket, object string) s3err.ErrorCode {
+	// Session policy evaluation requires both the headers and the query.
+	if r == nil || r.URL == nil {
+		return s3err.ErrAccessDenied
+	}
 	// Fail closed if identity is nil
 	if identity == nil {
 		glog.V(3).Infof("VerifyActionPermission called with nil identity for action %s on %s/%s", action, bucket, object)
