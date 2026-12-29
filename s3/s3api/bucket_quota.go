@@ -70,6 +70,20 @@ type bucketQuotaState struct {
 
 // bucketQuotaEnforcer enforces per-bucket byte quotas at S3 write time while
 // reconciling with master per-bucket collection accounting within seconds.
+//
+// Multi-gateway overshoot bound:
+// Each S3 gateway tracks committedDelta and inFlightBytes in its own memory and
+// reconciles baselineBytes from master collection accounting at most every
+// refreshInterval (defaultBucketQuotaRefreshInterval = 5s). With N independent
+// gateways writing concurrently to a bucket of quota Q and master baseline B
+// (remaining headroom R = max(0, Q - B)):
+//   - Within a single refresh window before master accounting catches up, each
+//     gateway independently admits up to R bytes of sized writes, so across N
+//     gateways total admitted bytes are bounded by N*R and overshoot above Q is
+//     bounded by (N - 1)*R.
+//   - Once refreshInterval elapses and master reports the committed collection
+//     size (>= Q), every gateway refreshes baselineBytes and rejects further
+//     writes with QuotaExceeded (HTTP 403).
 type bucketQuotaEnforcer struct {
 	source          bucketQuotaSource
 	refreshInterval time.Duration

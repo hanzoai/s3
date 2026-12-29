@@ -380,3 +380,72 @@ func TestMapCopyErrorReadOnlyReturnsQuotaExceeded(t *testing.T) {
 		t.Fatalf("expected ErrQuotaExceeded for wrapped ErrReadOnly, got %v", got)
 	}
 }
+
+func TestBucketQuotaMultiGatewayOvershootBound(t *testing.T) {
+	const (
+		mib      = int64(1024 * 1024)
+		numGWs   = 4
+		quota    = 100 * mib
+		baseline = 80 * mib // remaining headroom R = 20 MiB per gateway before refresh
+		headroom = quota - baseline
+		bucketNm = "org-multi-gw"
+	)
+
+	src := newMockBucketQuotaSource()
+	src.Set(bucketNm, quota, baseline)
+
+	var clockMu sync.Mutex
+	now := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+
+	gws := make([]*bucketQuotaEnforcer, numGWs)
+	for i := range numGWs {
+		qe := newBucketQuotaEnforcer(src)
+		qe.now = nowFn
+		gws[i] = qe
+	}
+
+	// Within one refresh window, each of the N gateways independently sees R = 20 MiB
+	// of headroom. Each admits 2x 10 MiB and rejects a 3rd 10 MiB write.
+	var totalAccepted int64
+	for i, qe := range gws {
+		for j := range 2 {
+			rel, code := qe.CheckAndReserve(context.Background(), bucketNm, 10*mib)
+			if code != s3err.ErrNone || rel == nil {
+				t.Fatalf("gw[%d] write %d within headroom should succeed, got %v", i, j, code)
+			}
+			rel(true, 10*mib)
+			totalAccepted += 10 * mib
+		}
+		if _, code := qe.CheckAndReserve(context.Background(), bucketNm, 1*mib); code != s3err.ErrQuotaExceeded {
+			t.Fatalf("gw[%d] write exceeding local headroom should fail with QuotaExceeded, got %v", i, code)
+		}
+	}
+
+	// Total accepted across N gateways is bounded by N*R; overshoot above Q is bounded by (N-1)*R.
+	if totalAccepted > int64(numGWs)*headroom {
+		t.Fatalf("total accepted %d exceeded N*R bound %d", totalAccepted, int64(numGWs)*headroom)
+	}
+	overshoot := (baseline + totalAccepted) - quota
+	maxOvershoot := int64(numGWs-1) * headroom
+	if overshoot != maxOvershoot {
+		t.Fatalf("expected worst-case multi-gateway overshoot %d ((N-1)*R), got %d", maxOvershoot, overshoot)
+	}
+
+	// Master collection accounting catches up and refreshInterval elapses.
+	src.Set(bucketNm, quota, baseline+totalAccepted)
+	clockMu.Lock()
+	now = now.Add(defaultBucketQuotaRefreshInterval + time.Second)
+	clockMu.Unlock()
+
+	// After refresh, every gateway sees authoritative usage >= Q and rejects writes.
+	for i, qe := range gws {
+		if _, code := qe.CheckAndReserve(context.Background(), bucketNm, 1); code != s3err.ErrQuotaExceeded {
+			t.Fatalf("gw[%d] after master refresh should reject with QuotaExceeded, got %v", i, code)
+		}
+	}
+}
