@@ -17,6 +17,9 @@
 # This replaces .hanzo/workflows/release.yml, dropped at b4ca934fad for never
 # having run. Until now nothing built this image at all; the gate below ran and
 # published nothing.
+# First release with atomic conditional writes. Factory advances beyond
+# published versions even if the registry already has this patch.
+version: "1.0.66"
 images:
   - name: s3
     context: .
