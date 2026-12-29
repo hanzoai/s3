@@ -5,7 +5,6 @@ import (
 	"io"
 
 	"hanzo.ai/s3/s3/filer"
-	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/pb/filer_pb"
 	"hanzo.ai/s3/s3/replication/source"
 	util_http "hanzo.ai/s3/s3/util/http"
@@ -78,28 +77,33 @@ func copyChunkViews(chunkViews *filer.IntervalList[*filer.ChunkView], filerSourc
 			return err
 		}
 
-		var writeErr error
-		var shouldRetry bool
-		jwt := filer.JwtForVolumeServer(chunk.FileId)
-
-		for _, fileUrl := range fileUrls {
-			shouldRetry, err = util_http.ReadUrlAsStream(context.Background(), fileUrl, jwt, chunk.CipherKey, chunk.IsGzipped, chunk.IsFullChunk(), chunk.OffsetInChunk, int(chunk.ViewSize), func(data []byte) {
-				writeErr = writeFunc(data)
-			})
-			if err != nil {
-				glog.V(1).Infof("read from %s: %v", fileUrl, err)
-			} else if writeErr != nil {
-				glog.V(1).Infof("copy from %s: %v", fileUrl, writeErr)
-			} else {
-				break
-			}
-		}
-		if shouldRetry && err != nil {
+		if err := copyReplicaChunk(fileUrls, filer.JwtForVolumeServer(chunk.FileId), chunk, writeFunc); err != nil {
 			return err
-		}
-		if writeErr != nil {
-			return writeErr
 		}
 	}
 	return nil
+}
+
+// The sink cannot rewind. Only a retryable failure before the first write
+// can move to another source without duplicating or splicing output.
+func copyReplicaChunk(urls []string, jwt string, chunk *filer.ChunkView, writeFunc func([]byte) error) error {
+	lastErr := util_http.ErrNoChunkLocations
+	for _, location := range urls {
+		var writeErr error
+		var wrote bool
+		retry, err := util_http.ReadUrlAsStream(context.Background(), location, jwt, chunk.CipherKey, chunk.IsGzipped, chunk.IsFullChunk(), chunk.OffsetInChunk, int(chunk.ViewSize), func(data []byte) {
+			if writeErr == nil {
+				wrote = true
+				writeErr = writeFunc(data)
+			}
+		})
+		if writeErr != nil {
+			return writeErr
+		}
+		if err == nil || !retry || wrote {
+			return err
+		}
+		lastErr = err
+	}
+	return lastErr
 }
