@@ -312,6 +312,7 @@ message ObjectMutation {
         DELETE           = 1; // delete the entry at directory/name (no error if absent)
         PATCH_EXTENDED   = 2; // merge set_extended / remove delete_extended on the entry
         RECOMPUTE_LATEST = 3; // scan a directory and re-point a parent entry (recompute)
+        reserved 4; // Native ZAP REQUIRE_DIRECTORY, see s3/pb/filer_pb/zap_mutations.go
     }
     Type type = 1;
     string directory = 2;

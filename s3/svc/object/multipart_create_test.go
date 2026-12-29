@@ -235,7 +235,7 @@ type lostAckFiler struct{ *fakeFilerClient }
 
 func (f lostAckFiler) ObjectTransaction(ctx context.Context, req *filer_pb.ObjectTransactionRequest) (*filer_pb.ObjectTransactionResponse, error) {
 	resp, err := f.fakeFilerClient.ObjectTransaction(ctx, req)
-	if err == nil && resp.ErrorCode == filer_pb.FilerError_OK && req.Mutations[0].Type == filer_pb.ObjectMutation_PUT {
+	if err == nil && resp.ErrorCode == filer_pb.FilerError_OK && req.Mutations[len(req.Mutations)-1].Type == filer_pb.ObjectMutation_PUT {
 		return nil, context.DeadlineExceeded
 	}
 	return resp, err
@@ -403,5 +403,55 @@ func TestMultipartCreateOnlyLostAbortAckDifferentIDs(t *testing.T) {
 	got, err := store.Get(ctx, bucket, key, GetOptions{})
 	if err != nil || !bytes.Equal(got.Data, want) {
 		t.Fatalf("winner lost: size %d, err %v", len(got.Data), err)
+	}
+}
+
+// Run another gateway's abort after the publishing gateway has read every
+// staging entry but before the owner's transaction acquires its path lock.
+type abortBeforePublishFiler struct {
+	*fakeFilerClient
+	abort func() error
+}
+
+func (f abortBeforePublishFiler) ObjectTransaction(ctx context.Context, req *filer_pb.ObjectTransactionRequest) (*filer_pb.ObjectTransactionResponse, error) {
+	if err := f.abort(); err != nil {
+		return nil, err
+	}
+	return f.fakeFilerClient.ObjectTransaction(ctx, req)
+}
+
+func TestMultipartCreateOnlyConcurrentAbort(t *testing.T) {
+	vol := newFakeVolumeServer(t)
+	defer vol.close()
+	fc := newFakeFilerClient(vol)
+	gateway := func(client filer_pb.HanzoFilerClient) *FilerStore {
+		return NewFilerStoreWithOptions(FilerStoreOptions{WithFilerClientFn: func(_ bool, fn func(filer_pb.HanzoFilerClient) error) error { return fn(client) }})
+	}
+	ctx := t.Context()
+	const bucket, key = "archive", "repo"
+	other := gateway(fc)
+	if err := other.MakeBucket(ctx, bucket, ""); err != nil {
+		t.Fatal(err)
+	}
+	id, err := other.CreateMultipartUpload(ctx, bucket, key, PutOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := other.UploadPart(ctx, bucket, key, id, 1, deterministicPayload(1<<16, 17))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aborted := false
+	pub := gateway(abortBeforePublishFiler{fc, func() error {
+		err := other.AbortMultipartUpload(ctx, bucket, key, id)
+		aborted = err == nil
+		return err
+	}})
+	parts := []CompletedPart{{PartNumber: 1, ETag: part.ETag}}
+	if _, err := pub.CompleteMultipartUploadIfAbsent(ctx, bucket, key, id, parts); err == nil || !aborted {
+		t.Fatalf("publication err %v, aborted %t", err, aborted)
+	}
+	if _, err := other.Get(ctx, bucket, key, GetOptions{}); !errors.Is(err, ErrNoSuchKey) {
+		t.Fatalf("aborted upload published: %v", err)
 	}
 }

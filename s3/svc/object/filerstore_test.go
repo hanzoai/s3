@@ -244,6 +244,10 @@ func (fc *fakeFilerClient) ObjectTransaction(_ context.Context, in *filer_pb.Obj
 	}
 	for _, m := range in.Mutations {
 		switch m.Type {
+		case filer_pb.ObjectMutation_REQUIRE_DIRECTORY:
+			if entry := fc.entries[cleanFullPath(m.Directory, m.Name)]; entry == nil || !entry.IsDirectory {
+				return &filer_pb.ObjectTransactionResponse{Error: "missing directory"}, nil
+			}
 		case filer_pb.ObjectMutation_PUT:
 			fc.ensureParentDirsLocked(m.Directory)
 			full := cleanFullPath(m.Directory, m.Entry.Name)

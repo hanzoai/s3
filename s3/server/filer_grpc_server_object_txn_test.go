@@ -726,7 +726,8 @@ func TestObjectTransactionIsMovedSkipsForward(t *testing.T) {
 // forwarded request — making this also assert that one-hop bound over the wire.
 func TestObjectTransactionForwardsToOwner(t *testing.T) {
 	owner, ownerStore := newTxnTestServer(map[string]*filer.Entry{
-		"/buckets/b/obj": {FullPath: "/buckets/b/obj", Attr: filer.Attr{Inode: 1, Mode: 0644}},
+		"/buckets/box/stage": {Attr: filer.Attr{Inode: 2, Mode: 0755 | (1 << 31)}},
+		"/buckets/box/obj":   {FullPath: "/buckets/box/obj", Attr: filer.Attr{Inode: 1, Mode: 0644}},
 	})
 
 	srvTLS := installFilerPurePQTestPKI(t)
@@ -761,10 +762,10 @@ func TestObjectTransactionForwardsToOwner(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	resp, err := self.ObjectTransaction(ctx, &filer_pb.ObjectTransactionRequest{
-		LockKey:  "/buckets/b/obj",
-		RouteKey: "s3.object.write:/buckets/b/obj",
+		LockKey:  "/buckets/box/obj",
+		RouteKey: "s3.object.write:/buckets/box/obj",
 		Mutations: []*filer_pb.ObjectMutation{{
-			Type: filer_pb.ObjectMutation_PATCH_EXTENDED, Directory: "/buckets/b", Name: "obj",
+			Type: filer_pb.ObjectMutation_PATCH_EXTENDED, Directory: "/buckets/box", Name: "obj",
 			SetExtended: map[string][]byte{"X-Amz-Meta-k": []byte("v")},
 		}},
 	})
@@ -772,15 +773,52 @@ func TestObjectTransactionForwardsToOwner(t *testing.T) {
 		t.Fatalf("forwarded txn failed: err=%v resp=%q", err, resp.Error)
 	}
 	ownerStore.mu.Lock()
-	ownerExt := ownerStore.entries["/buckets/b/obj"].Extended["X-Amz-Meta-k"]
+	ownerExt := ownerStore.entries["/buckets/box/obj"].Extended["X-Amz-Meta-k"]
 	ownerStore.mu.Unlock()
 	if string(ownerExt) != "v" {
 		t.Errorf("owner should have applied the forwarded mutation: got %q", string(ownerExt))
 	}
 	selfStore.mu.Lock()
-	_, selfHas := selfStore.entries["/buckets/b/obj"]
+	_, selfHas := selfStore.entries["/buckets/box/obj"]
 	selfStore.mu.Unlock()
 	if selfHas {
 		t.Errorf("non-owner must forward, not apply locally")
+	}
+
+	// Exercise the actual ZAP forwarding path. A missing directory, a file,
+	// and an unknown operation must each stop the transaction before PUT.
+	for _, tc := range []struct {
+		name    string
+		op      filer_pb.ObjectMutation_Type
+		stage   string
+		publish bool
+	}{
+		{"unknown", 0xffff, "stage", false},
+		{"missing", filer_pb.ObjectMutation_REQUIRE_DIRECTORY, "gone", false},
+		{"file", filer_pb.ObjectMutation_REQUIRE_DIRECTORY, "obj", false},
+		{"present", filer_pb.ObjectMutation_REQUIRE_DIRECTORY, "stage", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const dest = "/buckets/box/result"
+			res, err := self.ObjectTransaction(ctx, &filer_pb.ObjectTransactionRequest{
+				LockKey: dest, RouteKey: "s3.object.write:" + dest,
+				Condition: &filer_pb.WriteCondition{Clauses: []*filer_pb.WriteCondition_Clause{{Kind: filer_pb.WriteCondition_IF_NOT_EXISTS}}},
+				Mutations: []*filer_pb.ObjectMutation{
+					{Type: tc.op, Directory: "/buckets/box", Name: tc.stage},
+					{Type: filer_pb.ObjectMutation_PUT, Directory: "/buckets/box", Entry: &filer_pb.Entry{
+						Name: "result", Attributes: &filer_pb.FuseAttributes{FileMode: 0644, Inode: 3},
+					}},
+				},
+			})
+			if err != nil || res == nil || (res.Error == "") != tc.publish {
+				t.Fatalf("guard result: %v err: %v", res, err)
+			}
+			ownerStore.mu.Lock()
+			_, published := ownerStore.entries[dest]
+			ownerStore.mu.Unlock()
+			if published != tc.publish {
+				t.Fatalf("publication = %v, want %v", published, tc.publish)
+			}
+		})
 	}
 }

@@ -2399,11 +2399,11 @@ func (f *FilerStore) completeMultipartUpload(ctx context.Context, bucket, key, u
 			txn.Condition = &filer_pb.WriteCondition{Clauses: []*filer_pb.WriteCondition_Clause{{
 				Kind: filer_pb.WriteCondition_IF_NOT_EXISTS,
 			}}}
-			// An abort may have retired the upload while we assembled parts.
-			if _, err := f.lookupUploadEntry(ctx, bucket, normKey, uploadID); err != nil {
-				keyMu.Unlock()
-				return PutResult{}, err
-			}
+			// Under the same owner lock as abort, check staging before linking
+			// its chunks. This must be first so old filers reject before PUT.
+			txn.Mutations = append([]*filer_pb.ObjectMutation{{
+				Type: filer_pb.ObjectMutation_REQUIRE_DIRECTORY, Directory: f.uploadsDir(bucket), Name: uploadID,
+			}}, txn.Mutations...)
 			err = f.multipartTransaction(ctx, bucket, normKey, txn)
 		} else {
 			err = f.execObjectTransaction(ctx, f.preferredOwnerForKey(bucket, normKey), normKey, txn)

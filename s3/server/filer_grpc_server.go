@@ -374,6 +374,15 @@ func (fs *FilerServer) ObjectTransactionBatch(ctx context.Context, req *filer_pb
 // idempotent on replay.
 func (fs *FilerServer) applyObjectMutation(ctx context.Context, m *filer_pb.ObjectMutation, fromOtherCluster bool, signatures []int32) error {
 	switch m.Type {
+	case filer_pb.ObjectMutation_REQUIRE_DIRECTORY:
+		entry, err := fs.filer.FindEntry(ctx, util.NewFullPath(m.Directory, m.Name))
+		if err != nil {
+			return err
+		}
+		if entry == nil || !entry.IsDirectory() {
+			return fmt.Errorf("required directory missing")
+		}
+		return nil
 	case filer_pb.ObjectMutation_PUT:
 		if m.Entry == nil {
 			return fmt.Errorf("PUT requires an entry")
