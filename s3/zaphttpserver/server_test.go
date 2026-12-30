@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
@@ -24,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -881,5 +883,549 @@ func TestServer_RejectsNonMLDSA65Certs(t *testing.T) {
 				t.Fatalf("%s: expected rejection, but read %d bytes", tc.name, n)
 			}
 		}
+	}
+}
+
+type testEd25519PKI struct {
+	dir        string
+	caFile     string
+	serverCert string
+	serverKey  string
+	caPool     *x509.CertPool
+	caCert     *x509.Certificate
+	caKey      ed25519.PrivateKey
+	serverTLS  tls.Certificate
+	clientTLS  tls.Certificate
+	// p256LeafSignedByEd25519CA is a NIST P-256 leaf signed by the trusted
+	// Ed25519 CA — standard x509 verification would accept it, proving our
+	// VerifyPeerCertificate hook explicitly bans P-256 even under opt-in modes.
+	p256LeafSignedByEd25519CA tls.Certificate
+}
+
+func makeEd25519PKIWithP256Leaf(t *testing.T) testEd25519PKI {
+	t.Helper()
+	dir := t.TempDir()
+
+	caPub, caKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("ed25519.GenerateKey(CA): %v", err)
+	}
+	caTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(100),
+		Subject:               pkix.Name{CommonName: "ed25519-test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, caPub, caKey)
+	if err != nil {
+		t.Fatalf("CreateCertificate(Ed25519 CA): %v", err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatalf("ParseCertificate(Ed25519 CA): %v", err)
+	}
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
+	caFile := filepath.Join(dir, "ca.crt")
+	_ = os.WriteFile(caFile, caPEM, 0o600)
+	caPool := x509.NewCertPool()
+	caPool.AddCert(caCert)
+
+	signEdLeaf := func(serial int64, cn string, usage x509.ExtKeyUsage) ([]byte, []byte, tls.Certificate) {
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatalf("ed25519.GenerateKey(%s): %v", cn, err)
+		}
+		tmpl := &x509.Certificate{
+			SerialNumber: big.NewInt(serial),
+			Subject:      pkix.Name{CommonName: cn},
+			NotBefore:    time.Now().Add(-time.Hour),
+			NotAfter:     time.Now().Add(time.Hour),
+			KeyUsage:     x509.KeyUsageDigitalSignature,
+			ExtKeyUsage:  []x509.ExtKeyUsage{usage},
+			DNSNames:     []string{"localhost", "s3.hanzo.svc.cluster.local"},
+			IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, pub, caKey)
+		if err != nil {
+			t.Fatalf("CreateCertificate(%s): %v", cn, err)
+		}
+		kDER, _ := x509.MarshalPKCS8PrivateKey(priv)
+		cPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+		kPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kDER})
+		pair, err := tls.X509KeyPair(cPEM, kPEM)
+		if err != nil {
+			t.Fatalf("X509KeyPair(%s): %v", cn, err)
+		}
+		return cPEM, kPEM, pair
+	}
+
+	sCertPEM, sKeyPEM, sPair := signEdLeaf(101, "ed25519-server", x509.ExtKeyUsageServerAuth)
+	_, _, cPair := signEdLeaf(102, "ed25519-client", x509.ExtKeyUsageClientAuth)
+	srvCert := filepath.Join(dir, "tls.crt")
+	srvKey := filepath.Join(dir, "tls.key")
+	_ = os.WriteFile(srvCert, sCertPEM, 0o600)
+	_ = os.WriteFile(srvKey, sKeyPEM, 0o600)
+
+	// Mint a P-256 leaf signed by the trusted Ed25519 CA.
+	p256Key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("ecdsa.GenerateKey(P256): %v", err)
+	}
+	p256LeafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(103),
+		Subject:      pkix.Name{CommonName: "p256-leaf-signed-by-ed25519-ca"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{"localhost", "s3.hanzo.svc.cluster.local"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	p256LeafDER, err := x509.CreateCertificate(rand.Reader, p256LeafTmpl, caCert, p256Key.Public(), caKey)
+	if err != nil {
+		t.Fatalf("CreateCertificate(P256 leaf): %v", err)
+	}
+	p256KeyDER, _ := x509.MarshalPKCS8PrivateKey(p256Key)
+	p256LeafPair, err := tls.X509KeyPair(
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: p256LeafDER}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p256KeyDER}),
+	)
+	if err != nil {
+		t.Fatalf("X509KeyPair(P256 leaf): %v", err)
+	}
+
+	return testEd25519PKI{
+		dir:                       dir,
+		caFile:                    caFile,
+		serverCert:                srvCert,
+		serverKey:                 srvKey,
+		caPool:                    caPool,
+		caCert:                    caCert,
+		caKey:                     caKey,
+		serverTLS:                 sPair,
+		clientTLS:                 cPair,
+		p256LeafSignedByEd25519CA: p256LeafPair,
+	}
+}
+
+func TestCryptoPolicy_DefaultStrictPurePQ_OptInHybridLegacy_P256AlwaysBanned(t *testing.T) {
+	// 1. Default (unset env) -> Strict Pure-PQ.
+	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "")
+	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
+	p := ResolveCryptoPolicy()
+	if !p.StrictPurePQ() || p.AllowHybrid || p.AllowLegacy {
+		t.Fatalf("expected default Strict Pure-PQ, got %+v", p)
+	}
+	if !slices.Equal(p.CurvePreferences(), []tls.CurveID{tls.MLKEM1024}) {
+		t.Fatalf("default CurvePreferences = %v, want [MLKEM1024]", p.CurvePreferences())
+	}
+	if err := p.ValidateCurve(tls.MLKEM1024); err != nil {
+		t.Fatalf("ValidateCurve(MLKEM1024) = %v, want nil", err)
+	}
+	if err := p.ValidateCurve(tls.X25519MLKEM768); !errors.Is(err, transport.ErrPurePQRequired) {
+		t.Fatalf("default ValidateCurve(X25519MLKEM768) = %v, want ErrPurePQRequired", err)
+	}
+	if err := p.ValidateCurve(tls.CurveP256); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("default ValidateCurve(CurveP256) = %v, want ErrP256Banned", err)
+	}
+	if err := p.ValidateCurve(tls.SecP256r1MLKEM768); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("default ValidateCurve(SecP256r1MLKEM768) = %v, want ErrP256Banned", err)
+	}
+
+	// 2. Opt-in Hybrid -> MLKEM1024 + X25519MLKEM768, NO classical curves, NO P-256.
+	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "true")
+	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
+	p = ResolveCryptoPolicy()
+	if p.StrictPurePQ() || !p.AllowHybrid || p.AllowLegacy {
+		t.Fatalf("expected Hybrid opt-in policy, got %+v", p)
+	}
+	curves := p.CurvePreferences()
+	if slices.Contains(curves, tls.CurveP256) || slices.Contains(curves, tls.SecP256r1MLKEM768) {
+		t.Fatalf("hybrid CurvePreferences must NEVER include P-256: %v", curves)
+	}
+	if err := p.ValidateCurve(tls.X25519MLKEM768); err != nil {
+		t.Fatalf("hybrid ValidateCurve(X25519MLKEM768) = %v, want nil", err)
+	}
+	if err := p.ValidateCurve(tls.X25519); err == nil {
+		t.Fatal("hybrid ValidateCurve(X25519) = nil, want rejection")
+	}
+	if err := p.ValidateCurve(tls.CurveP256); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("hybrid ValidateCurve(CurveP256) = %v, want ErrP256Banned", err)
+	}
+	if err := p.ValidateCurve(tls.SecP256r1MLKEM768); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("hybrid ValidateCurve(SecP256r1MLKEM768) = %v, want ErrP256Banned", err)
+	}
+
+	// 3. Opt-in Legacy -> MLKEM1024 + X25519MLKEM768 + X25519 + P-384 + P-521, STILL NO P-256!
+	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "true")
+	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "true")
+	p = ResolveCryptoPolicy()
+	if p.StrictPurePQ() || !p.AllowLegacy {
+		t.Fatalf("expected Legacy opt-in policy, got %+v", p)
+	}
+	curves = p.CurvePreferences()
+	if slices.Contains(curves, tls.CurveP256) || slices.Contains(curves, tls.SecP256r1MLKEM768) {
+		t.Fatalf("legacy CurvePreferences must NEVER include P-256: %v", curves)
+	}
+	for _, allowed := range []tls.CurveID{tls.MLKEM1024, tls.X25519MLKEM768, tls.X25519, tls.CurveP384, tls.CurveP521} {
+		if err := p.ValidateCurve(allowed); err != nil {
+			t.Fatalf("legacy ValidateCurve(%v) = %v, want nil", allowed, err)
+		}
+	}
+	if err := p.ValidateCurve(tls.CurveP256); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("legacy ValidateCurve(CurveP256) = %v, want ErrP256Banned", err)
+	}
+	if err := p.ValidateCurve(tls.SecP256r1MLKEM768); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("legacy ValidateCurve(SecP256r1MLKEM768) = %v, want ErrP256Banned", err)
+	}
+}
+
+func TestServer_OptInHybridCrypto_AcceptsX25519MLKEM768_StillBansP256(t *testing.T) {
+	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "true")
+	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
+
+	edPKI := makeEd25519PKIWithP256Leaf(t)
+	p256Cert, p256Key, p256CA, _, _ := makeP256Cert(t, "p256-banned-hybrid")
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("hybrid-ok"))
+	})
+
+	// P-256 server cert MUST STILL be banned under HANZO_ALLOW_HYBRID_CRYPTO=true.
+	if _, err := Listen(Config{
+		Addr:     "127.0.0.1:0",
+		CertFile: p256Cert,
+		KeyFile:  p256Key,
+		CAFile:   edPKI.caFile,
+		Handler:  okHandler,
+	}); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("Listen(P-256 server cert under hybrid opt-in) = %v, want ErrP256Banned", err)
+	}
+
+	// P-256 CA cert MUST STILL be banned under HANZO_ALLOW_HYBRID_CRYPTO=true.
+	if _, err := Listen(Config{
+		Addr:     "127.0.0.1:0",
+		CertFile: edPKI.serverCert,
+		KeyFile:  edPKI.serverKey,
+		CAFile:   p256CA,
+		Handler:  okHandler,
+	}); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("Listen(P-256 CA cert under hybrid opt-in) = %v, want ErrP256Banned", err)
+	}
+
+	// Ed25519 PKI + X25519MLKEM768 succeeds when HANZO_ALLOW_HYBRID_CRYPTO=true.
+	srv, err := Listen(Config{
+		Addr:     "127.0.0.1:0",
+		CertFile: edPKI.serverCert,
+		KeyFile:  edPKI.serverKey,
+		CAFile:   edPKI.caFile,
+		Handler:  okHandler,
+	})
+	if err != nil {
+		t.Fatalf("Listen(hybrid opt-in Ed25519): %v", err)
+	}
+	defer func() { _ = srv.Close() }()
+	addr := srv.Addr().String()
+
+	// Hybrid X25519MLKEM768 client succeeds and completes a ZAP-HTTP request.
+	rawConn, err := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", addr, &tls.Config{
+		Certificates:     []tls.Certificate{edPKI.clientTLS},
+		RootCAs:          edPKI.caPool,
+		ServerName:       "s3.hanzo.svc.cluster.local",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+		NextProtos:       []string{ALPN},
+	})
+	if err != nil {
+		t.Fatalf("hybrid X25519MLKEM768 dial failed: %v", err)
+	}
+	if st := rawConn.ConnectionState(); st.CurveID != tls.X25519MLKEM768 {
+		_ = rawConn.Close()
+		t.Fatalf("negotiated curve = %v, want X25519MLKEM768", st.CurveID)
+	}
+	zconn := transport.NewConn(rawConn, nil)
+	t.Cleanup(func() { _ = zconn.Close() })
+	status, _, body, _ := zapRequest(t, zconn, http.MethodGet, "s3.hanzo.ai", "/healthz", nil, nil)
+	if status != http.StatusOK || string(body) != "hybrid-ok" {
+		t.Fatalf("hybrid ZAP-HTTP request: status=%d body=%q", status, string(body))
+	}
+
+	assertRejected := func(name string, cfg *tls.Config) {
+		t.Helper()
+		c, derr := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", addr, cfg)
+		if derr != nil {
+			return
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+		_, _ = c.Write([]byte("probe"))
+		buf := make([]byte, 16)
+		if n, rerr := c.Read(buf); rerr == nil && n > 0 {
+			t.Fatalf("%s: expected rejection, but read %d bytes", name, n)
+		}
+	}
+
+	// Classical X25519 curve MUST still be rejected in hybrid-only mode.
+	assertRejected("hybrid-rejects-classical-X25519", &tls.Config{
+		Certificates:     []tls.Certificate{edPKI.clientTLS},
+		RootCAs:          edPKI.caPool,
+		ServerName:       "s3.hanzo.svc.cluster.local",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519},
+		NextProtos:       []string{ALPN},
+	})
+
+	// P-256 curve MUST be rejected under hybrid opt-in.
+	assertRejected("hybrid-bans-CurveP256", &tls.Config{
+		Certificates:     []tls.Certificate{edPKI.clientTLS},
+		RootCAs:          edPKI.caPool,
+		ServerName:       "s3.hanzo.svc.cluster.local",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.CurveP256},
+		NextProtos:       []string{ALPN},
+	})
+
+	// P-256 hybrid SecP256r1MLKEM768 MUST be rejected under hybrid opt-in.
+	assertRejected("hybrid-bans-SecP256r1MLKEM768", &tls.Config{
+		Certificates:     []tls.Certificate{edPKI.clientTLS},
+		RootCAs:          edPKI.caPool,
+		ServerName:       "s3.hanzo.svc.cluster.local",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.SecP256r1MLKEM768},
+		NextProtos:       []string{ALPN},
+	})
+
+	// P-256 client leaf cert signed by the trusted Ed25519 CA MUST be rejected
+	// by VerifyPeerCertificate under hybrid opt-in.
+	assertRejected("hybrid-bans-P256-client-cert", &tls.Config{
+		Certificates:     []tls.Certificate{edPKI.p256LeafSignedByEd25519CA},
+		RootCAs:          edPKI.caPool,
+		ServerName:       "s3.hanzo.svc.cluster.local",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+		NextProtos:       []string{ALPN},
+	})
+}
+
+func TestServer_OptInLegacyCrypto_AcceptsClassicalNonP256_StillBansP256(t *testing.T) {
+	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "true")
+	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "true")
+
+	edPKI := makeEd25519PKIWithP256Leaf(t)
+	p256Cert, p256Key, p256CA, _, p256CAPool := makeP256Cert(t, "p256-banned-legacy")
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("legacy-ok"))
+	})
+
+	// P-256 server cert MUST STILL be banned under HANZO_ALLOW_LEGACY_CRYPTO=true.
+	if _, err := Listen(Config{
+		Addr:     "127.0.0.1:0",
+		CertFile: p256Cert,
+		KeyFile:  p256Key,
+		CAFile:   edPKI.caFile,
+		Handler:  okHandler,
+	}); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("Listen(P-256 server cert under legacy opt-in) = %v, want ErrP256Banned", err)
+	}
+
+	// P-256 CA cert MUST STILL be banned under HANZO_ALLOW_LEGACY_CRYPTO=true.
+	if _, err := Listen(Config{
+		Addr:     "127.0.0.1:0",
+		CertFile: edPKI.serverCert,
+		KeyFile:  edPKI.serverKey,
+		CAFile:   p256CA,
+		Handler:  okHandler,
+	}); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("Listen(P-256 CA cert under legacy opt-in) = %v, want ErrP256Banned", err)
+	}
+
+	srv, err := Listen(Config{
+		Addr:     "127.0.0.1:0",
+		CertFile: edPKI.serverCert,
+		KeyFile:  edPKI.serverKey,
+		CAFile:   edPKI.caFile,
+		Handler:  okHandler,
+	})
+	if err != nil {
+		t.Fatalf("Listen(legacy opt-in Ed25519): %v", err)
+	}
+	defer func() { _ = srv.Close() }()
+	addr := srv.Addr().String()
+
+	// Classical non-P-256 curves (X25519 and CurveP384) succeed under legacy opt-in.
+	for _, curve := range []tls.CurveID{tls.X25519, tls.CurveP384} {
+		rawConn, derr := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", addr, &tls.Config{
+			Certificates:     []tls.Certificate{edPKI.clientTLS},
+			RootCAs:          edPKI.caPool,
+			ServerName:       "s3.hanzo.svc.cluster.local",
+			MinVersion:       tls.VersionTLS13,
+			CurvePreferences: []tls.CurveID{curve},
+			NextProtos:       []string{ALPN},
+		})
+		if derr != nil {
+			t.Fatalf("legacy dial(%v) failed: %v", curve, derr)
+		}
+		if st := rawConn.ConnectionState(); st.CurveID != curve {
+			_ = rawConn.Close()
+			t.Fatalf("negotiated curve = %v, want %v", st.CurveID, curve)
+		}
+		zconn := transport.NewConn(rawConn, nil)
+		status, _, body, _ := zapRequest(t, zconn, http.MethodGet, "s3.hanzo.ai", "/healthz", nil, nil)
+		_ = zconn.Close()
+		if status != http.StatusOK || string(body) != "legacy-ok" {
+			t.Fatalf("legacy ZAP-HTTP request(%v): status=%d body=%q", curve, status, string(body))
+		}
+	}
+
+	assertRejected := func(name, target string, cfg *tls.Config) {
+		t.Helper()
+		c, derr := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", target, cfg)
+		if derr != nil {
+			return
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+		_, _ = c.Write([]byte("probe"))
+		buf := make([]byte, 16)
+		if n, rerr := c.Read(buf); rerr == nil && n > 0 {
+			t.Fatalf("%s: expected rejection, but read %d bytes", name, n)
+		}
+	}
+
+	// CurveP256 MUST STILL be banned under HANZO_ALLOW_LEGACY_CRYPTO=true.
+	assertRejected("legacy-bans-CurveP256", addr, &tls.Config{
+		Certificates:     []tls.Certificate{edPKI.clientTLS},
+		RootCAs:          edPKI.caPool,
+		ServerName:       "s3.hanzo.svc.cluster.local",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.CurveP256},
+		NextProtos:       []string{ALPN},
+	})
+
+	// SecP256r1MLKEM768 MUST STILL be banned under HANZO_ALLOW_LEGACY_CRYPTO=true.
+	assertRejected("legacy-bans-SecP256r1MLKEM768", addr, &tls.Config{
+		Certificates:     []tls.Certificate{edPKI.clientTLS},
+		RootCAs:          edPKI.caPool,
+		ServerName:       "s3.hanzo.svc.cluster.local",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.SecP256r1MLKEM768},
+		NextProtos:       []string{ALPN},
+	})
+
+	// P-256 leaf cert signed by the trusted Ed25519 CA MUST STILL be rejected
+	// by VerifyPeerCertificate under HANZO_ALLOW_LEGACY_CRYPTO=true.
+	assertRejected("legacy-bans-P256-client-leaf", addr, &tls.Config{
+		Certificates:     []tls.Certificate{edPKI.p256LeafSignedByEd25519CA},
+		RootCAs:          edPKI.caPool,
+		ServerName:       "s3.hanzo.svc.cluster.local",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519},
+		NextProtos:       []string{ALPN},
+	})
+
+	// Even if a caller injects a pre-built *tls.Config whose ClientCAs pool
+	// contains a P-256 CA, VerifyPeerCertificate MUST reject a client chain
+	// anchored at that P-256 CA (even if the leaf itself is Ed25519!).
+	p256CAKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	p256CATmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(200),
+		Subject:               pkix.Name{CommonName: "injected-p256-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	p256CADER, _ := x509.CreateCertificate(rand.Reader, p256CATmpl, p256CATmpl, p256CAKey.Public(), p256CAKey)
+	p256CACert, _ := x509.ParseCertificate(p256CADER)
+	injectedPool := x509.NewCertPool()
+	injectedPool.AddCert(p256CACert)
+	_ = p256CAPool
+
+	edLeafPub, edLeafPriv, _ := ed25519.GenerateKey(rand.Reader)
+	edLeafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(201),
+		Subject:      pkix.Name{CommonName: "ed25519-leaf-under-p256-ca"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	edLeafDER, _ := x509.CreateCertificate(rand.Reader, edLeafTmpl, p256CACert, edLeafPub, p256CAKey)
+	edLeafKeyDER, _ := x509.MarshalPKCS8PrivateKey(edLeafPriv)
+	edLeafUnderP256CA, err := tls.X509KeyPair(
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: edLeafDER}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: edLeafKeyDER}),
+	)
+	if err != nil {
+		t.Fatalf("X509KeyPair(edLeafUnderP256CA): %v", err)
+	}
+
+	srvInjected, err := Listen(Config{
+		Addr: "127.0.0.1:0",
+		TLSConfig: &tls.Config{
+			Certificates: []tls.Certificate{edPKI.serverTLS},
+			ClientCAs:    injectedPool,
+		},
+		Handler: okHandler,
+	})
+	if err != nil {
+		t.Fatalf("Listen(injected ClientCAs): %v", err)
+	}
+	defer func() { _ = srvInjected.Close() }()
+
+	assertRejected("legacy-bans-P256-root-CA-in-verified-chain", srvInjected.Addr().String(), &tls.Config{
+		Certificates:     []tls.Certificate{edLeafUnderP256CA},
+		RootCAs:          edPKI.caPool,
+		ServerName:       "s3.hanzo.svc.cluster.local",
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519},
+		NextProtos:       []string{ALPN},
+	})
+}
+
+func TestHardenHTTPSTLS_DefaultStrictAndUnconditionalP256Ban(t *testing.T) {
+	edPKI := makeEd25519PKIWithP256Leaf(t)
+	_, _, _, p256Pair, _ := makeP256Cert(t, "p256-https")
+
+	// 1. Default Strict Pure-PQ rejects Ed25519 and P-256 server certs and pins MLKEM1024.
+	strictCfg := &tls.Config{
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return &edPKI.serverTLS, nil
+		},
+	}
+	if err := HardenHTTPSTLS(strictCfg, CryptoPolicy{}); err != nil {
+		t.Fatalf("HardenHTTPSTLS(strict): %v", err)
+	}
+	if !slices.Equal(strictCfg.CurvePreferences, []tls.CurveID{tls.MLKEM1024}) {
+		t.Fatalf("strict HTTPS CurvePreferences = %v, want [MLKEM1024]", strictCfg.CurvePreferences)
+	}
+	if _, err := strictCfg.GetCertificate(&tls.ClientHelloInfo{}); !errors.Is(err, transport.ErrPurePQRequired) {
+		t.Fatalf("strict HTTPS GetCertificate(Ed25519) = %v, want ErrPurePQRequired", err)
+	}
+
+	// 2. Under Legacy opt-in, Ed25519 is accepted, CurveP256 is NEVER in CurvePreferences,
+	//    and P-256 certs are STILL rejected in GetCertificate and VerifyPeerCertificate.
+	legacyPolicy := CryptoPolicy{AllowHybrid: true, AllowLegacy: true}
+	legacyCfg := &tls.Config{
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return &p256Pair, nil
+		},
+	}
+	if err := HardenHTTPSTLS(legacyCfg, legacyPolicy); err != nil {
+		t.Fatalf("HardenHTTPSTLS(legacy): %v", err)
+	}
+	if slices.Contains(legacyCfg.CurvePreferences, tls.CurveP256) || slices.Contains(legacyCfg.CurvePreferences, tls.SecP256r1MLKEM768) {
+		t.Fatalf("legacy HTTPS CurvePreferences must NEVER include P-256: %v", legacyCfg.CurvePreferences)
+	}
+	if _, err := legacyCfg.GetCertificate(&tls.ClientHelloInfo{}); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("legacy HTTPS GetCertificate(P-256) = %v, want ErrP256Banned", err)
+	}
+	if err := legacyCfg.VerifyPeerCertificate(edPKI.p256LeafSignedByEd25519CA.Certificate, nil); !errors.Is(err, ErrP256Banned) {
+		t.Fatalf("legacy HTTPS VerifyPeerCertificate(P-256 leaf) = %v, want ErrP256Banned", err)
 	}
 }

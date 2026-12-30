@@ -18,8 +18,15 @@ import (
 )
 
 // s3TransportPolicy captures the resolved S3 gateway listener policy after
-// combining CLI flags with S3_ZAP_HTTP_PORT, HANZO_ZAP_REQUIRE_PQ, and
-// S3_ALLOW_PLAINTEXT_HTTP.
+// combining CLI flags with S3_ZAP_HTTP_PORT, HANZO_ZAP_REQUIRE_PQ (default
+// true: Strict Pure-PQ), S3_ALLOW_PLAINTEXT_HTTP (default false),
+// HANZO_ALLOW_HYBRID_CRYPTO (default false), and HANZO_ALLOW_LEGACY_CRYPTO
+// (default false).
+//
+// Strict Pure-PQ is the default: plaintext S3 HTTP (:9000 / :8333) is DISABLED
+// unless explicitly opted in via S3_ALLOW_PLAINTEXT_HTTP=true or
+// HANZO_ZAP_REQUIRE_PQ=false. NIST P-256 remains strictly banned
+// unconditionally under ALL crypto modes.
 //
 // Internal cluster HTTP ports (master :9333, filer :8888, volume :18080) are
 // intentionally NOT disabled by HANZO_ZAP_REQUIRE_PQ:
@@ -36,6 +43,8 @@ type s3TransportPolicy struct {
 	ZapObjectPort      int
 	RequirePQ          bool
 	AllowPlaintextHTTP bool
+	AllowHybridCrypto  bool
+	AllowLegacyCrypto  bool
 	HasHTTPS           bool
 	StartPlaintextHTTP bool
 	NeedMainPortListen bool
@@ -44,6 +53,14 @@ type s3TransportPolicy struct {
 func envBoolTrue(key string) bool {
 	v := strings.TrimSpace(os.Getenv(key))
 	return strings.EqualFold(v, "true") || v == "1" || strings.EqualFold(v, "yes")
+}
+
+func envBoolDefaultTrue(key string) bool {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return true
+	}
+	return !(strings.EqualFold(v, "false") || v == "0" || strings.EqualFold(v, "no"))
 }
 
 // resolveZapHTTPPort returns the Pure-PQ ZAP-HTTP listen port from the CLI flag
@@ -67,7 +84,9 @@ func (s3opt *S3Options) resolveZapHTTPPort() (int, error) {
 }
 
 // resolveS3TransportPolicy evaluates listener requirements and enforces
-// fail-closed startup when HANZO_ZAP_REQUIRE_PQ=true.
+// fail-closed startup under the default Strict Pure-PQ policy
+// (HANZO_ZAP_REQUIRE_PQ defaults to true; plaintext S3 HTTP is disabled unless
+// S3_ALLOW_PLAINTEXT_HTTP=true or HANZO_ZAP_REQUIRE_PQ=false).
 func resolveS3TransportPolicy(s3opt *S3Options) (s3TransportPolicy, error) {
 	if s3opt == nil {
 		return s3TransportPolicy{}, errors.New("s3 options are nil")
@@ -86,8 +105,9 @@ func resolveS3TransportPolicy(s3opt *S3Options) (s3TransportPolicy, error) {
 		zapObjectPort = *s3opt.zapPort
 	}
 
-	requirePQ := envBoolTrue("HANZO_ZAP_REQUIRE_PQ")
+	requirePQ := envBoolDefaultTrue("HANZO_ZAP_REQUIRE_PQ")
 	allowPlaintext := envBoolTrue("S3_ALLOW_PLAINTEXT_HTTP")
+	cryptoPolicy := zaphttpserver.ResolveCryptoPolicy()
 	hasHTTPS := s3opt.tlsPrivateKey != nil && strings.TrimSpace(*s3opt.tlsPrivateKey) != ""
 	portHttps := 0
 	if s3opt.portHttps != nil {
@@ -98,9 +118,9 @@ func resolveS3TransportPolicy(s3opt *S3Options) (s3TransportPolicy, error) {
 		httpPort = *s3opt.port
 	}
 
-	if requirePQ && zapHTTPPort == 0 && zapObjectPort == 0 {
+	if requirePQ && !allowPlaintext && zapHTTPPort == 0 && zapObjectPort == 0 {
 		return s3TransportPolicy{}, errors.New(
-			"HANZO_ZAP_REQUIRE_PQ=true requires -s3.zap-http.port (or S3_ZAP_HTTP_PORT) and/or -s3.zap.port to be configured; refusing to start with zero Pure-PQ ZAP listeners",
+			"strict Pure-PQ is enabled by default (HANZO_ZAP_REQUIRE_PQ!=false) and requires -s3.zap-http.port (or S3_ZAP_HTTP_PORT) and/or -s3.zap.port to be configured; refusing to start with zero Pure-PQ ZAP listeners (set S3_ALLOW_PLAINTEXT_HTTP=true or HANZO_ZAP_REQUIRE_PQ=false to opt in to plaintext S3 HTTP)",
 		)
 	}
 
@@ -125,23 +145,32 @@ func resolveS3TransportPolicy(s3opt *S3Options) (s3TransportPolicy, error) {
 		ZapObjectPort:      zapObjectPort,
 		RequirePQ:          requirePQ,
 		AllowPlaintextHTTP: allowPlaintext,
+		AllowHybridCrypto:  cryptoPolicy.AllowHybrid,
+		AllowLegacyCrypto:  cryptoPolicy.AllowLegacy,
 		HasHTTPS:           hasHTTPS,
 		StartPlaintextHTTP: startPlaintextHTTP,
 		NeedMainPortListen: needMainPortListen,
 	}, nil
 }
 
-// resolveS3ZapHTTPTLS loads the Pure-PQ mTLS 1.3 TLS config for S3 ZAP-HTTP.
+// resolveS3ZapHTTPTLS loads the mTLS 1.3 TLS config for S3 ZAP-HTTP governed
+// by zaphttpserver.ResolveCryptoPolicy() (Strict Pure-PQ by default; hybrid or
+// classical TLS requires explicit HANZO_ALLOW_HYBRID_CRYPTO=true /
+// HANZO_ALLOW_LEGACY_CRYPTO=true opt-in; NIST P-256 is banned under ALL modes).
 // It prefers the grpc.s3 credentials in viper/security.toml (sharing exact
 // identity material with -s3.zap.port=18901) when configured, and otherwise
 // falls back to S3_ZAP_TLS_*, HANZO_ZAP_TLS_*, and HANZO_PQ_TLS_DIR.
-// Always fails closed on missing or non-ML-DSA-65 certificates.
+// Always fails closed on missing, P-256, or (in default mode) non-ML-DSA-65 certs.
 func resolveS3ZapHTTPTLS() (*tls.Config, error) {
+	policy := zaphttpserver.ResolveCryptoPolicy()
 	v := util.GetViper()
 	if v != nil && (strings.TrimSpace(v.GetString("grpc.s3.cert")) != "" || strings.TrimSpace(v.GetString("grpc.s3.key")) != "") {
-		return pb.MustPQServerTLSConfig(v, "grpc.s3")
+		if policy.StrictPurePQ() {
+			return pb.MustPQServerTLSConfig(v, "grpc.s3")
+		}
+		return zaphttpserver.LoadServerTLS(v.GetString("grpc.s3.cert"), v.GetString("grpc.s3.key"), v.GetString("grpc.ca"))
 	}
-	return zaphttpserver.LoadPurePQTLS("", "", "")
+	return zaphttpserver.LoadServerTLS("", "", "")
 }
 
 func startS3ZapHTTPServer(bindIP string, port int, handler http.Handler) (*zaphttpserver.Server, error) {

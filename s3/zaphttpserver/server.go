@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 // Package zaphttpserver serves an http.Handler (specifically Hanzo S3's
-// s3api mux.Router) over a Pure-PQ mTLS 1.3 ZAP listener
+// s3api mux.Router) over a Strict Pure-PQ mTLS 1.3 ZAP listener
 // (zap-proto.io/go v1.9.10, ALPN "zap-stream/1") with zero duplicated
 // route handlers.
 //
-// Security is unconditional: whenever enabled, the listener requires TLS 1.3
-// with pure FIPS 203 ML-KEM-1024 key exchange, FIPS 204 ML-DSA-65 workload
-// certificates (and ML-DSA-65/87 CA issuers) in mutual TLS, session tickets
-// disabled, and ALPN "zap-stream/1". Classical TLS, hybrid downgrade, missing
-// client certificates, and plaintext are rejected closed.
+// Strict Pure-PQ is the default: TLS 1.3 with pure FIPS 203 ML-KEM-1024 key
+// exchange, FIPS 204 ML-DSA-65 workload certificates (and ML-DSA-65/87 CA
+// issuers) in mutual TLS, session tickets disabled, and ALPN "zap-stream/1".
+// Hybrid (X25519MLKEM768) and legacy/classical (X25519/P-384/P-521, non-P-256
+// certs) require explicit opt-in via HANZO_ALLOW_HYBRID_CRYPTO=true or
+// HANZO_ALLOW_LEGACY_CRYPTO=true. NIST P-256 (tls.CurveP256,
+// tls.SecP256r1MLKEM768, and elliptic.P256() ECDSA/ECDH leaf or CA certs) is
+// strictly banned unconditionally under ALL modes.
 //
 // Large S3 objects stream in both directions without unbounded memory
 // buffering:
@@ -24,6 +27,9 @@ package zaphttpserver
 import (
 	"bytes"
 	"context"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
@@ -44,6 +50,85 @@ import (
 	"zap-proto.io/go/transport"
 	zaphttp "zap-proto.io/http"
 )
+
+// ErrP256Banned is returned whenever NIST P-256 (tls.CurveP256,
+// tls.SecP256r1MLKEM768, or elliptic.P256() ECDSA/ECDH certificates) is
+// encountered. P-256 is strictly banned under ALL crypto modes, including when
+// HANZO_ALLOW_HYBRID_CRYPTO=true or HANZO_ALLOW_LEGACY_CRYPTO=true is set.
+var ErrP256Banned = errors.New("zaphttpserver: NIST P-256 (CurveP256 / ECDSA P-256) is strictly banned")
+
+// CryptoPolicy captures the resolved TLS cryptographic policy.
+// Strict Pure-PQ is the default when both opt-in env vars are unset.
+// NIST P-256 is strictly banned unconditionally under ALL modes.
+type CryptoPolicy struct {
+	AllowHybrid bool
+	AllowLegacy bool
+}
+
+// StrictPurePQ reports whether default Strict Pure-PQ mode is active
+// (neither hybrid nor legacy/classical opt-in is enabled).
+func (p CryptoPolicy) StrictPurePQ() bool {
+	return !p.AllowHybrid && !p.AllowLegacy
+}
+
+// CurvePreferences returns the permitted TLS 1.3 key exchange groups for the
+// active policy. NIST P-256 (tls.CurveP256, tls.SecP256r1MLKEM768) is NEVER
+// included in any mode.
+func (p CryptoPolicy) CurvePreferences() []tls.CurveID {
+	switch {
+	case p.AllowLegacy:
+		return []tls.CurveID{
+			tls.MLKEM1024,
+			tls.X25519MLKEM768,
+			tls.X25519,
+			tls.CurveP384,
+			tls.CurveP521,
+		}
+	case p.AllowHybrid:
+		return []tls.CurveID{
+			tls.MLKEM1024,
+			tls.X25519MLKEM768,
+		}
+	default:
+		return []tls.CurveID{tls.MLKEM1024}
+	}
+}
+
+// ValidateCurve checks whether a negotiated TLS 1.3 CurveID is permitted under
+// the policy. NIST P-256 curves (tls.CurveP256, tls.SecP256r1MLKEM768) are
+// unconditionally rejected with ErrP256Banned in all modes.
+func (p CryptoPolicy) ValidateCurve(curve tls.CurveID) error {
+	if curve == tls.CurveP256 || curve == tls.SecP256r1MLKEM768 {
+		if p.StrictPurePQ() {
+			return fmt.Errorf("%w: %w: negotiated banned NIST P-256 curve %v", ErrP256Banned, transport.ErrPurePQRequired, curve)
+		}
+		return fmt.Errorf("%w: negotiated banned NIST P-256 curve %v (P-256 is banned under all crypto modes)", ErrP256Banned, curve)
+	}
+	for _, allowed := range p.CurvePreferences() {
+		if curve == allowed {
+			return nil
+		}
+	}
+	if p.StrictPurePQ() {
+		return fmt.Errorf("%w: negotiated curve %v, want MLKEM1024", transport.ErrPurePQRequired, curve)
+	}
+	return fmt.Errorf("%w: negotiated curve %v not permitted by active policy (%v)", transport.ErrPQRequired, curve, p.CurvePreferences())
+}
+
+// ResolveCryptoPolicy reads HANZO_ALLOW_HYBRID_CRYPTO and
+// HANZO_ALLOW_LEGACY_CRYPTO from the environment. Both default to false
+// (Strict Pure-PQ).
+func ResolveCryptoPolicy() CryptoPolicy {
+	return CryptoPolicy{
+		AllowHybrid: envBoolTrue("HANZO_ALLOW_HYBRID_CRYPTO"),
+		AllowLegacy: envBoolTrue("HANZO_ALLOW_LEGACY_CRYPTO"),
+	}
+}
+
+func envBoolTrue(key string) bool {
+	v := strings.TrimSpace(os.Getenv(key))
+	return strings.EqualFold(v, "true") || v == "1" || strings.EqualFold(v, "yes")
+}
 
 const (
 	// ALPN is the TLS 1.3 Application-Layer Protocol Negotiation token for
@@ -147,9 +232,11 @@ func releaseStreamRW(rw *streamResponseWriter) {
 	streamRWPool.Put(rw)
 }
 
-// Listen binds cfg.Addr on TCP and starts serving cfg.Handler over Pure-PQ
-// mTLS 1.3 ZAP ("zap-stream/1"). Fails closed if certificates are missing,
-// invalid, or non-ML-DSA-65.
+// Listen binds cfg.Addr on TCP and starts serving cfg.Handler over mTLS 1.3
+// ZAP ("zap-stream/1") using the active CryptoPolicy (Strict Pure-PQ by
+// default; hybrid/legacy require explicit env opt-in; NIST P-256 is always
+// banned). Fails closed if certificates are missing, invalid, P-256, or
+// non-ML-DSA-65 under default Strict Pure-PQ.
 func Listen(cfg Config) (*Server, error) {
 	if strings.TrimSpace(cfg.Addr) == "" {
 		return nil, errors.New("zaphttpserver: listen address is required")
@@ -157,7 +244,8 @@ func Listen(cfg Config) (*Server, error) {
 	if cfg.Handler == nil {
 		return nil, errors.New("zaphttpserver: handler is required")
 	}
-	tlsCfg, err := resolveServerTLS(cfg)
+	policy := ResolveCryptoPolicy()
+	tlsCfg, err := resolveServerTLS(cfg, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -165,11 +253,11 @@ func Listen(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("zaphttpserver: listen %s: %w", cfg.Addr, err)
 	}
-	return serveWithTLS(ln, cfg.Handler, tlsCfg), nil
+	return serveWithTLS(ln, cfg.Handler, tlsCfg, policy), nil
 }
 
-// Serve wraps an already-bound listener with Pure-PQ mTLS 1.3 ZAP
-// ("zap-stream/1") and serves cfg.Handler. It takes ownership of ln.
+// Serve wraps an already-bound listener with mTLS 1.3 ZAP ("zap-stream/1")
+// under the active CryptoPolicy and serves cfg.Handler. It takes ownership of ln.
 func Serve(ln net.Listener, cfg Config) (*Server, error) {
 	if ln == nil {
 		return nil, errors.New("zaphttpserver: listener is required")
@@ -177,19 +265,28 @@ func Serve(ln net.Listener, cfg Config) (*Server, error) {
 	if cfg.Handler == nil {
 		return nil, errors.New("zaphttpserver: handler is required")
 	}
-	tlsCfg, err := resolveServerTLS(cfg)
+	policy := ResolveCryptoPolicy()
+	tlsCfg, err := resolveServerTLS(cfg, policy)
 	if err != nil {
 		return nil, err
 	}
-	return serveWithTLS(ln, cfg.Handler, tlsCfg), nil
+	return serveWithTLS(ln, cfg.Handler, tlsCfg, policy), nil
 }
 
-func serveWithTLS(rawLn net.Listener, handler http.Handler, tlsCfg *tls.Config) *Server {
+func serveWithTLS(rawLn net.Listener, handler http.Handler, tlsCfg *tls.Config, policy CryptoPolicy) *Server {
 	s := &Server{
 		rawLn:   rawLn,
 		handler: handler,
 	}
-	wrapped := transport.WrapPurePQListener(rawLn, tlsCfg)
+	var wrapped net.Listener
+	switch {
+	case policy.StrictPurePQ():
+		wrapped = transport.WrapPurePQListener(rawLn, tlsCfg)
+	case policy.AllowHybrid && !policy.AllowLegacy:
+		wrapped = transport.WrapPQListener(rawLn, tlsCfg)
+	default:
+		wrapped = tls.NewListener(rawLn, tlsCfg)
+	}
 	s.srv = transport.ServeStream(wrapped, nil, s.handleStream)
 	return s
 }
@@ -244,11 +341,23 @@ func (s *Server) Close() error {
 	return err
 }
 
-// LoadPurePQTLS loads a Pure-PQ mTLS 1.3 server *tls.Config from file paths or
-// inline PEM strings, falling back to S3_ZAP_TLS_*, HANZO_ZAP_TLS_*, and
-// HANZO_PQ_TLS_DIR. Every workload cert must use FIPS 204 ML-DSA-65 and every
-// CA cert must use ML-DSA-65 or ML-DSA-87.
+// LoadPurePQTLS loads a Strict Pure-PQ mTLS 1.3 server *tls.Config from file
+// paths or inline PEM strings, falling back to S3_ZAP_TLS_*, HANZO_ZAP_TLS_*,
+// and HANZO_PQ_TLS_DIR. Every workload cert must use FIPS 204 ML-DSA-65 and
+// every CA cert must use ML-DSA-65 or ML-DSA-87.
 func LoadPurePQTLS(certFile, keyFile, caFile string) (*tls.Config, error) {
+	return loadServerTLSWithPolicy(certFile, keyFile, caFile, CryptoPolicy{})
+}
+
+// LoadServerTLS loads an mTLS 1.3 server *tls.Config governed by
+// ResolveCryptoPolicy() (Strict Pure-PQ by default; hybrid/legacy opt-in via
+// HANZO_ALLOW_HYBRID_CRYPTO / HANZO_ALLOW_LEGACY_CRYPTO; NIST P-256 strictly
+// banned unconditionally).
+func LoadServerTLS(certFile, keyFile, caFile string) (*tls.Config, error) {
+	return loadServerTLSWithPolicy(certFile, keyFile, caFile, ResolveCryptoPolicy())
+}
+
+func loadServerTLSWithPolicy(certFile, keyFile, caFile string, policy CryptoPolicy) (*tls.Config, error) {
 	certVal := firstNonEmpty(certFile, os.Getenv("S3_ZAP_TLS_CERT"), os.Getenv("HANZO_ZAP_TLS_CERT"))
 	keyVal := firstNonEmpty(keyFile, os.Getenv("S3_ZAP_TLS_KEY"), os.Getenv("HANZO_ZAP_TLS_KEY"))
 	caVal := firstNonEmpty(caFile, os.Getenv("S3_ZAP_TLS_CA"), os.Getenv("HANZO_ZAP_TLS_CA"))
@@ -287,41 +396,50 @@ func LoadPurePQTLS(certFile, keyFile, caFile string) (*tls.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("zaphttpserver: load server keypair: %w", err)
 	}
-	if err := verifyPQTLSCert(pair); err != nil {
+	if err := validateTLSCert(pair, policy); err != nil {
 		return nil, err
 	}
-	caPool, err := parsePurePQCAPool(caPEM)
+	caPool, err := ParseCAPool(caPEM, policy)
 	if err != nil {
 		return nil, err
 	}
 
-	return hardenServerTLS(&tls.Config{
+	return hardenServerTLSWithPolicy(&tls.Config{
 		Certificates: []tls.Certificate{pair},
 		ClientCAs:    caPool,
-	})
+	}, policy)
 }
 
-func resolveServerTLS(cfg Config) (*tls.Config, error) {
+func resolveServerTLS(cfg Config, policy CryptoPolicy) (*tls.Config, error) {
 	if cfg.TLSConfig != nil {
-		return hardenServerTLS(cfg.TLSConfig)
+		return hardenServerTLSWithPolicy(cfg.TLSConfig, policy)
 	}
-	return LoadPurePQTLS(cfg.CertFile, cfg.KeyFile, cfg.CAFile)
+	return loadServerTLSWithPolicy(cfg.CertFile, cfg.KeyFile, cfg.CAFile, policy)
 }
 
-// hardenServerTLS unconditionally enforces Pure-PQ mTLS 1.3 (ML-KEM-1024 +
-// FIPS 204 ML-DSA-65 workload / ML-DSA-65/87 CA certs) and ALPN "zap-stream/1".
+// hardenServerTLS unconditionally enforces Strict Pure-PQ mTLS 1.3 (ML-KEM-1024
+// + FIPS 204 ML-DSA-65 workload / ML-DSA-65/87 CA certs) and ALPN "zap-stream/1".
 func hardenServerTLS(base *tls.Config) (*tls.Config, error) {
+	return hardenServerTLSWithPolicy(base, CryptoPolicy{})
+}
+
+// hardenServerTLSWithPolicy enforces the active CryptoPolicy on a ZAP-HTTP
+// mTLS 1.3 server config. Default is Strict Pure-PQ; hybrid/legacy require
+// explicit opt-in; NIST P-256 curves and certificates are strictly banned
+// unconditionally under ALL modes (both at load time and in
+// VerifyPeerCertificate + VerifyConnection).
+func hardenServerTLSWithPolicy(base *tls.Config, policy CryptoPolicy) (*tls.Config, error) {
 	if base == nil {
 		return nil, fmt.Errorf("%w: zaphttpserver requires non-nil TLS config", transport.ErrPurePQRequired)
 	}
 	if len(base.Certificates) == 0 && base.GetCertificate == nil && base.GetConfigForClient == nil {
-		return nil, fmt.Errorf("%w: zaphttpserver requires server ML-DSA-65 certificate", transport.ErrPurePQRequired)
+		return nil, fmt.Errorf("%w: zaphttpserver requires server certificate", transport.ErrPurePQRequired)
 	}
 	if base.ClientCAs == nil {
-		return nil, fmt.Errorf("%w: zaphttpserver requires ClientCAs for Pure-PQ mTLS", transport.ErrPurePQRequired)
+		return nil, fmt.Errorf("%w: zaphttpserver requires ClientCAs for mTLS", transport.ErrPurePQRequired)
 	}
 	for i := range base.Certificates {
-		if err := verifyPQTLSCert(base.Certificates[i]); err != nil {
+		if err := validateTLSCert(base.Certificates[i], policy); err != nil {
 			return nil, err
 		}
 	}
@@ -333,26 +451,67 @@ func hardenServerTLS(base *tls.Config) (*tls.Config, error) {
 	c.SessionTicketsDisabled = true
 	c.InsecureSkipVerify = false
 	c.NextProtos = []string{ALPN}
+	c.CurvePreferences = policy.CurvePreferences()
 
-	pqCfg := transport.PurePQTLSConfig(c)
-	prevVerify := pqCfg.VerifyConnection
-	pqCfg.VerifyConnection = func(cs tls.ConnectionState) error {
+	if prevGetCert := c.GetCertificate; prevGetCert != nil {
+		c.GetCertificate = func(chi *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			cert, err := prevGetCert(chi)
+			if err != nil || cert == nil {
+				return cert, err
+			}
+			if err := validateTLSCert(*cert, policy); err != nil {
+				return nil, err
+			}
+			return cert, nil
+		}
+	}
+
+	prevVerifyPeer := c.VerifyPeerCertificate
+	c.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
+		if err := validatePeerCertificates(rawCerts, verifiedChains, policy); err != nil {
+			return err
+		}
+		if prevVerifyPeer != nil {
+			return prevVerifyPeer(rawCerts, verifiedChains)
+		}
+		return nil
+	}
+
+	var hardened *tls.Config
+	switch {
+	case policy.StrictPurePQ():
+		hardened = transport.PurePQTLSConfig(c)
+	case policy.AllowHybrid && !policy.AllowLegacy:
+		hardened = transport.PQTLSConfig(c)
+	default:
+		hardened = c
+	}
+
+	prevVerify := hardened.VerifyConnection
+	hardened.VerifyConnection = func(cs tls.ConnectionState) error {
+		if cs.Version != tls.VersionTLS13 {
+			return fmt.Errorf("%w: zaphttpserver negotiated TLS version 0x%04x, want TLS 1.3",
+				transport.ErrPQRequired, cs.Version)
+		}
+		if err := policy.ValidateCurve(cs.CurveID); err != nil {
+			return err
+		}
 		if cs.NegotiatedProtocol != ALPN {
 			return fmt.Errorf("%w: zaphttpserver negotiated ALPN %q, want %q",
 				transport.ErrPurePQRequired, cs.NegotiatedProtocol, ALPN)
 		}
 		if cs.DidResume || len(cs.VerifiedChains) == 0 || len(cs.PeerCertificates) == 0 {
-			return fmt.Errorf("%w: zaphttpserver requires fresh verified ML-DSA-65 mTLS peer identity",
+			return fmt.Errorf("%w: zaphttpserver requires fresh verified mTLS peer identity",
 				transport.ErrPurePQRequired)
 		}
 		for i, cert := range cs.PeerCertificates {
-			if err := verifyStrictMLDSACert(cert, i > 0, fmt.Sprintf("peer cert[%d]", i)); err != nil {
+			if err := ValidateCert(cert, i > 0, fmt.Sprintf("peer cert[%d]", i), policy); err != nil {
 				return err
 			}
 		}
 		for ci, chain := range cs.VerifiedChains {
 			for i, cert := range chain {
-				if err := verifyStrictMLDSACert(cert, i > 0, fmt.Sprintf("verified chain[%d][%d]", ci, i)); err != nil {
+				if err := ValidateCert(cert, i > 0, fmt.Sprintf("verified chain[%d][%d]", ci, i), policy); err != nil {
 					return err
 				}
 			}
@@ -362,7 +521,131 @@ func hardenServerTLS(base *tls.Config) (*tls.Config, error) {
 		}
 		return nil
 	}
-	return pqCfg, nil
+	return hardened, nil
+}
+
+// HardenHTTPSTLS applies CryptoPolicy hardening and the unconditional NIST
+// P-256 ban to an S3 HTTPS *tls.Config in place. It never includes
+// tls.CurveP256 or tls.SecP256r1MLKEM768 in CurvePreferences, validates static
+// and dynamic server certificates, and rejects P-256 leaf/CA certificates in
+// VerifyPeerCertificate and VerifyConnection under ALL modes.
+func HardenHTTPSTLS(cfg *tls.Config, policy CryptoPolicy) error {
+	if cfg == nil {
+		return fmt.Errorf("%w: nil HTTPS TLS config", transport.ErrPurePQRequired)
+	}
+	for i := range cfg.Certificates {
+		if err := validateTLSCert(cfg.Certificates[i], policy); err != nil {
+			return err
+		}
+	}
+	if cfg.MinVersion < tls.VersionTLS13 {
+		cfg.MinVersion = tls.VersionTLS13
+	}
+	cfg.CurvePreferences = policy.CurvePreferences()
+
+	if prevGetCert := cfg.GetCertificate; prevGetCert != nil {
+		cfg.GetCertificate = func(chi *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			cert, err := prevGetCert(chi)
+			if err != nil || cert == nil {
+				return cert, err
+			}
+			if err := validateTLSCert(*cert, policy); err != nil {
+				return nil, err
+			}
+			return cert, nil
+		}
+	}
+
+	prevVerifyPeer := cfg.VerifyPeerCertificate
+	cfg.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
+		if err := validatePeerCertificates(rawCerts, verifiedChains, policy); err != nil {
+			return err
+		}
+		if prevVerifyPeer != nil {
+			return prevVerifyPeer(rawCerts, verifiedChains)
+		}
+		return nil
+	}
+
+	prevVerifyConn := cfg.VerifyConnection
+	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		if err := policy.ValidateCurve(cs.CurveID); err != nil {
+			return err
+		}
+		for i, cert := range cs.PeerCertificates {
+			if err := ValidateCert(cert, i > 0, fmt.Sprintf("peer cert[%d]", i), policy); err != nil {
+				return err
+			}
+		}
+		for ci, chain := range cs.VerifiedChains {
+			for i, cert := range chain {
+				if err := ValidateCert(cert, i > 0, fmt.Sprintf("verified chain[%d][%d]", ci, i), policy); err != nil {
+					return err
+				}
+			}
+		}
+		if prevVerifyConn != nil {
+			return prevVerifyConn(cs)
+		}
+		return nil
+	}
+	return nil
+}
+
+func validatePeerCertificates(rawCerts [][]byte, verifiedChains [][]*x509.Certificate, policy CryptoPolicy) error {
+	for i, der := range rawCerts {
+		parsed, err := x509.ParseCertificate(der)
+		if err != nil {
+			return fmt.Errorf("zaphttpserver parse peer cert[%d]: %w", i, err)
+		}
+		if err := ValidateCert(parsed, i > 0, fmt.Sprintf("peer cert[%d]", i), policy); err != nil {
+			return err
+		}
+	}
+	for ci, chain := range verifiedChains {
+		for i, cert := range chain {
+			if err := ValidateCert(cert, i > 0, fmt.Sprintf("verified chain[%d][%d]", ci, i), policy); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func isP256Cert(cert *x509.Certificate) bool {
+	if cert == nil {
+		return false
+	}
+	if pub, ok := cert.PublicKey.(*ecdsa.PublicKey); ok && pub != nil && pub.Curve == elliptic.P256() {
+		return true
+	}
+	if pub, ok := cert.PublicKey.(*ecdh.PublicKey); ok && pub != nil && pub.Curve() == ecdh.P256() {
+		return true
+	}
+	return false
+}
+
+// ValidateCert enforces the active CryptoPolicy on cert. NIST P-256 ECDSA/ECDH
+// certificates (both leaf and CA) are ALWAYS rejected with ErrP256Banned under
+// ALL modes. Under default Strict Pure-PQ, only FIPS 204 ML-DSA-65 leaves and
+// ML-DSA-65/87 CAs are permitted.
+func ValidateCert(cert *x509.Certificate, isCA bool, label string, policy CryptoPolicy) error {
+	if cert == nil {
+		return fmt.Errorf("%w: zaphttpserver nil %s", transport.ErrPurePQRequired, label)
+	}
+	// Unconditional NIST P-256 ban across ALL crypto modes (strict, hybrid, legacy).
+	if isP256Cert(cert) {
+		if policy.StrictPurePQ() {
+			return fmt.Errorf("%w: %w: zaphttpserver %s uses banned NIST P-256 key",
+				ErrP256Banned, transport.ErrPurePQRequired, label)
+		}
+		return fmt.Errorf("%w: zaphttpserver %s uses banned NIST P-256 key (P-256 is banned under all crypto modes)",
+			ErrP256Banned, label)
+	}
+	if policy.StrictPurePQ() {
+		return verifyStrictMLDSACert(cert, isCA, label)
+	}
+	return nil
 }
 
 // verifyStrictMLDSACert enforces FIPS 204 ML-DSA-65 for leaf identities and
@@ -371,6 +654,10 @@ func hardenServerTLS(base *tls.Config) (*tls.Config, error) {
 func verifyStrictMLDSACert(cert *x509.Certificate, isCA bool, label string) error {
 	if cert == nil {
 		return fmt.Errorf("%w: zaphttpserver nil %s", transport.ErrPurePQRequired, label)
+	}
+	if isP256Cert(cert) {
+		return fmt.Errorf("%w: %w: zaphttpserver %s uses banned NIST P-256 key",
+			ErrP256Banned, transport.ErrPurePQRequired, label)
 	}
 	if cert.PublicKeyAlgorithm != x509.MLDSA {
 		return fmt.Errorf("%w: zaphttpserver %s uses %v/%v, want FIPS 204 ML-DSA-65",
@@ -400,10 +687,10 @@ func verifyStrictMLDSACert(cert *x509.Certificate, isCA bool, label string) erro
 	return nil
 }
 
-func verifyPQTLSCert(cert tls.Certificate) error {
+func validateTLSCert(cert tls.Certificate, policy CryptoPolicy) error {
 	if len(cert.Certificate) == 0 {
 		if cert.Leaf != nil {
-			return verifyStrictMLDSACert(cert.Leaf, false, "server leaf")
+			return ValidateCert(cert.Leaf, false, "server leaf", policy)
 		}
 		return fmt.Errorf("%w: zaphttpserver empty server certificate chain", transport.ErrPurePQRequired)
 	}
@@ -412,14 +699,17 @@ func verifyPQTLSCert(cert tls.Certificate) error {
 		if err != nil {
 			return fmt.Errorf("%w: zaphttpserver parse server cert[%d]: %v", transport.ErrPurePQRequired, i, err)
 		}
-		if err := verifyStrictMLDSACert(parsed, i > 0, fmt.Sprintf("server cert[%d]", i)); err != nil {
+		if err := ValidateCert(parsed, i > 0, fmt.Sprintf("server cert[%d]", i), policy); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func parsePurePQCAPool(caPEM []byte) (*x509.CertPool, error) {
+// ParseCAPool parses PEM-encoded CA certificates and validates every CA against
+// policy (always rejecting NIST P-256 CA certs under ALL modes, and enforcing
+// ML-DSA-65/87 under default Strict Pure-PQ).
+func ParseCAPool(caPEM []byte, policy CryptoPolicy) (*x509.CertPool, error) {
 	pool := x509.NewCertPool()
 	rest := caPEM
 	found := 0
@@ -436,7 +726,7 @@ func parsePurePQCAPool(caPEM []byte) (*x509.CertPool, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: zaphttpserver parse CA cert[%d]: %v", transport.ErrPurePQRequired, found, err)
 		}
-		if err := verifyStrictMLDSACert(parsed, true, fmt.Sprintf("CA cert[%d]", found)); err != nil {
+		if err := ValidateCert(parsed, true, fmt.Sprintf("CA cert[%d]", found), policy); err != nil {
 			return nil, err
 		}
 		pool.AddCert(parsed)

@@ -541,14 +541,18 @@ func (s3opt *S3Options) startS3Server() bool {
 		}
 		grace.OnInterrupt(certProvider.Close)
 
+		cryptoPolicy := zaphttpserver.ResolveCryptoPolicy()
 		caCertPool := x509.NewCertPool()
 		if *s3opt.tlsCACertificate != "" {
-			// load CA certificate file and add it to list of client CAs
+			// load CA certificate file and validate against active crypto policy (P-256 strictly banned)
 			caCertFile, err := ioutil.ReadFile(*s3opt.tlsCACertificate)
 			if err != nil {
 				glog.Fatalf("error reading CA certificate: %v", err)
 			}
-			caCertPool.AppendCertsFromPEM(caCertFile)
+			caCertPool, err = zaphttpserver.ParseCAPool(caCertFile, cryptoPolicy)
+			if err != nil {
+				glog.Fatalf("error validating S3 HTTPS CA certificate: %v", err)
+			}
 		}
 
 		clientAuth := tls.NoClientCert
@@ -564,6 +568,12 @@ func (s3opt *S3Options) startS3Server() bool {
 		err = security.FixTlsConfig(util.GetViper(), tlsConfig)
 		if err != nil {
 			glog.Fatalf("error with tls config: %v", err)
+		}
+		if err = zaphttpserver.HardenHTTPSTLS(tlsConfig, cryptoPolicy); err != nil {
+			glog.Fatalf("error hardening S3 HTTPS TLS config: %v", err)
+		}
+		if _, err = tlsConfig.GetCertificate(&tls.ClientHelloInfo{}); err != nil {
+			glog.Fatalf("S3 API Server HTTPS certificate rejected by crypto policy: %v", err)
 		}
 		if *s3opt.portHttps == 0 {
 			glog.V(0).Infof("Start Hanzo S3 API Server %s at https port %d", version.Version(), *s3opt.port)
@@ -632,7 +642,7 @@ func (s3opt *S3Options) startS3Server() bool {
 			glog.Fatalf("S3 API Server Fail to serve: %v", err)
 		}
 	} else if transportPolicy.RequirePQ {
-		glog.V(0).Infof("HANZO_ZAP_REQUIRE_PQ=true: plaintext S3 HTTP listener on port %d disabled (set S3_ALLOW_PLAINTEXT_HTTP=true to override); S3 API is served exclusively over Pure-PQ ZAP-HTTP (port %d, ALPN %s) and native binary ZAP (port %d)",
+		glog.V(0).Infof("Strict Pure-PQ default active (HANZO_ZAP_REQUIRE_PQ!=false): plaintext S3 HTTP listener on port %d disabled (set S3_ALLOW_PLAINTEXT_HTTP=true or HANZO_ZAP_REQUIRE_PQ=false to opt in); S3 API is served exclusively over Pure-PQ ZAP-HTTP (port %d, ALPN %s) and native binary ZAP (port %d)",
 			*s3opt.port, transportPolicy.ZapHTTPPort, zaphttpserver.ALPN, transportPolicy.ZapObjectPort)
 		if s3opt.shutdownCtx != nil {
 			<-s3opt.shutdownCtx.Done()

@@ -4,6 +4,8 @@
 package command
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
@@ -34,9 +36,11 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 		t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
 		t.Setenv("S3_ALLOW_PLAINTEXT_HTTP", "")
 		t.Setenv("S3_ZAP_HTTP_PORT", "")
+		t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "")
+		t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
 	}
 
-	t.Run("default_enables_plaintext_http", func(t *testing.T) {
+	t.Run("default_unset_env_is_strict_pure_pq_and_fails_closed_without_zap_ports", func(t *testing.T) {
 		clearEnv(t)
 		opts := &S3Options{
 			port:          intPtr(9000),
@@ -45,11 +49,51 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 			zapHttpPort:   intPtr(0),
 			tlsPrivateKey: strPtr(""),
 		}
+		_, err := resolveS3TransportPolicy(opts)
+		if err == nil || !strings.Contains(err.Error(), "HANZO_ZAP_REQUIRE_PQ") {
+			t.Fatalf("expected fail-closed Strict Pure-PQ default error when unset env and zero ZAP ports, got %v", err)
+		}
+	})
+
+	t.Run("default_unset_env_disables_plaintext_http_with_zap_http_port", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("S3_ZAP_HTTP_PORT", "19005")
+		opts := &S3Options{
+			port:          intPtr(9000),
+			portHttps:     intPtr(0),
+			zapPort:       intPtr(18901),
+			zapHttpPort:   intPtr(0),
+			tlsPrivateKey: strPtr(""),
+		}
 		p, err := resolveS3TransportPolicy(opts)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if p.RequirePQ || !p.StartPlaintextHTTP || !p.NeedMainPortListen || p.ZapHTTPPort != 0 {
+		if !p.RequirePQ || p.StartPlaintextHTTP || p.NeedMainPortListen || p.AllowPlaintextHTTP {
+			t.Fatalf("expected Strict Pure-PQ default with plaintext HTTP disabled, got %+v", p)
+		}
+		if p.AllowHybridCrypto || p.AllowLegacyCrypto {
+			t.Fatalf("expected hybrid/legacy crypto disabled by default, got %+v", p)
+		}
+		if p.ZapHTTPPort != 19005 || p.ZapObjectPort != 18901 {
+			t.Fatalf("unexpected ZAP ports: %+v", p)
+		}
+	})
+
+	t.Run("default_unset_env_allows_zap_object_port_only_with_plaintext_disabled", func(t *testing.T) {
+		clearEnv(t)
+		opts := &S3Options{
+			port:          intPtr(9000),
+			portHttps:     intPtr(0),
+			zapPort:       intPtr(18901),
+			zapHttpPort:   intPtr(0),
+			tlsPrivateKey: strPtr(""),
+		}
+		p, err := resolveS3TransportPolicy(opts)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !p.RequirePQ || p.StartPlaintextHTTP || p.NeedMainPortListen || p.ZapObjectPort != 18901 {
 			t.Fatalf("unexpected policy: %+v", p)
 		}
 	})
@@ -98,7 +142,7 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("require_pq_fails_closed_when_neither_zap_port_configured", func(t *testing.T) {
+	t.Run("explicit_HANZO_ZAP_REQUIRE_PQ_true_fails_closed_without_zap_ports", func(t *testing.T) {
 		clearEnv(t)
 		t.Setenv("HANZO_ZAP_REQUIRE_PQ", "true")
 		opts := &S3Options{
@@ -109,19 +153,18 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 			tlsPrivateKey: strPtr(""),
 		}
 		_, err := resolveS3TransportPolicy(opts)
-		if err == nil || !strings.Contains(err.Error(), "HANZO_ZAP_REQUIRE_PQ=true") {
+		if err == nil || !strings.Contains(err.Error(), "HANZO_ZAP_REQUIRE_PQ") {
 			t.Fatalf("expected fail-closed HANZO_ZAP_REQUIRE_PQ error, got %v", err)
 		}
 	})
 
-	t.Run("require_pq_disables_plaintext_http_with_zap_http_port", func(t *testing.T) {
+	t.Run("opt_in_S3_ALLOW_PLAINTEXT_HTTP_enables_plaintext_without_zap_ports", func(t *testing.T) {
 		clearEnv(t)
-		t.Setenv("HANZO_ZAP_REQUIRE_PQ", "true")
-		t.Setenv("S3_ZAP_HTTP_PORT", "19005")
+		t.Setenv("S3_ALLOW_PLAINTEXT_HTTP", "true")
 		opts := &S3Options{
 			port:          intPtr(9000),
 			portHttps:     intPtr(0),
-			zapPort:       intPtr(18901),
+			zapPort:       intPtr(0),
 			zapHttpPort:   intPtr(0),
 			tlsPrivateKey: strPtr(""),
 		}
@@ -129,36 +172,13 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if !p.RequirePQ || p.StartPlaintextHTTP || p.NeedMainPortListen {
-			t.Fatalf("expected plaintext HTTP disabled and main port unbound, got %+v", p)
-		}
-		if p.ZapHTTPPort != 19005 || p.ZapObjectPort != 18901 {
-			t.Fatalf("unexpected ZAP ports: %+v", p)
+		if !p.RequirePQ || !p.AllowPlaintextHTTP || !p.StartPlaintextHTTP || !p.NeedMainPortListen {
+			t.Fatalf("expected plaintext HTTP enabled under S3_ALLOW_PLAINTEXT_HTTP=true, got %+v", p)
 		}
 	})
 
-	t.Run("require_pq_allows_zap_object_port_only", func(t *testing.T) {
+	t.Run("opt_in_S3_ALLOW_PLAINTEXT_HTTP_enables_staged_plaintext_alongside_zap", func(t *testing.T) {
 		clearEnv(t)
-		t.Setenv("HANZO_ZAP_REQUIRE_PQ", "true")
-		opts := &S3Options{
-			port:          intPtr(9000),
-			portHttps:     intPtr(0),
-			zapPort:       intPtr(18901),
-			zapHttpPort:   intPtr(0),
-			tlsPrivateKey: strPtr(""),
-		}
-		p, err := resolveS3TransportPolicy(opts)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if p.StartPlaintextHTTP || p.NeedMainPortListen || p.ZapObjectPort != 18901 {
-			t.Fatalf("unexpected policy: %+v", p)
-		}
-	})
-
-	t.Run("require_pq_with_S3_ALLOW_PLAINTEXT_HTTP_override", func(t *testing.T) {
-		clearEnv(t)
-		t.Setenv("HANZO_ZAP_REQUIRE_PQ", "true")
 		t.Setenv("S3_ALLOW_PLAINTEXT_HTTP", "true")
 		opts := &S3Options{
 			port:          intPtr(9000),
@@ -171,8 +191,51 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if !p.StartPlaintextHTTP || !p.NeedMainPortListen {
-			t.Fatalf("expected plaintext HTTP enabled under S3_ALLOW_PLAINTEXT_HTTP=true, got %+v", p)
+		if !p.RequirePQ || !p.StartPlaintextHTTP || !p.NeedMainPortListen || p.ZapHTTPPort != 19005 {
+			t.Fatalf("expected staged plaintext + ZAP-HTTP enabled, got %+v", p)
+		}
+	})
+
+	t.Run("opt_in_HANZO_ZAP_REQUIRE_PQ_false_enables_plaintext_http", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("HANZO_ZAP_REQUIRE_PQ", "false")
+		opts := &S3Options{
+			port:          intPtr(9000),
+			portHttps:     intPtr(0),
+			zapPort:       intPtr(0),
+			zapHttpPort:   intPtr(0),
+			tlsPrivateKey: strPtr(""),
+		}
+		p, err := resolveS3TransportPolicy(opts)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if p.RequirePQ || !p.StartPlaintextHTTP || !p.NeedMainPortListen || p.ZapHTTPPort != 0 {
+			t.Fatalf("expected plaintext HTTP enabled under HANZO_ZAP_REQUIRE_PQ=false, got %+v", p)
+		}
+	})
+
+	t.Run("opt_in_hybrid_and_legacy_crypto_does_not_enable_plaintext_http", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "true")
+		t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "true")
+		t.Setenv("S3_ZAP_HTTP_PORT", "19005")
+		opts := &S3Options{
+			port:          intPtr(9000),
+			portHttps:     intPtr(0),
+			zapPort:       intPtr(18901),
+			zapHttpPort:   intPtr(0),
+			tlsPrivateKey: strPtr(""),
+		}
+		p, err := resolveS3TransportPolicy(opts)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !p.AllowHybridCrypto || !p.AllowLegacyCrypto {
+			t.Fatalf("expected hybrid and legacy flags set, got %+v", p)
+		}
+		if !p.RequirePQ || p.StartPlaintextHTTP || p.NeedMainPortListen {
+			t.Fatalf("hybrid/legacy TLS opt-in must NOT implicitly enable plaintext HTTP: %+v", p)
 		}
 	})
 
@@ -278,7 +341,7 @@ func TestStartS3ZapHTTPServer_TLSResolutionAndFailClosed(t *testing.T) {
 	for _, k := range []string{
 		"S3_ZAP_TLS_CERT", "S3_ZAP_TLS_KEY", "S3_ZAP_TLS_CA",
 		"HANZO_ZAP_TLS_CERT", "HANZO_ZAP_TLS_KEY", "HANZO_ZAP_TLS_CA",
-		"HANZO_PQ_TLS_DIR",
+		"HANZO_PQ_TLS_DIR", "HANZO_ALLOW_HYBRID_CRYPTO", "HANZO_ALLOW_LEGACY_CRYPTO",
 	} {
 		t.Setenv(k, "")
 	}
@@ -331,4 +394,41 @@ func TestStartS3ZapHTTPServer_TLSResolutionAndFailClosed(t *testing.T) {
 		t.Fatalf("DialPurePQ(grpc.s3): %v", err)
 	}
 	_ = conn2.Close()
+
+	// 4. P-256 certs MUST be rejected even when hybrid AND legacy opt-in are enabled.
+	p256Dir := t.TempDir()
+	p256Key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey(P256): %v", err)
+	}
+	p256Tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(99),
+		Subject:               pkix.Name{CommonName: "p256-banned"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	p256DER, err := x509.CreateCertificate(rand.Reader, p256Tmpl, p256Tmpl, p256Key.Public(), p256Key)
+	if err != nil {
+		t.Fatalf("CreateCertificate(P256): %v", err)
+	}
+	p256KeyDER, _ := x509.MarshalPKCS8PrivateKey(p256Key)
+	p256CertFile := filepath.Join(p256Dir, "tls.crt")
+	p256KeyFile := filepath.Join(p256Dir, "tls.key")
+	p256CAFile := filepath.Join(p256Dir, "ca.crt")
+	p256CertPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: p256DER})
+	_ = os.WriteFile(p256CertFile, p256CertPEM, 0o600)
+	_ = os.WriteFile(p256KeyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p256KeyDER}), 0o600)
+	_ = os.WriteFile(p256CAFile, p256CertPEM, 0o600)
+
+	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "true")
+	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "true")
+	setViper(p256CertFile, p256KeyFile, p256CAFile)
+	if _, err := startS3ZapHTTPServer("127.0.0.1", 0, http.NotFoundHandler()); !errors.Is(err, zaphttpserver.ErrP256Banned) {
+		t.Fatalf("startS3ZapHTTPServer(P-256 with hybrid+legacy opt-in) = %v, want ErrP256Banned", err)
+	}
 }
