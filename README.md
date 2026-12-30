@@ -5,7 +5,10 @@
 [![Open in Hanzo](https://hanzo.app/badges/open-in-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/hanzoai/s3&ref=main&action=open) [![Edit with Hanzo](https://hanzo.app/badges/edit-with-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/hanzoai/s3&ref=main&action=edit) [![Deploy with Hanzo](https://hanzo.app/badges/deploy-with-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/hanzoai/s3&ref=main&action=deploy)
 
 Hanzo S3 is S3-compatible distributed object storage: a master, volume servers, a filer and
-an S3 gateway, all in one Go binary called `s3`.
+an S3 gateway, all in one Go binary called `s3`, with Pure-PQ mTLS 1.3 (`MLKEM1024` +
+`ML-DSA-65`) and native binary ZAP over the `.zt` Zero-Trust fabric.
+
+[hanzo.ai/s3](https://hanzo.ai/s3) · [docs.hanzo.ai/docs/s3](https://docs.hanzo.ai/docs/s3) · [platform.hanzo.ai](https://platform.hanzo.ai)
 
 ## Install
 
@@ -82,14 +85,19 @@ local development and nothing else.
 
 ## Running it for real
 
-`s3 mini` is one process for convenience. In a cluster you run the components separately:
+`s3 mini` is one process for convenience. In a cluster over the `.zt` Zero-Trust fabric,
+components communicate over fail-closed Pure-PQ mTLS 1.3 (`MLKEM1024` + `ML-DSA-65`, CA
+`/etc/hanzo/pki/ca.crt`) and native binary ZAP (`zap+pq://s3.zt:18901`):
 
 ```bash
 s3 master -mdir=/data/master
-s3 volume -dir=/data/vol1 -master=<master_host>:9333 -port=8081
-s3 filer  -master=<master_host>:9333
-s3 s3     -filer=<filer_host>:8888 -port=8333
+s3 volume -dir=/data/vol1 -master=s3-master.zt:9333 -port=8081
+s3 filer  -master=s3-master.zt:9333
+s3 s3     -filer=s3-filer.zt:8888 -port=18901
 ```
+
+Clients inside the mesh address `https://s3.zt:18901` (with `/etc/hanzo/pki/ca.crt`) or
+native binary ZAP at `zap+pq://s3.zt:18901`.
 
 Add volume servers to add capacity — each one registers with the master and starts taking
 writes. `s3 -h` lists every command; `s3 <command> -h` lists its flags. `s3 scaffold`
@@ -133,11 +141,12 @@ not a separate product. "Hanzo Storage" in our copy is stale wording, not a seco
 **deleted, not redirected** — a Go module path cannot redirect, so anything still pinning
 them fails to resolve. `github.com/hanzos3/go` is the one that exists.
 
-## Docs
+## Docs & Links
 
-[`LLM.md`](LLM.md) in this repository is the deep reference: architecture, the filer
-metadata store, the ZAP transport, and how S3 fits the rest of the platform.
-[docs.hanzo.ai](https://docs.hanzo.ai/docs) covers the platform around it.
+- [hanzo.ai/s3](https://hanzo.ai/s3) — Hanzo S3 product page
+- [docs.hanzo.ai/docs/s3](https://docs.hanzo.ai/docs/s3) — Hanzo S3 documentation
+- [platform.hanzo.ai](https://platform.hanzo.ai) — Hanzo Platform console
+- [`LLM.md`](LLM.md) — architecture, the filer metadata store, Pure-PQ ZAP transport, and platform integration
 
 ## Provenance
 
