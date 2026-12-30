@@ -11,8 +11,7 @@ import (
 )
 
 // runBackendRoundTrip exercises the full FilerStore + KV surface against the
-// named backend. It is shared by the default (zapdb) test and the tag-gated
-// pebble/leveldb tests so every selectable backend is proven, not just compiled.
+// native zapdb backend.
 func runBackendRoundTrip(t *testing.T, backend string) {
 	t.Helper()
 	store := &LuxDBStore{}
@@ -89,4 +88,15 @@ func TestZapdbBackendRoundTrip(t *testing.T) {
 // TestDefaultBackendRoundTrip proves an empty backend string defaults to zapdb.
 func TestDefaultBackendRoundTrip(t *testing.T) {
 	runBackendRoundTrip(t, "")
+}
+
+// TestUnsupportedBackendRejected proves legacy non-zapdb backends are rejected.
+func TestUnsupportedBackendRejected(t *testing.T) {
+	for _, backend := range []string{"pebble", "pebbledb", "leveldb", "rocksdb"} {
+		store := &LuxDBStore{}
+		if err := store.initialize(backend, t.TempDir(), ""); err == nil {
+			store.Shutdown()
+			t.Fatalf("expected error for unsupported backend %q, got nil", backend)
+		}
+	}
 }

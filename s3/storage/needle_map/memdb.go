@@ -5,111 +5,141 @@ import (
 	"io"
 	"os"
 
-	"github.com/syndtr/goleveldb/leveldb"
-	"github.com/syndtr/goleveldb/leveldb/iterator"
-	"github.com/syndtr/goleveldb/leveldb/opt"
-	"github.com/syndtr/goleveldb/leveldb/storage"
+	zapdb "lux.network/zapdb"
+	"lux.network/zapdb/options"
 
 	"hanzo.ai/s3/s3/glog"
 	"hanzo.ai/s3/s3/storage/idx"
 	. "hanzo.ai/s3/s3/storage/types"
 )
 
-// This map uses in memory level db
+// MemDb is an in-memory sorted needle map backed by native zapdb.
 type MemDb struct {
-	db *leveldb.DB
+	db *zapdb.DB
 }
 
 func NewMemDb() *MemDb {
-	opts := &opt.Options{}
+	opts := zapdb.DefaultOptions("").
+		WithInMemory(true).
+		WithCompression(options.None).
+		WithBlockCacheSize(0).
+		WithMemTableSize(2 << 20).
+		WithNumMemtables(2).
+		WithNumCompactors(2).
+		WithValueThreshold(256).
+		WithMetricsEnabled(false).
+		WithDetectConflicts(false).
+		WithLogger(nil)
 
-	var err error
-	t := &MemDb{}
-	if t.db, err = leveldb.Open(storage.NewMemStorage(), opts); err != nil {
+	db, err := zapdb.Open(opts)
+	if err != nil {
 		glog.V(0).Infof("MemDb fails to open: %v", err)
 		return nil
 	}
 
-	return t
+	return &MemDb{db: db}
 }
 
 func (cm *MemDb) Set(key NeedleId, offset Offset, size Size) error {
-
-	bytes := ToBytes(key, offset, size)
-
-	if err := cm.db.Put(bytes[0:NeedleIdSize], bytes[NeedleIdSize:NeedleIdSize+OffsetSize+SizeSize], nil); err != nil {
-		return fmt.Errorf("failed to write temp leveldb: %w", err)
+	raw := ToBytes(key, offset, size)
+	err := cm.db.Update(func(txn *zapdb.Txn) error {
+		return txn.Set(raw[0:NeedleIdSize], raw[NeedleIdSize:NeedleIdSize+OffsetSize+SizeSize])
+	})
+	if err != nil {
+		return fmt.Errorf("failed to write temp zapdb: %w", err)
 	}
 	return nil
 }
 
 func (cm *MemDb) Delete(key NeedleId) error {
-	bytes := make([]byte, NeedleIdSize)
-	NeedleIdToBytes(bytes, key)
-	return cm.db.Delete(bytes, nil)
-
+	keyBytes := make([]byte, NeedleIdSize)
+	NeedleIdToBytes(keyBytes, key)
+	return cm.db.Update(func(txn *zapdb.Txn) error {
+		return txn.Delete(keyBytes)
+	})
 }
+
 func (cm *MemDb) Get(key NeedleId) (*NeedleValue, bool) {
-	bytes := make([]byte, NeedleIdSize)
-	NeedleIdToBytes(bytes[0:NeedleIdSize], key)
-	data, err := cm.db.Get(bytes, nil)
-	if err != nil || len(data) != OffsetSize+SizeSize {
+	keyBytes := make([]byte, NeedleIdSize)
+	NeedleIdToBytes(keyBytes[0:NeedleIdSize], key)
+	var val *NeedleValue
+	err := cm.db.View(func(txn *zapdb.Txn) error {
+		item, err := txn.Get(keyBytes)
+		if err != nil {
+			return err
+		}
+		return item.Value(func(data []byte) error {
+			if len(data) != OffsetSize+SizeSize {
+				return nil
+			}
+			val = &NeedleValue{
+				Key:    key,
+				Offset: BytesToOffset(data[0:OffsetSize]),
+				Size:   BytesToSize(data[OffsetSize : OffsetSize+SizeSize]),
+			}
+			return nil
+		})
+	})
+	if err != nil || val == nil {
 		return nil, false
 	}
-	offset := BytesToOffset(data[0:OffsetSize])
-	size := BytesToSize(data[OffsetSize : OffsetSize+SizeSize])
-	return &NeedleValue{Key: key, Offset: offset, Size: size}, true
+	return val, true
 }
 
-// Visit visits all entries or stop if any error when visiting
-func doVisit(iter iterator.Iterator, visit func(NeedleValue) error) (ret error) {
-	key := BytesToNeedleId(iter.Key())
-	data := iter.Value()
-	offset := BytesToOffset(data[0:OffsetSize])
-	size := BytesToSize(data[OffsetSize : OffsetSize+SizeSize])
-
-	needle := NeedleValue{Key: key, Offset: offset, Size: size}
-	ret = visit(needle)
-	if ret != nil {
-		return
+// doVisit decodes an iterator item and invokes visit, returning any error.
+func doVisit(item *zapdb.Item, visit func(NeedleValue) error) error {
+	key := BytesToNeedleId(item.Key())
+	var needle NeedleValue
+	var valid bool
+	if err := item.Value(func(data []byte) error {
+		if len(data) != OffsetSize+SizeSize {
+			return nil
+		}
+		needle = NeedleValue{
+			Key:    key,
+			Offset: BytesToOffset(data[0:OffsetSize]),
+			Size:   BytesToSize(data[OffsetSize : OffsetSize+SizeSize]),
+		}
+		valid = true
+		return nil
+	}); err != nil {
+		return err
 	}
-	return nil
+	if !valid {
+		return nil
+	}
+	return visit(needle)
 }
 
-func (cm *MemDb) AscendingVisit(visit func(NeedleValue) error) (ret error) {
-	iter := cm.db.NewIterator(nil, nil)
-	if iter.First() {
-		if ret = doVisit(iter, visit); ret != nil {
-			return
+func (cm *MemDb) AscendingVisit(visit func(NeedleValue) error) error {
+	return cm.db.View(func(txn *zapdb.Txn) error {
+		opts := zapdb.DefaultIteratorOptions
+		opts.PrefetchValues = true
+		it := txn.NewIterator(opts)
+		defer it.Close()
+		for it.Rewind(); it.Valid(); it.Next() {
+			if err := doVisit(it.Item(), visit); err != nil {
+				return err
+			}
 		}
-	}
-	for iter.Next() {
-		if ret = doVisit(iter, visit); ret != nil {
-			return
-		}
-	}
-	iter.Release()
-	ret = iter.Error()
-
-	return
+		return nil
+	})
 }
 
-func (cm *MemDb) DescendingVisit(visit func(NeedleValue) error) (ret error) {
-	iter := cm.db.NewIterator(nil, nil)
-	if iter.Last() {
-		if ret = doVisit(iter, visit); ret != nil {
-			return
+func (cm *MemDb) DescendingVisit(visit func(NeedleValue) error) error {
+	return cm.db.View(func(txn *zapdb.Txn) error {
+		opts := zapdb.DefaultIteratorOptions
+		opts.Reverse = true
+		opts.PrefetchValues = true
+		it := txn.NewIterator(opts)
+		defer it.Close()
+		for it.Rewind(); it.Valid(); it.Next() {
+			if err := doVisit(it.Item(), visit); err != nil {
+				return err
+			}
 		}
-	}
-	for iter.Prev() {
-		if ret = doVisit(iter, visit); ret != nil {
-			return
-		}
-	}
-	iter.Release()
-	ret = iter.Error()
-
-	return
+		return nil
+	})
 }
 
 func (cm *MemDb) SaveToIdx(idxName string) (ret error) {
@@ -135,7 +165,6 @@ func (cm *MemDb) SaveToIdx(idxName string) (ret error) {
 		_, err := idxFile.Write(value.ToBytes())
 		return err
 	})
-
 }
 
 func (cm *MemDb) LoadFromIdx(idxName string) (ret error) {
@@ -146,11 +175,9 @@ func (cm *MemDb) LoadFromIdx(idxName string) (ret error) {
 	defer idxFile.Close()
 
 	return cm.LoadFromReaderAt(idxFile)
-
 }
 
 func (cm *MemDb) LoadFromReaderAt(readerAt io.ReaderAt) (ret error) {
-
 	return cm.LoadFilterFromReaderAt(readerAt, true, true)
 }
 
@@ -161,9 +188,10 @@ func (cm *MemDb) LoadFilterFromReaderAt(readerAt io.ReaderAt, isFilterOffsetZero
 		}
 		return cm.Set(key, offset, size)
 	})
-
 }
 
 func (cm *MemDb) Close() {
-	cm.db.Close()
+	if cm.db != nil {
+		cm.db.Close()
+	}
 }

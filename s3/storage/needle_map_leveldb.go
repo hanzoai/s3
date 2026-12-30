@@ -9,8 +9,7 @@ import (
 	"time"
 
 	"lux.network/database"
-	"lux.network/database/factory"
-	log "lux.network/log"
+	"lux.network/database/zapdb"
 
 	"hanzo.ai/s3/s3/storage/idx"
 	"hanzo.ai/s3/s3/storage/needle"
@@ -33,7 +32,7 @@ const watermarkBatchSize = 10000
 var watermarkKey = []byte("idx_entry_watermark")
 
 // needleMapZapDBConfig returns a tightly bounded zapdb JSON configuration
-// sized for per-volume needle maps. Passing nil config to factory.New gives
+// sized for per-volume needle maps. Passing nil config to zapdb.New gives
 // each .ldb volume zapdb's blockchain-sized defaults (4 compactors, 5×64 MiB
 // memtables, 256 MiB block cache, 100 MiB index cache, 1 GiB vlog, and
 // SyncWrites=true), which OOMs volume servers hosting thousands of volumes.
@@ -69,7 +68,7 @@ func needleMapZapDBConfig(kind NeedleMapKind) []byte {
 		ValueThreshold   int   `json:"valueThreshold"`
 	}{
 		SyncWrites:       &syncFalse,
-		NumCompactors:    2, // BadgerDB minimum when compactions are enabled
+		NumCompactors:    2, // zapdb minimum when compactions are enabled
 		NumMemtables:     2,
 		MemTableSize:     memTableSize,
 		BlockCacheSize:   blockCacheSize,
@@ -88,8 +87,7 @@ func openNeedleMapDB(dir string) (database.Database, error) {
 }
 
 func openNeedleMapDBWithKind(dir string, kind NeedleMapKind) (database.Database, error) {
-	// factory.New(name, dbPath, readOnly, config, gatherer, logger, metricsPrefix, meterDBRegName).
-	return factory.New(needleMapBackend, dir, false, needleMapZapDBConfig(kind), nil, log.Noop(), "", "")
+	return zapdb.New(dir, needleMapZapDBConfig(kind), needleMapBackend, nil)
 }
 
 type LevelDbNeedleMap struct {

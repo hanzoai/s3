@@ -1,7 +1,6 @@
-// Package luxdb implements the filer metadata store over luxfi/database, the
-// lux-canonical key-value abstraction. The backend is selectable: "zapdb"
-// (default, ZAP-native), "pebble", or "leveldb". The key encoding is
-// byte-identical to the historical leveldb store so on-disk layout matches.
+// Package luxdb implements the filer metadata store over native zapdb
+// (lux.network/database/zapdb). The key encoding is byte-identical to the
+// historical leveldb store so on-disk layout matches.
 package luxdb
 
 import (
@@ -16,8 +15,7 @@ import (
 	"strings"
 
 	"lux.network/database"
-	"lux.network/database/factory"
-	log "lux.network/log"
+	"lux.network/database/zapdb"
 
 	"hanzo.ai/s3/s3/filer"
 	"hanzo.ai/s3/s3/glog"
@@ -79,10 +77,8 @@ func (store *LuxDBStore) initialize(backend, dir, syncWrites string) (err error)
 	if backend == "" {
 		backend = defaultBackend
 	}
-	// "pebble" is the operator-facing alias for the luxfi/database "pebbledb"
-	// backend name.
-	if backend == "pebble" {
-		backend = "pebbledb"
+	if backend != defaultBackend {
+		return fmt.Errorf("unsupported luxdb backend %q: only %q is supported", backend, defaultBackend)
 	}
 
 	glog.V(0).Infof("filer luxdb store: backend=%s dir=%s", backend, dir)
@@ -116,31 +112,20 @@ func (store *LuxDBStore) initialize(backend, dir, syncWrites string) (err error)
 		return fmt.Errorf("filer luxdb: invalid syncWrites %q (want true or false)", syncWrites)
 	}
 
-	var cfgJSON []byte
-	if backend == "zapdb" {
-		// Bound zapdb's blockchain-sized defaults (4 compactors, 5×64 MiB
-		// memtables, 256 MiB block cache, 100 MiB index cache, 1 GiB vlog) to
-		// filer-appropriate ceilings and scale down further under a tight
-		// GOMEMLIMIT so caches cannot exceed the soft memory limit and trigger
-		// continuous GC thrashing.
-		cfg := zapdbConfigForMemoryLimit(debug.SetMemoryLimit(-1), syncWritesVal)
-		cfgJSON, err = json.Marshal(cfg)
-		if err != nil {
-			return fmt.Errorf("marshal zapdb config: %w", err)
-		}
-	} else if syncWritesVal != nil {
-		if *syncWritesVal {
-			cfgJSON = []byte(`{"syncWrites": true}`)
-		} else {
-			cfgJSON = []byte(`{"syncWrites": false}`)
-		}
+	// Bound zapdb's blockchain-sized defaults (4 compactors, 5×64 MiB
+	// memtables, 256 MiB block cache, 100 MiB index cache, 1 GiB vlog) to
+	// filer-appropriate ceilings and scale down further under a tight
+	// GOMEMLIMIT so caches cannot exceed the soft memory limit and trigger
+	// continuous GC thrashing.
+	cfg := zapdbConfigForMemoryLimit(debug.SetMemoryLimit(-1), syncWritesVal)
+	cfgJSON, err := json.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("marshal zapdb config: %w", err)
 	}
 
-	// factory.New(name, dbPath, readOnly, config, gatherer, logger, metricsPrefix, meterDBRegName).
-	// zapdb is always registered (default); pebbledb/leveldb register under
-	// their build tags. A nil gatherer/logger keeps the store metric-free and
-	// silent, matching the embedded single-process filer use.
-	db, err := factory.New(backend, dir, false, cfgJSON, nil, log.Noop(), "", "")
+	// Open native zapdb directly (nil metrics keeps the embedded single-process
+	// filer store metric-free).
+	db, err := zapdb.New(dir, cfgJSON, zapdb.Name, nil)
 	if err != nil {
 		return fmt.Errorf("open luxdb backend %q at %s: %w", backend, dir, err)
 	}

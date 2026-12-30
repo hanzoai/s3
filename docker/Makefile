@@ -40,15 +40,6 @@ go_build: # make go_build tags=elastic,sqlite,5BytesOffset
 go_build_large_disk:
 	docker build --build-arg TAGS=large_disk --no-cache -t ghcr.io/hanzoai/s3:large_disk -f Dockerfile.go_build .
 
-build_rocksdb_dev_env:
-	docker build --no-cache -t chrislusf/rocksdb_dev_env -f Dockerfile.rocksdb_dev_env .
-
-build_rocksdb_local: build_rocksdb_dev_env
-	cd .. ; docker build --no-cache -t ghcr.io/hanzoai/s3:rocksdb_local -f docker/Dockerfile.rocksdb_large_local .
-
-build_rocksdb:
-	docker build --no-cache -t ghcr.io/hanzoai/s3:rocksdb -f Dockerfile.rocksdb_large .
-
 build_tarantool_dev_env:
 	docker build --no-cache -t chrislusf/tarantool_dev_env -f Dockerfile.tarantool.dev_env .
 

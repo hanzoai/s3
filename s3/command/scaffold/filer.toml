@@ -22,12 +22,8 @@ recursive_delete = false
 ####################################################
 
 [luxdb]
-# Filer metadata store over luxfi/database (the lux-canonical KV abstraction).
+# Filer metadata store over native zapdb (lux.network/database/zapdb).
 # Local on disk, for single-machine setups; fairly scalable. Recommended.
-# backend selects the engine:
-#   zapdb   (default) ZAP-native, always available.
-#   pebble  requires building with -tags=pebbledb.
-#   leveldb requires building with -tags=leveldb.
 enabled = true
 backend = "zapdb"
 dir = "./filerldb2"                    # directory to store the metadata db
@@ -37,13 +33,6 @@ dir = "./filerldb2"                    # directory to store the metadata db
 # requires: go build -tags sqlite
 enabled = false
 dbFile = "./filer.db"                # sqlite db file
-
-[rocksdb]
-# local on disk, similar to zapdb.
-# since it is using a C wrapper, you need to install rocksdb and build it by yourself.
-# requires: go build -tags rocksdb
-enabled = false
-dir = "./filerrdb"                    # directory to store rocksdb files
 
 [foundationdb]
 # FoundationDB provides ACID transactions and horizontal scalability.

@@ -1,6 +1,5 @@
 [luxdb]
-# Filer metadata store over luxfi/database (the lux-canonical KV abstraction).
-# backend: zapdb (default, ZAP-native) | pebble | leveldb.
+# Filer metadata store over native zapdb (lux.network/database/zapdb).
 enabled = true
 backend = "zapdb"
 dir = "/data/filerldb2"

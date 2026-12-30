@@ -842,8 +842,7 @@ filer:
 
   # extraEnvVars is a list of extra environment variables to set with the stateful set.
   extraEnvironmentVars:
-    # Filer metadata store: luxfi/database (the lux-canonical KV abstraction).
-    # backend selects the engine: zapdb (default, ZAP-native) | pebble | leveldb.
+    # Filer metadata store: native zapdb (lux.network/database/zapdb).
     # Persisting metadata requires "enablePVC" below or you may lose your data.
     S3_LUXDB_ENABLED: "true"
     S3_LUXDB_BACKEND: "zapdb"
