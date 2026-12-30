@@ -63,7 +63,7 @@ func TestMasterHTTPSCertRotation(t *testing.T) {
 		t.Fatalf("write security.toml: %v", err)
 	}
 
-	// Master auto-derives gRPC port as port+10000 when -port.grpc is
+	// Master auto-derives ZAP port as port+10000 when -port.zap is
 	// unset, so both must fit in uint16. Pin both explicitly.
 	port, grpcPort := getFreeTCPPort(t), getFreeTCPPort(t)
 
@@ -73,7 +73,7 @@ func TestMasterHTTPSCertRotation(t *testing.T) {
 	cmd := exec.CommandContext(ctx, s3Bin, "master",
 		"-ip", "127.0.0.1",
 		"-port", strconv.Itoa(port),
-		"-port.grpc", strconv.Itoa(grpcPort),
+		"-port.zap", strconv.Itoa(grpcPort),
 		"-mdir", masterDir,
 	)
 	cmd.Dir = masterDir

@@ -166,7 +166,7 @@ func (c *dlmTestCluster) startMaster(configDir string) error {
 		"-ip=127.0.0.1",
 		"-ip.bind=127.0.0.1",
 		"-port="+strconv.Itoa(c.masterPort),
-		"-port.grpc="+strconv.Itoa(c.masterGrpcPort),
+		"-port.zap="+strconv.Itoa(c.masterGrpcPort),
 		"-mdir="+filepath.Join(c.baseDir, "master"),
 	)
 	return c.startCmd(c.masterCmd, "master")
@@ -183,7 +183,7 @@ func (c *dlmTestCluster) startVolume(configDir string) error {
 		"-ip=127.0.0.1",
 		"-ip.bind=127.0.0.1",
 		"-port="+strconv.Itoa(c.volumePort),
-		"-port.grpc="+strconv.Itoa(c.volumeGrpcPort),
+		"-port.zap="+strconv.Itoa(c.volumeGrpcPort),
 		"-master="+c.masterAddress(),
 		"-dir="+volDir,
 		"-max=10",
@@ -202,7 +202,7 @@ func (c *dlmTestCluster) startFiler(idx int, configDir string) error {
 		"-ip=127.0.0.1",
 		"-ip.bind=127.0.0.1",
 		"-port="+strconv.Itoa(c.filerPorts[idx]),
-		"-port.grpc="+strconv.Itoa(c.filerGrpcPorts[idx]),
+		"-port.zap="+strconv.Itoa(c.filerGrpcPorts[idx]),
 		"-master="+c.masterAddress(),
 		"-filerGroup="+filerGroup,
 		"-defaultStoreDir="+filerDir,

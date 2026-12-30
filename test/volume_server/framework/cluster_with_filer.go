@@ -49,7 +49,7 @@ func StartSingleVolumeClusterWithFiler(t testing.TB, profile matrix.Profile) *Cl
 		"-master=127.0.0.1:" + strconv.Itoa(baseCluster.masterPort),
 		"-ip=127.0.0.1",
 		"-port=" + strconv.Itoa(filerPort),
-		"-port.grpc=" + strconv.Itoa(filerGrpcPort),
+		"-port.zap=" + strconv.Itoa(filerGrpcPort),
 		"-defaultStoreDir=" + filerDataDir,
 	}
 

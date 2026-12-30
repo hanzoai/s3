@@ -165,7 +165,7 @@ func (mc *MasterCluster) StartNode(i int) {
 		"master",
 		"-ip=127.0.0.1",
 		"-port=" + strconv.Itoa(n.port),
-		"-port.grpc=" + strconv.Itoa(n.grpcPort),
+		"-port.zap=" + strconv.Itoa(n.grpcPort),
 		"-mdir=" + n.dataDir,
 		"-peers=" + mc.peersStr,
 		"-volumeSizeLimitMB=32",

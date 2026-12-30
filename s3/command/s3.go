@@ -92,7 +92,7 @@ func init() {
 	s3StandaloneOptions.bindIp = cmdS3.Flag.String("ip.bind", "", "ip address to bind to. If empty, default to 0.0.0.0.")
 	s3StandaloneOptions.port = cmdS3.Flag.Int("port", 8333, "s3 server http listen port")
 	s3StandaloneOptions.portHttps = cmdS3.Flag.Int("port.https", 0, "s3 server https listen port")
-	s3StandaloneOptions.portGrpc = cmdS3.Flag.Int("port.grpc", 0, "s3 server grpc listen port")
+	s3StandaloneOptions.portGrpc = cmdS3.Flag.Int("port.zap", 0, "s3 server internal ZAP listen port")
 	s3StandaloneOptions.portIceberg = cmdS3.Flag.Int("port.iceberg", 8181, "Iceberg REST Catalog server listen port (0 to disable)")
 	s3StandaloneOptions.zapPort = cmdS3.Flag.Int("zap.port", 0, "native ZAP service-mesh listen port for in-cloud callers (0 disables; external S3 clients use the HTTPS S3 API)")
 	s3StandaloneOptions.zapHttpPort = cmdS3.Flag.Int("zap-http.port", 0, "Pure-PQ mTLS 1.3 ZAP-HTTP (ALPN zap-stream/1) listen port wrapping the S3 HTTP API (0 disables; env: S3_ZAP_HTTP_PORT)")

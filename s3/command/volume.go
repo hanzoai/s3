@@ -197,7 +197,7 @@ func (v *VolumeServerOptions) applyDiskIOProbeConfig() {
 func init() {
 	cmdVolume.Run = runVolume // break init cycle
 	v.port = cmdVolume.Flag.Int("port", 8080, "http listen port")
-	v.portGrpc = cmdVolume.Flag.Int("port.grpc", 0, "grpc listen port")
+	v.portGrpc = cmdVolume.Flag.Int("port.zap", 0, "ZAP listen port")
 	v.publicPort = cmdVolume.Flag.Int("port.public", 0, "port opened to public")
 	v.ip = cmdVolume.Flag.String("ip", util.DetectedHostAddress(), "ip or server name, also used as identifier")
 	v.id = cmdVolume.Flag.String("id", "", "volume server id. If empty, default to ip:port")

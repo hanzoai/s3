@@ -168,7 +168,7 @@ func (rc *RustCluster) startMaster(dataDir string) error {
 		"master",
 		"-ip=127.0.0.1",
 		"-port=" + strconv.Itoa(rc.masterPort),
-		"-port.grpc=" + strconv.Itoa(rc.masterGrpcPort),
+		"-port.zap=" + strconv.Itoa(rc.masterGrpcPort),
 		"-mdir=" + dataDir,
 		"-peers=none",
 		"-volumeSizeLimitMB=" + strconv.Itoa(testVolumeSizeLimitMB),

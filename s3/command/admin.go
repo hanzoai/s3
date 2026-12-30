@@ -62,7 +62,7 @@ type AdminOptions struct {
 func init() {
 	cmdAdmin.Run = runAdmin // break init cycle
 	a.port = cmdAdmin.Flag.Int("port", 23646, "admin server port")
-	a.grpcPort = cmdAdmin.Flag.Int("port.grpc", 0, "gRPC server port for worker connections (default: http port + 10000)")
+	a.grpcPort = cmdAdmin.Flag.Int("port.zap", 0, "ZAP server port for worker connections (default: http port + 10000)")
 	a.master = cmdAdmin.Flag.String("master", "localhost:9333", "comma-separated master servers")
 	a.masters = cmdAdmin.Flag.String("masters", "", "comma-separated master servers (deprecated, use -master instead)")
 	a.dataDir = cmdAdmin.Flag.String("dataDir", ".", "directory to store admin configuration and data files (default current dir; required for maintenance task state to persist)")
@@ -82,7 +82,7 @@ func init() {
 }
 
 var cmdAdmin = &Command{
-	UsageLine: "admin -port=23646 -master=localhost:9333 [-port.grpc=33646] [-dataDir=/path/to/data]",
+	UsageLine: "admin -port=23646 -master=localhost:9333 [-port.zap=33646] [-dataDir=/path/to/data]",
 	Short:     "start Hanzo S3 web admin interface",
 	Long: `Start a web admin interface for Hanzo S3 cluster management.
 
@@ -95,13 +95,13 @@ var cmdAdmin = &Command{
   - Maintenance operations
 
   The admin interface automatically discovers filers from the master servers.
-  A gRPC server for worker connections runs on the configured gRPC port (default: HTTP port + 10000).
+  A ZAP server for worker connections runs on the configured ZAP port (default: HTTP port + 10000).
 
   Example Usage:
     s3 admin -port=23646 -master="master1:9333,master2:9333"
     s3 admin -port=23646 -master="localhost:9333" -dataDir="/var/lib/hanzo-admin"
-    s3 admin -port=23646 -port.grpc=33646 -master="localhost:9333" -dataDir="~/hanzo-admin"
-    s3 admin -port=9900 -port.grpc=19900 -master="localhost:9333"
+    s3 admin -port=23646 -port.zap=33646 -master="localhost:9333" -dataDir="~/hanzo-admin"
+    s3 admin -port=9900 -port.zap=19900 -master="localhost:9333"
     s3 admin -port=23646 -master="localhost:9333" -urlPrefix="/hanzo"
 
   Data Directory:

@@ -49,7 +49,7 @@ the wrapper -> core dependency is one-way with no apply-time cycle. Stateful
 tiers (master/volume/filer) are keyed `for_each` maps, never `count`, so a
 middle node can be replaced without reindexing its peers or reattaching the
 wrong disk. Flag names are verified against the real `s3` binary
-(notably: volume uses `-mserver` for the master list; gRPC is `-port.grpc`,
+(notably: volume uses `-mserver` for the master list; ZAP is `-port.zap`,
 auto = http+10000; `minFreeSpacePercent` is a string).
 
 ## Test it locally

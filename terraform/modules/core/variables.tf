@@ -8,7 +8,7 @@
 # (consume argv/config_files) read its `nodes` output.
 #
 # Flag names below are verified against the real `s3` binary, not the chart.
-# Notably: volume uses -mserver for the master list; gRPC is -port.grpc
+# Notably: volume uses -mserver for the master list; ZAP is -port.zap
 # (auto = http+10000); minFreeSpacePercent is a string.
 # =============================================================================
 

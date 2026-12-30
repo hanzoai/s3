@@ -89,7 +89,7 @@ services:
       - master
       - -ip=hanzo-master
       - -port=9333
-      - -port.grpc=19333
+      - -port.zap=19333
       - -volumeSizeLimitMB=48
       - -defaultReplication=000
       - -garbageThreshold=0.3
@@ -116,7 +116,7 @@ services:
       - -master=hanzo-master:9333
       - -ip=hanzo-volume
       - -port=8080
-      - -port.grpc=18080
+      - -port.zap=18080
       - -publicUrl=hanzo-volume:8080
       - -preStopSeconds=1
       - -compactionMBps=50
@@ -149,7 +149,7 @@ services:
       - -master=hanzo-master:9333
       - -ip=hanzo-filer
       - -port=8888
-      - -port.grpc=18888
+      - -port.zap=18888
       - -metricsPort=18889
       - -defaultReplicaPlacement=000
     depends_on:

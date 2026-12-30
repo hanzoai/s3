@@ -88,7 +88,7 @@ services:
       - master
       - -ip=hanzo-master
       - -port=9333
-      - -port.grpc=19333
+      - -port.zap=19333
       - -volumeSizeLimitMB=1024
       - -defaultReplication=000
     volumes:
@@ -114,7 +114,7 @@ services:
       - -master=hanzo-master:9333
       - -ip=hanzo-volume
       - -port=8080
-      - -port.grpc=18080
+      - -port.zap=18080
       - -publicUrl=hanzo-volume:8080
       - -preStopSeconds=1
     depends_on:
@@ -143,7 +143,7 @@ services:
       - -master=hanzo-master:9333
       - -ip=hanzo-filer
       - -port=8888
-      - -port.grpc=18888
+      - -port.zap=18888
     depends_on:
       hanzo-master:
         condition: service_healthy

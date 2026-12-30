@@ -43,7 +43,7 @@ start-server: build-s3
 	@AWS_ACCESS_KEY_ID=$(ACCESS_KEY) AWS_SECRET_ACCESS_KEY=$(SECRET_KEY) $(S3_BINARY) mini \
 		-dir=$(SERVER_DIR) \
 		-s3.port=$(S3_PORT) \
-		-filer.port.grpc=$(FILER_GRPC_PORT) \
+		-filer.port.zap=$(FILER_GRPC_PORT) \
 		> s3-test.log 2>&1 & \
 		echo $$! > s3-server.pid
 	@for i in $$(seq 1 90); do \

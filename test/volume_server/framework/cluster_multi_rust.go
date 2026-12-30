@@ -200,7 +200,7 @@ func (c *RustMultiVolumeCluster) startMaster(dataDir string) error {
 		"master",
 		"-ip=127.0.0.1",
 		"-port=" + strconv.Itoa(c.masterPort),
-		"-port.grpc=" + strconv.Itoa(c.masterGrpcPort),
+		"-port.zap=" + strconv.Itoa(c.masterGrpcPort),
 		"-mdir=" + dataDir,
 		"-peers=none",
 		"-volumeSizeLimitMB=" + strconv.Itoa(testVolumeSizeLimitMB),

@@ -8,7 +8,7 @@ services:
     ports:
       - "9333:9333"
       - "19333:19333"
-    command: "master -ip=hanzo-master -ip.bind=0.0.0.0 -port=9333 -port.grpc=19333 -volumeSizeLimitMB=50 -defaultReplication=000 -peers=none"
+    command: "master -ip=hanzo-master -ip.bind=0.0.0.0 -port=9333 -port.zap=19333 -volumeSizeLimitMB=50 -defaultReplication=000 -peers=none"
     networks:
       - hanzo-spark
     healthcheck:
@@ -24,7 +24,7 @@ services:
     ports:
       - "8080:8080"
       - "18080:18080"
-    command: "volume -master=hanzo-master:9333 -ip=hanzo-volume -ip.bind=0.0.0.0 -port=8080 -port.grpc=18080 -publicUrl=hanzo-volume:8080 -max=100 -dir=/data -preStopSeconds=1"
+    command: "volume -master=hanzo-master:9333 -ip=hanzo-volume -ip.bind=0.0.0.0 -port=8080 -port.zap=18080 -publicUrl=hanzo-volume:8080 -max=100 -dir=/data -preStopSeconds=1"
     volumes:
       - hanzo-volume-data:/data
     depends_on:
@@ -45,7 +45,7 @@ services:
     ports:
       - "8888:8888"
       - "18888:18888"
-    command: "filer -master=hanzo-master:9333 -ip=hanzo-filer -ip.bind=0.0.0.0 -port=8888 -port.grpc=18888"
+    command: "filer -master=hanzo-master:9333 -ip=hanzo-filer -ip.bind=0.0.0.0 -port=8888 -port.zap=18888"
     depends_on:
       hanzo-master:
         condition: service_healthy

@@ -106,8 +106,8 @@ locals {
           format("-electionTimeout=%s", var.master.election_timeout),
           format("-heartbeatInterval=%s", var.master.heartbeat_interval),
         ],
-        var.master.nodes[k].grpc_port != null ? [format("-port.grpc=%d", var.master.nodes[k].grpc_port)] : (
-        var.master.grpc_port != null ? [format("-port.grpc=%d", var.master.grpc_port)] : []),
+        var.master.nodes[k].grpc_port != null ? [format("-port.zap=%d", var.master.nodes[k].grpc_port)] : (
+        var.master.grpc_port != null ? [format("-port.zap=%d", var.master.grpc_port)] : []),
         var.master.volume_preallocate ? ["-volumePreallocate"] : [],
         var.master.garbage_threshold != null ? [format("-garbageThreshold=%s", tostring(var.master.garbage_threshold))] : [],
         var.master.resume_state ? ["-resumeState"] : [],
@@ -152,7 +152,7 @@ locals {
           format("-minFreeSpacePercent=%s", var.volume.min_free_space_percent),
           format("-index=%s", var.volume.index),
         ],
-        var.volume.nodes[k].grpc_port != null ? [format("-port.grpc=%d", var.volume.nodes[k].grpc_port)] : [],
+        var.volume.nodes[k].grpc_port != null ? [format("-port.zap=%d", var.volume.nodes[k].grpc_port)] : [],
         (var.volume.nodes[k].idx_dir != null && var.volume.nodes[k].idx_dir != "") ? [format("-dir.idx=%s", var.volume.nodes[k].idx_dir)] : (var.volume.idx_dir != "" ? [format("-dir.idx=%s", var.volume.idx_dir)] : []),
         var.volume.nodes[k].data_center != null ? [format("-dataCenter=%s", var.volume.nodes[k].data_center)] : [],
         var.volume.nodes[k].rack != null ? [format("-rack=%s", var.volume.nodes[k].rack)] : [],
@@ -196,7 +196,7 @@ locals {
           format("-dirListLimit=%d", var.filer.dir_list_limit),
           format("-defaultStoreDir=%s", coalesce(var.filer.nodes[k].data_dir, var.filer.data_dir)),
         ],
-        var.filer.nodes[k].grpc_port != null ? [format("-port.grpc=%d", var.filer.nodes[k].grpc_port)] : [],
+        var.filer.nodes[k].grpc_port != null ? [format("-port.zap=%d", var.filer.nodes[k].grpc_port)] : [],
         var.filer.max_mb != null ? [format("-maxMB=%d", var.filer.max_mb)] : [],
         var.filer.disable_dir_listing ? ["-disableDirListing"] : [],
         var.filer.disable_http ? ["-disableHttp"] : [],

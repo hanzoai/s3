@@ -160,7 +160,7 @@ spec:
               {{- end }}
               admin \
               -port={{ .Values.admin.port }} \
-              -port.grpc={{ .Values.admin.grpcPort }} \
+              -port.zap={{ .Values.admin.grpcPort }} \
               {{- if or (eq .Values.admin.data.type "hostPath") (eq .Values.admin.data.type "persistentVolumeClaim") (eq .Values.admin.data.type "emptyDir") (eq .Values.admin.data.type "existingClaim") }}
               -dataDir=/data \
               {{- else if .Values.admin.dataDir }}

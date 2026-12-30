@@ -169,7 +169,7 @@ func (c *p2pTestCluster) startMaster(configDir string) error {
 		"-ip=127.0.0.1",
 		"-ip.bind=127.0.0.1",
 		"-port="+strconv.Itoa(c.masterPort),
-		"-port.grpc="+strconv.Itoa(c.masterGrpcPort),
+		"-port.zap="+strconv.Itoa(c.masterGrpcPort),
 		"-mdir="+filepath.Join(c.baseDir, "master"),
 	)
 	return c.startCmd(c.masterCmd, "master")
@@ -186,7 +186,7 @@ func (c *p2pTestCluster) startVolume(configDir string) error {
 		"-ip=127.0.0.1",
 		"-ip.bind=127.0.0.1",
 		"-port="+strconv.Itoa(c.volumePort),
-		"-port.grpc="+strconv.Itoa(c.volumeGrpcPort),
+		"-port.zap="+strconv.Itoa(c.volumeGrpcPort),
 		"-master="+c.masterAddress(),
 		"-dir="+volDir,
 		"-max=10",
@@ -205,7 +205,7 @@ func (c *p2pTestCluster) startFiler(configDir string) error {
 		"-ip=127.0.0.1",
 		"-ip.bind=127.0.0.1",
 		"-port="+strconv.Itoa(c.filerPort),
-		"-port.grpc="+strconv.Itoa(c.filerGrpcPort),
+		"-port.zap="+strconv.Itoa(c.filerGrpcPort),
 		"-master="+c.masterAddress(),
 		"-defaultStoreDir="+filerDir,
 	)

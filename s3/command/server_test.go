@@ -16,6 +16,79 @@ func TestServerFilerDefaultStoreDirFlagRegistered(t *testing.T) {
 	}
 }
 
+func TestZapPortFlagsRegistered(t *testing.T) {
+	cases := []struct {
+		name      string
+		cmd       *Command
+		wantFlags []string
+		banFlags  []string
+	}{
+		{
+			name:      "server",
+			cmd:       cmdServer,
+			wantFlags: []string{"master.port.zap", "filer.port.zap", "volume.port.zap", "s3.port.zap"},
+			banFlags:  []string{"master.port.grpc", "filer.port.grpc", "volume.port.grpc", "s3.port.grpc"},
+		},
+		{
+			name:      "mini",
+			cmd:       cmdMini,
+			wantFlags: []string{"master.port.zap", "filer.port.zap", "volume.port.zap", "s3.port.zap", "admin.port.zap"},
+			banFlags:  []string{"master.port.grpc", "filer.port.grpc", "volume.port.grpc", "s3.port.grpc", "admin.port.grpc"},
+		},
+		{
+			name:      "master",
+			cmd:       cmdMaster,
+			wantFlags: []string{"port.zap"},
+			banFlags:  []string{"port.grpc"},
+		},
+		{
+			name:      "master.follower",
+			cmd:       cmdMasterFollower,
+			wantFlags: []string{"port.zap"},
+			banFlags:  []string{"port.grpc"},
+		},
+		{
+			name:      "volume",
+			cmd:       cmdVolume,
+			wantFlags: []string{"port.zap"},
+			banFlags:  []string{"port.grpc"},
+		},
+		{
+			name:      "filer",
+			cmd:       cmdFiler,
+			wantFlags: []string{"port.zap", "s3.port.zap"},
+			banFlags:  []string{"port.grpc", "s3.port.grpc"},
+		},
+		{
+			name:      "s3",
+			cmd:       cmdS3,
+			wantFlags: []string{"port.zap"},
+			banFlags:  []string{"port.grpc"},
+		},
+		{
+			name:      "admin",
+			cmd:       cmdAdmin,
+			wantFlags: []string{"port.zap"},
+			banFlags:  []string{"port.grpc"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, name := range tc.wantFlags {
+				if tc.cmd.Flag.Lookup(name) == nil {
+					t.Errorf("%s: missing expected flag -%s", tc.name, name)
+				}
+			}
+			for _, name := range tc.banFlags {
+				if tc.cmd.Flag.Lookup(name) != nil {
+					t.Errorf("%s: legacy gRPC flag -%s must not be registered", tc.name, name)
+				}
+			}
+		})
+	}
+}
+
 func TestResolveServerFilerStoreDir(t *testing.T) {
 	if got := resolveServerFilerStoreDir("", "/data/s3/master-sts"); got != "/data/s3/master-sts" {
 		t.Fatalf("empty configured dir: got %q, want %q", got, "/data/s3/master-sts")

@@ -91,18 +91,18 @@ func TestUploadsGoOnWhileOneServerIsSilent(t *testing.T) {
 	mp, mg := port(0)
 	master := "127.0.0.1:" + mp + "." + mg
 
-	c.start("master", "master", "-ip=127.0.0.1", "-port="+mp, "-port.grpc="+mg,
+	c.start("master", "master", "-ip=127.0.0.1", "-port="+mp, "-port.zap="+mg,
 		"-mdir=.", "-peers=none", "-defaultReplication=001", "-volumeSizeLimitMB=100")
 	var servers []*exec.Cmd
 	for i := 1; i <= 3; i++ {
 		p, g := port(i)
 		servers = append(servers, c.start(fmt.Sprintf("volume%d", i), "volume", "-ip=127.0.0.1",
-			"-port="+p, "-port.grpc="+g, "-master="+master, "-dir=.", "-max=50"))
+			"-port="+p, "-port.zap="+g, "-master="+master, "-dir=.", "-max=50"))
 	}
 	fp, fg := port(4)
 	sp, sg := port(5)
-	c.start("filer", "filer", "-ip=127.0.0.1", "-port="+fp, "-port.grpc="+fg, "-master="+master,
-		"-defaultStoreDir=.", "-s3", "-s3.port="+sp, "-s3.port.grpc="+sg)
+	c.start("filer", "filer", "-ip=127.0.0.1", "-port="+fp, "-port.zap="+fg, "-master="+master,
+		"-defaultStoreDir=.", "-s3", "-s3.port="+sp, "-s3.port.zap="+sg)
 
 	s3 := "http://127.0.0.1:" + sp
 	client := &http.Client{Timeout: 2 * time.Minute}
