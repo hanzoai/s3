@@ -170,6 +170,18 @@ func (vs *VolumeServer) SetStopping() {
 	vs.store.SetStopping()
 }
 
+// SetMaxStorageBytes applies a per-node local storage byte ceiling to the
+// volume server's store and immediately re-evaluates disk pressure.
+func (vs *VolumeServer) SetMaxStorageBytes(limit uint64, diskProbeConfig stats.DiskIOProbeConfig) {
+	if vs == nil || vs.store == nil {
+		return
+	}
+	vs.store.SetMaxStorageBytes(limit)
+	for _, loc := range vs.store.Locations {
+		loc.CheckDiskSpace(diskProbeConfig)
+	}
+}
+
 func (vs *VolumeServer) LoadNewVolumes() {
 	glog.V(0).Infoln(" Loading new volume ids ...")
 	vs.store.LoadNewVolumes()

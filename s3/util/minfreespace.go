@@ -103,20 +103,34 @@ func MustParseMinFreeSpace(minFreeSpace string, minFreeSpacePercent string) (spa
 
 var ErrMinFreeSpaceBadValue = errors.New("minFreeSpace is invalid")
 
-// ParseMinFreeSpace parses min free space expression s as percentage like 1,10 or human readable size like 10G
+// ParseMinFreeSpace parses min free space expression s as percentage like 1, 10, 15%
+// or human readable size like 10G, 120GiB.
 func ParseMinFreeSpace(s string) (*MinFreeSpace, error) {
-	if percent, e := strconv.ParseFloat(s, 32); e == nil {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return nil, ErrMinFreeSpaceBadValue
+	}
+	if strings.HasSuffix(trimmed, "%") {
+		num := strings.TrimSpace(strings.TrimSuffix(trimmed, "%"))
+		percent, err := strconv.ParseFloat(num, 32)
+		if err != nil || percent < 0 || percent > 100 {
+			return nil, ErrMinFreeSpaceBadValue
+		}
+		return &MinFreeSpace{Type: AsPercent, Percent: float32(percent), Raw: trimmed}, nil
+	}
+
+	if percent, e := strconv.ParseFloat(trimmed, 32); e == nil {
 		if percent < 0 || percent > 100 {
 			return nil, ErrMinFreeSpaceBadValue
 		}
-		return &MinFreeSpace{Type: AsPercent, Percent: float32(percent), Raw: s}, nil
+		return &MinFreeSpace{Type: AsPercent, Percent: float32(percent), Raw: trimmed}, nil
 	}
 
-	if directSize, e := ParseBytes(s); e == nil {
+	if directSize, e := ParseBytes(trimmed); e == nil {
 		if directSize <= 100 {
 			return nil, ErrMinFreeSpaceBadValue
 		}
-		return &MinFreeSpace{Type: AsBytes, Bytes: directSize, Raw: s}, nil
+		return &MinFreeSpace{Type: AsBytes, Bytes: directSize, Raw: trimmed}, nil
 	}
 
 	return nil, ErrMinFreeSpaceBadValue

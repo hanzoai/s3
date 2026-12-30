@@ -92,6 +92,7 @@ type VolumeServerOptions struct {
 	diskIOErrorPercent            *float64
 	diskIOMaxStatFailures         *int
 	diskRecoveryCoef              *float64
+	maxStorageBytes               uint64
 	// shutdownCtx, when non-nil, tells startVolumeServer to shut down once the
 	// ctx is cancelled. Used by integration tests and by s3 mini; nil for
 	// standalone s3 volume.
@@ -284,9 +285,15 @@ func runVolume(cmd *Command, args []string) bool {
 		*v.mastersString = *v.mserverString
 	}
 
-	minFreeSpaces := util.MustParseMinFreeSpace(*minFreeSpace, *minFreeSpacePercent)
+	effectiveMax, minFreeSpaces, maxStorageBytes, err := resolveVolumeStorageLimits(
+		*maxVolumeCounts, *minFreeSpace, *minFreeSpacePercent, nil, nil,
+	)
+	if err != nil {
+		glog.Fatalf("invalid per-node storage limit configuration: %v", err)
+	}
+	v.maxStorageBytes = maxStorageBytes
 	v.masters = pb.ServerAddresses(*v.mastersString).ToAddresses()
-	v.startVolumeServer(*volumeFolders, *maxVolumeCounts, *volumeWhiteListOption, minFreeSpaces)
+	v.startVolumeServer(*volumeFolders, effectiveMax, *volumeWhiteListOption, minFreeSpaces)
 
 	return true
 }
@@ -453,6 +460,9 @@ func (v VolumeServerOptions) startVolumeServer(volumeFolders, maxVolumeCounts, v
 		*v.allowUntrustedRemoteEndpoints,
 		diskProbeConfig,
 	)
+	if v.maxStorageBytes > 0 {
+		volumeServer.SetMaxStorageBytes(v.maxStorageBytes, diskProbeConfig)
+	}
 	// starting grpc server
 	grpcS := v.startGrpcService(volumeServer)
 	operation.RegisterLocalVolume(*v.port, volumeServer, *v.ip, *v.bindIp)

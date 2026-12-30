@@ -445,8 +445,14 @@ func runServer(cmd *Command, args []string) bool {
 
 	// start volume server
 	if *isStartingVolumeServer {
-		minFreeSpaces := util.MustParseMinFreeSpace(*volumeMinFreeSpace, *volumeMinFreeSpacePercent)
-		go serverOptions.v.startVolumeServer(*volumeDataFolders, *volumeMaxDataVolumeCounts, *serverWhiteListOption, minFreeSpaces)
+		effectiveMax, minFreeSpaces, maxStorageBytes, err := resolveVolumeStorageLimits(
+			*volumeMaxDataVolumeCounts, *volumeMinFreeSpace, *volumeMinFreeSpacePercent, nil, nil,
+		)
+		if err != nil {
+			glog.Fatalf("invalid per-node storage limit configuration: %v", err)
+		}
+		serverOptions.v.maxStorageBytes = maxStorageBytes
+		go serverOptions.v.startVolumeServer(*volumeDataFolders, effectiveMax, *serverWhiteListOption, minFreeSpaces)
 	}
 
 	if *isStartingMasterServer {

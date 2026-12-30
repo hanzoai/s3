@@ -51,6 +51,8 @@ type DiskLocation struct {
 
 	isDiskSpaceLow       atomic.Bool
 	isDiskSpaceEmergency atomic.Bool
+	maxStorageBytes      atomic.Uint64
+	isMaxStorageCapped   atomic.Bool
 	pressureTier         atomic.Int32
 	pressureMu           sync.Mutex
 	growthTracker        util.GrowthTracker
@@ -676,6 +678,48 @@ func (l *DiskLocation) UnUsedSpace(volumeSizeLimit uint64) (unUsedSpace uint64) 
 	return
 }
 
+// SetMaxStorageBytes configures an optional per-location local storage byte
+// ceiling (0 disables the cap). At >=90% of the cap new volume allocations are
+// restricted; at >=100% existing volumes are marked read-only (with 5% recovery
+// hysteresis) so the master routes writes to nodes with headroom.
+func (l *DiskLocation) SetMaxStorageBytes(limit uint64) {
+	l.maxStorageBytes.Store(limit)
+	if limit == 0 {
+		l.isMaxStorageCapped.Store(false)
+	}
+}
+
+// MaxStorageBytes returns the configured per-location byte cap (0 = unlimited).
+func (l *DiskLocation) MaxStorageBytes() uint64 {
+	return l.maxStorageBytes.Load()
+}
+
+// LocalStorageUsedBytes returns total bytes currently occupied by local volumes
+// (.dat + .idx) and local EC shards in this DiskLocation.
+func (l *DiskLocation) LocalStorageUsedBytes() uint64 {
+	var total uint64
+	for _, vol := range l.snapshot() {
+		if vol == nil || vol.HasRemoteFile() {
+			continue
+		}
+		datSize, idxSize, _ := vol.FileStat()
+		total += datSize + idxSize
+	}
+	l.ecVolumesLock.RLock()
+	for _, ecVol := range l.ecVolumes {
+		if ecVol == nil {
+			continue
+		}
+		for _, shard := range ecVol.Shards {
+			if shard != nil && shard.Size() > 0 {
+				total += uint64(shard.Size())
+			}
+		}
+	}
+	l.ecVolumesLock.RUnlock()
+	return total
+}
+
 // IsDiskSpaceLow reports whether the disk location has reached TierWarning
 // (default 95%+ used or insufficient free headroom), restricting NEW volume
 // allocations while keeping existing production volumes writable until TierEmergency.
@@ -696,14 +740,41 @@ func (l *DiskLocation) PressureTier() util.PressureTier {
 }
 
 // UpdateDiskPressure evaluates the adaptive 6-tier storage pressure policy
-// (percentages, absolute reserves, EWMA growth-rate TTE, and hysteresis)
-// and updates allocation-restriction and emergency read-only states atomically.
+// (percentages, absolute reserves, EWMA growth-rate TTE, and hysteresis) plus
+// any per-node MaxStorageBytes ceiling, and updates allocation-restriction and
+// emergency read-only states atomically.
 func (l *DiskLocation) UpdateDiskPressure(freeBytes, totalBytes uint64, freePercent float32, now time.Time) util.PressureAssessment {
 	l.pressureMu.Lock()
 	prev := util.PressureTier(l.pressureTier.Load())
 	assessment := util.DefaultStoragePolicy().Evaluate(
 		freeBytes, totalBytes, freePercent, l.MinFreeSpace, prev, &l.growthTracker, now,
 	)
+
+	if maxStorage := l.maxStorageBytes.Load(); maxStorage > 0 {
+		usedLocal := l.LocalStorageUsedBytes()
+		recoverThreshold := maxStorage - maxStorage/20 // 5% hysteresis below cap
+		warnThreshold := maxStorage - maxStorage/10    // 90% of cap restricts new allocs
+		wasCapped := l.isMaxStorageCapped.Load()
+		capped := usedLocal >= maxStorage || (wasCapped && usedLocal >= recoverThreshold)
+		l.isMaxStorageCapped.Store(capped)
+
+		if capped {
+			assessment.Tier = util.TierEmergency
+			assessment.RestrictNewAlloc = true
+			assessment.ThrottleNonEssent = true
+			assessment.ForceReadOnly = true
+			assessment.Description = fmt.Sprintf("%s max_storage_cap=exceeded(%s/%s)",
+				assessment.Description, util.BytesToHumanReadable(usedLocal), util.BytesToHumanReadable(maxStorage))
+		} else if usedLocal >= warnThreshold {
+			if assessment.Tier < util.TierWarning {
+				assessment.Tier = util.TierWarning
+			}
+			assessment.RestrictNewAlloc = true
+			assessment.Description = fmt.Sprintf("%s max_storage_cap=near(%s/%s)",
+				assessment.Description, util.BytesToHumanReadable(usedLocal), util.BytesToHumanReadable(maxStorage))
+		}
+	}
+
 	l.pressureTier.Store(int32(assessment.Tier))
 	l.pressureMu.Unlock()
 
@@ -750,6 +821,16 @@ func (l *DiskLocation) CheckDiskSpace(config stats.DiskIOProbeConfig) {
 			return
 		}
 		available := l.MinFreeSpace.AvailableSpace(s.Free, s.All)
+		if maxStorage := l.maxStorageBytes.Load(); maxStorage > 0 {
+			usedLocal := l.LocalStorageUsedBytes()
+			var budget uint64
+			if maxStorage > usedLocal {
+				budget = maxStorage - usedLocal
+			}
+			if budget < available {
+				available = budget
+			}
+		}
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "all").Set(float64(s.All))
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "used").Set(float64(s.Used))
 		stats.VolumeServerResourceGauge.WithLabelValues(l.Directory, "free").Set(float64(s.Free))

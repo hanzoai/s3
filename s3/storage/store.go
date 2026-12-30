@@ -404,6 +404,25 @@ func (s *Store) GetRack() string {
 	return s.rack
 }
 
+// SetMaxStorageBytes configures a per-node local volume storage byte ceiling
+// across the store's disk locations (split evenly when multiple directories are
+// configured) and triggers an immediate space check.
+func (s *Store) SetMaxStorageBytes(limit uint64) {
+	if len(s.Locations) == 0 {
+		return
+	}
+	perLoc := limit
+	if limit > 0 && len(s.Locations) > 1 {
+		perLoc = limit / uint64(len(s.Locations))
+		if perLoc == 0 {
+			perLoc = 1
+		}
+	}
+	for _, loc := range s.Locations {
+		loc.SetMaxStorageBytes(perLoc)
+	}
+}
+
 func (s *Store) CollectHeartbeat() *master_pb.Heartbeat {
 	var volumeMessages []*master_pb.VolumeInformationMessage
 	maxVolumeCounts := make(map[string]uint32)

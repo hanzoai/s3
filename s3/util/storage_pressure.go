@@ -228,13 +228,17 @@ func (p StoragePolicy) Evaluate(
 
 	warnReserve, emergReserve := p.effectiveReserves(totalBytes, minFree)
 
-	// Allow an explicit MinFreeSpacePercent > 5% to raise WarnUsedPct earlier if
-	// configured tighter, but never lower it below 95% unless explicit > 5% asked.
+	// Allow an explicit MinFreeSpacePercent > 5% to raise WarnUsedPct and
+	// EmergencyUsedPct earlier (mirroring AsBytes where emergReserve = Bytes/2),
+	// without changing the default 95%/99% behavior at <= 5%.
 	warnUsedPct := p.WarnUsedPct
+	emergUsedPct := p.EmergencyUsedPct
 	if minFree.Type == AsPercent && minFree.Percent > 5 {
-		candidate := 100.0 - float64(minFree.Percent)
-		if candidate < warnUsedPct {
+		if candidate := 100.0 - float64(minFree.Percent); candidate < warnUsedPct {
 			warnUsedPct = candidate
+		}
+		if emergCandidate := 100.0 - float64(minFree.Percent)/2.0; emergCandidate < emergUsedPct {
+			emergUsedPct = emergCandidate
 		}
 	}
 
@@ -255,7 +259,7 @@ func (p StoragePolicy) Evaluate(
 
 	rawTier := TierNormal
 	switch {
-	case usedPct >= p.EmergencyUsedPct || (emergReserve > 0 && freeBytes < emergReserve):
+	case usedPct >= emergUsedPct || (emergReserve > 0 && freeBytes < emergReserve):
 		rawTier = TierEmergency
 	case usedPct >= p.CriticalUsedPct:
 		rawTier = TierCritical
@@ -284,7 +288,7 @@ func (p StoragePolicy) Evaluate(
 	if prevTier > rawTier {
 		// Step down only if utilization AND reserves have cleared the hysteresis
 		// margin below each tier's entry boundary.
-		tier = applyHysteresisDown(prevTier, rawTier, usedPct, freeBytes, warnUsedPct, warnReserve, emergReserve, p)
+		tier = applyHysteresisDown(prevTier, rawTier, usedPct, freeBytes, warnUsedPct, emergUsedPct, warnReserve, emergReserve, p)
 	}
 
 	restrictAlloc := tier >= TierWarning
@@ -319,7 +323,7 @@ func applyHysteresisDown(
 	prevTier, rawTier PressureTier,
 	usedPct float64,
 	freeBytes uint64,
-	warnUsedPct float64,
+	warnUsedPct, emergUsedPct float64,
 	warnReserve, emergReserve uint64,
 	p StoragePolicy,
 ) PressureTier {
@@ -333,7 +337,7 @@ func applyHysteresisDown(
 		var cleared bool
 		switch t {
 		case TierEmergency:
-			cleared = usedPct < (p.EmergencyUsedPct-h) && (emergReserve == 0 || freeBytes >= emergRecoverBytes)
+			cleared = usedPct < (emergUsedPct-h) && (emergReserve == 0 || freeBytes >= emergRecoverBytes)
 		case TierCritical:
 			cleared = usedPct < (p.CriticalUsedPct - h)
 		case TierWarning:
