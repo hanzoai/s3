@@ -2,17 +2,13 @@ package volume_server_http_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"mime/multipart"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"hanzo.ai/s3/s3/pb/volume_server_pb"
 	"hanzo.ai/s3/test/volume_server/framework"
 	"hanzo.ai/s3/test/volume_server/matrix"
 )
@@ -160,85 +156,6 @@ func TestUploadWithCustomTimestamp(t *testing.T) {
 	gotLastModified := getResp.Header.Get("Last-Modified")
 	if gotLastModified != expectedLastModified {
 		t.Fatalf("Last-Modified mismatch: got %q, want %q", gotLastModified, expectedLastModified)
-	}
-}
-
-func TestMultipartUploadUsesFormFieldsForTimestampAndTTL(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-	// Go's r.FormValue() cannot read multipart text fields after r.MultipartReader()
-	// consumes the body, so ts/ttl sent as multipart fields only work with the Rust server.
-	if os.Getenv("VOLUME_SERVER_IMPL") != "rust" {
-		t.Skip("skipping: multipart form field extraction for ts/ttl is Rust-only")
-	}
-
-	cluster := framework.StartVolumeCluster(t, matrix.P1())
-	conn, grpcClient := framework.DialVolumeServer(t, cluster.VolumeGRPCAddress())
-	defer conn.Close()
-
-	const volumeID = uint32(94)
-	const needleID = uint64(940001)
-	const cookie = uint32(0xAABBCC04)
-	framework.AllocateVolume(t, grpcClient, volumeID, "")
-
-	fid := framework.NewFileID(volumeID, needleID, cookie)
-	payload := []byte("multipart-form-fields-data")
-
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	if err := writer.WriteField("ts", "1700000000"); err != nil {
-		t.Fatalf("write multipart ts field: %v", err)
-	}
-	if err := writer.WriteField("ttl", "7d"); err != nil {
-		t.Fatalf("write multipart ttl field: %v", err)
-	}
-	filePart, err := writer.CreateFormFile("file", "multipart.txt")
-	if err != nil {
-		t.Fatalf("create multipart file field: %v", err)
-	}
-	if _, err := filePart.Write(payload); err != nil {
-		t.Fatalf("write multipart file payload: %v", err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("close multipart writer: %v", err)
-	}
-
-	req, err := http.NewRequest(http.MethodPost, cluster.VolumeAdminURL()+"/"+fid, &body)
-	if err != nil {
-		t.Fatalf("create multipart upload request: %v", err)
-	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-
-	client := framework.NewHTTPClient()
-	uploadResp := framework.DoRequest(t, client, req)
-	uploadBody := framework.ReadAllAndClose(t, uploadResp)
-	if uploadResp.StatusCode != http.StatusCreated {
-		t.Fatalf("multipart upload expected 201, got %d, body: %s", uploadResp.StatusCode, string(uploadBody))
-	}
-
-	readResp := framework.ReadBytes(t, client, cluster.VolumeAdminURL(), fid)
-	_ = framework.ReadAllAndClose(t, readResp)
-	if readResp.StatusCode != http.StatusOK {
-		t.Fatalf("multipart upload read expected 200, got %d", readResp.StatusCode)
-	}
-	expectedLastModified := time.Unix(1700000000, 0).UTC().Format(http.TimeFormat)
-	if got := readResp.Header.Get("Last-Modified"); got != expectedLastModified {
-		t.Fatalf("multipart upload Last-Modified mismatch: got %q want %q", got, expectedLastModified)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	statusResp, err := grpcClient.VolumeNeedleStatus(ctx, &volume_server_pb.VolumeNeedleStatusRequest{
-		VolumeId: volumeID,
-		NeedleId: needleID,
-	})
-	if err != nil {
-		t.Fatalf("VolumeNeedleStatus after multipart upload failed: %v", err)
-	}
-	// Go's ReadTTL normalizes via fitTtlCount: 7d → 1w (7 days = 1 week)
-	if got := statusResp.GetTtl(); got != "1w" {
-		t.Fatalf("multipart upload TTL mismatch: got %q want %q", got, "1w")
 	}
 }
 

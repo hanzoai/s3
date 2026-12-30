@@ -19,11 +19,9 @@ import (
 
 // Run with:
 //   go test -v -count=1 -timeout 300s -run BenchmarkVolumeServer ./test/volume_server/loadtest/...
-//   VOLUME_SERVER_IMPL=rust go test -v -count=1 -timeout 300s -run BenchmarkVolumeServer ./test/volume_server/loadtest/...
 //
-// Compare results:
+// Benchmark:
 //   go test -count=1 -timeout 300s -run BenchmarkVolumeServer -bench . ./test/volume_server/loadtest/... | tee go.txt
-//   VOLUME_SERVER_IMPL=rust go test -count=1 -timeout 300s -run BenchmarkVolumeServer -bench . ./test/volume_server/loadtest/... | tee rust.txt
 
 // Step-by-step payload sizes: 1KB → 4KB → 16KB → 64KB → 256KB → 1MB → 4MB → 8MB
 var payloadSteps = []struct {
@@ -41,9 +39,6 @@ var payloadSteps = []struct {
 }
 
 func implName() string {
-	if os.Getenv("VOLUME_SERVER_IMPL") == "rust" {
-		return "rust"
-	}
 	return "go"
 }
 
@@ -461,8 +456,7 @@ func sortDurations(d []time.Duration) {
 // Run:
 //
 //	go test -v -count=1 -timeout 600s -run TestSustainedP99 ./test/volume_server/loadtest/...
-//	VOLUME_SERVER_IMPL=rust go test -v -count=1 -timeout 600s -run TestSustainedP99 ./test/volume_server/loadtest/...
-//	LOADTEST_DURATION=120s VOLUME_SERVER_IMPL=rust go test -v -count=1 -timeout 600s -run TestSustainedP99 ./test/volume_server/loadtest/...
+//	LOADTEST_DURATION=120s go test -v -count=1 -timeout 600s -run TestSustainedP99 ./test/volume_server/loadtest/...
 func TestSustainedP99(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping sustained load test in short mode")

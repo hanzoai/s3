@@ -157,9 +157,6 @@ spec:
             - "/bin/sh"
             - "-ec"
             - |
-              {{- if $volume.rust }}
-              exec /usr/bin/s3-volume \
-              {{- else }}
               exec /usr/bin/s3 \
                 {{- if $volume.logs }}
                 -logdir=/logs \
@@ -172,7 +169,6 @@ spec:
                 -v={{ $.Values.global.s3.loggingLevel }} \
                 {{- end }}
                 volume \
-              {{- end }}
                 -port={{ $volume.port }} \
                 {{- if $volume.metricsPort }}
                 -metricsPort={{ $volume.metricsPort }} \
@@ -204,7 +200,7 @@ spec:
                 {{- if $volume.imagesFixOrientation }}
                 -images.fix.orientation \
                 {{- end }}
-                {{- if and $volume.pulseSeconds (not $volume.rust) }}
+                {{- if $volume.pulseSeconds }}
                 -pulseSeconds={{ $volume.pulseSeconds }} \
                 {{- end }}
                 {{- if $volume.index }}

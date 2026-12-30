@@ -1,14 +1,12 @@
 package framework
 
 import (
-	"os"
 	"testing"
 
 	"hanzo.ai/s3/test/volume_server/matrix"
 )
 
 // TestCluster is the common interface for single-volume cluster harnesses.
-// Both *Cluster (Go volume) and *RustCluster (Rust volume) satisfy it.
 type TestCluster interface {
 	MasterAddress() string
 	VolumeAdminAddress() string
@@ -22,23 +20,13 @@ type TestCluster interface {
 	Stop()
 }
 
-func useRustVolumeServer() bool {
-	return os.Getenv("VOLUME_SERVER_IMPL") == "rust"
-}
-
-// StartVolumeCluster starts a single-volume cluster using either the Go or
-// Rust volume server, depending on the VOLUME_SERVER_IMPL environment variable.
-// Set VOLUME_SERVER_IMPL=rust to use the Rust volume server.
+// StartVolumeCluster starts a single-volume cluster using the Go volume server.
 func StartVolumeCluster(t testing.TB, profile matrix.Profile) TestCluster {
 	t.Helper()
-	if useRustVolumeServer() {
-		return StartRustVolumeCluster(t, profile)
-	}
 	return StartSingleVolumeCluster(t, profile)
 }
 
 // MultiCluster is the common interface for multi-volume cluster harnesses.
-// Both *MultiVolumeCluster (Go) and *RustMultiVolumeCluster (Rust) satisfy it.
 type MultiCluster interface {
 	MasterAddress() string
 	MasterURL() string
@@ -51,13 +39,8 @@ type MultiCluster interface {
 	Stop()
 }
 
-// StartMultiVolumeClusterAuto starts a multi-volume cluster using either Go or
-// Rust volume servers, depending on the VOLUME_SERVER_IMPL environment variable.
-// Set VOLUME_SERVER_IMPL=rust to use Rust volume servers.
+// StartMultiVolumeClusterAuto starts a multi-volume cluster using Go volume servers.
 func StartMultiVolumeClusterAuto(t testing.TB, profile matrix.Profile, count int) MultiCluster {
 	t.Helper()
-	if useRustVolumeServer() {
-		return StartRustMultiVolumeCluster(t, profile, count)
-	}
 	return StartMultiVolumeCluster(t, profile, count)
 }
