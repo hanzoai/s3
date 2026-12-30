@@ -48,6 +48,16 @@ func tlsBundleExists(dir string) bool {
 	return true
 }
 
+// DefaultPQTLSBundleDir returns the Pure-PQ mTLS 1.3 bundle directory used
+// when security.toml does not set explicit cert/key/CA paths: HANZO_PQ_TLS_DIR
+// when non-empty, otherwise DefaultPQTLSPath (/etc/hanzo/pq-zap-tls).
+func DefaultPQTLSBundleDir() string {
+	if dir := strings.TrimSpace(os.Getenv("HANZO_PQ_TLS_DIR")); dir != "" {
+		return dir
+	}
+	return defaultPQTLSPath
+}
+
 // PQTLSBundleAt returns the Pure-PQ mTLS 1.3 cert, key, and CA paths inside dir
 // when all three regular files (tls.crt, tls.key, ca.crt) exist on disk.
 func PQTLSBundleAt(dir string) (certFile, keyFile, caFile string, ok bool) {
@@ -239,11 +249,12 @@ func applyCommonNameVerification(cfg *tls.Config, config *util.ViperProxy, compo
 // MustPQServerTLSConfig unconditionally returns a strict Pure-PQ mTLS 1.3
 // server *tls.Config (MLKEM1024 + ML-DSA-65 leaf + ML-DSA-65/87 CA +
 // RequireAndVerifyClientCert). When <component>.cert/.key and grpc.ca are all
-// unset, it auto-loads the canonical fleet bundle at /etc/hanzo/pq-zap-tls/
-// ({ca.crt,tls.crt,tls.key}) if present on disk. Fails closed with
-// transport.ErrPurePQRequired if certs/CA are missing, unreadable, or non-ML-DSA-65.
+// unset, it falls back to HANZO_PQ_TLS_DIR (when set) or the canonical fleet
+// bundle at /etc/hanzo/pq-zap-tls/ ({ca.crt,tls.crt,tls.key}) if present on
+// disk. Fails closed with transport.ErrPurePQRequired if certs/CA are missing,
+// unreadable, or non-ML-DSA-65.
 func MustPQServerTLSConfig(config *util.ViperProxy, component string) (*tls.Config, error) {
-	return mustPQServerTLSConfig(config, component, defaultPQTLSPath)
+	return mustPQServerTLSConfig(config, component, DefaultPQTLSBundleDir())
 }
 
 func mustPQServerTLSConfig(config *util.ViperProxy, component, defaultDir string) (*tls.Config, error) {
@@ -277,13 +288,14 @@ func mustPQServerTLSConfig(config *util.ViperProxy, component, defaultDir string
 
 // MustPQClientTLSConfig unconditionally returns a strict Pure-PQ mTLS 1.3
 // client *tls.Config (MLKEM1024 + ML-DSA-65 leaf + ML-DSA-65/87 CA). When
-// <component>.cert/.key and grpc.ca are all unset, it auto-loads the canonical
-// fleet bundle at /etc/hanzo/pq-zap-tls/{ca.crt,tls.crt,tls.key} if present on
-// disk (defaulting ServerName to hanzo-pq-zap.internal unless overridden via
-// grpc.server_name or HANZO_ZAP_TLS_SERVER_NAME). Fails closed with
-// transport.ErrPurePQRequired if certs/CA are missing, unreadable, or non-ML-DSA-65.
+// <component>.cert/.key and grpc.ca are all unset, it falls back to
+// HANZO_PQ_TLS_DIR (when set) or the canonical fleet bundle at
+// /etc/hanzo/pq-zap-tls/{ca.crt,tls.crt,tls.key} if present on disk (defaulting
+// ServerName to hanzo-pq-zap.internal unless overridden via grpc.server_name or
+// HANZO_ZAP_TLS_SERVER_NAME). Fails closed with transport.ErrPurePQRequired if
+// certs/CA are missing, unreadable, or non-ML-DSA-65.
 func MustPQClientTLSConfig(config *util.ViperProxy, component string) (*tls.Config, error) {
-	return mustPQClientTLSConfig(config, component, defaultPQTLSPath)
+	return mustPQClientTLSConfig(config, component, DefaultPQTLSBundleDir())
 }
 
 func mustPQClientTLSConfig(config *util.ViperProxy, component, defaultDir string) (*tls.Config, error) {
