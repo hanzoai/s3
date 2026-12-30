@@ -1,6 +1,6 @@
 # Volume Server Integration Tests
 
-This package contains integration tests for Hanzo volume server HTTP and gRPC APIs.
+This package contains integration tests for Hanzo volume server HTTP and Pure-PQ binary ZAP RPC APIs.
 
 ## Run Tests
 
@@ -22,6 +22,4 @@ If a `s3` binary is not found, the harness will build one automatically.
 - Shared cluster/framework utilities
 - Matrix profile definitions
 - Initial HTTP admin endpoint checks
-- Initial gRPC state/status checks
-
-More API coverage is tracked in `/Users/chris/dev/hanzo2/test/volume_server/DEV_PLAN.md`.
+- Initial Pure-PQ ZAP state/status checks

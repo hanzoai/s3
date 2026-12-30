@@ -362,7 +362,7 @@ aws s3 ls --endpoint-url http://localhost:8333
 tail -f s3-s3.log       # S3 API server
 tail -f s3-filer.log    # Filer (IAM storage)  
 tail -f s3-master.log   # Master server
-tail -f s3-volume.log   # Volume server
+tail -f s3-volume.log   # Go volume server (`s3 volume`)
 
 # Filter for IAM-related logs
 make logs | grep -i iam

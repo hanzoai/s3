@@ -211,7 +211,7 @@ admin:
     className: "nginx"
 ```
 
-The admin interface will be available at `http://<admin-service>:23646` (or via ingress). Workers connect to the admin server via gRPC on port `33646`.
+The admin interface will be available at `http://<admin-service>:23646` (or via ingress). Workers connect to the admin server via Pure-PQ binary ZAP on port `33646` (`admin.grpcPort` chart key).
 
 ### Admin Authentication
 
@@ -234,7 +234,7 @@ The admin component can store configuration and maintenance data. You can config
 
 ## Worker Component
 
-Workers are maintenance agents that execute cluster maintenance tasks such as vacuum, volume balancing, and erasure coding. Workers connect to the admin server via gRPC and receive task assignments.
+Workers are maintenance agents that execute cluster maintenance tasks such as vacuum, volume balancing, and erasure coding. Workers connect to the admin server via Pure-PQ binary ZAP and receive task assignments.
 
 ### Enabling Workers
 

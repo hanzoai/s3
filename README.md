@@ -5,8 +5,9 @@
 [![Open in Hanzo](https://hanzo.app/badges/open-in-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/hanzoai/s3&ref=main&action=open) [![Edit with Hanzo](https://hanzo.app/badges/edit-with-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/hanzoai/s3&ref=main&action=edit) [![Deploy with Hanzo](https://hanzo.app/badges/deploy-with-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/hanzoai/s3&ref=main&action=deploy)
 
 Hanzo S3 is S3-compatible distributed object storage: a master, volume servers, a filer and
-an S3 gateway, all in one Go binary called `s3`, with Pure-PQ mTLS 1.3 (`MLKEM1024` +
-`ML-DSA-65`) and native binary ZAP over the `.zt` Zero-Trust fabric.
+an S3 gateway, all in one Go binary called `s3`, with Pure-PQ mTLS 1.3 (`ML-KEM-1024` +
+FIPS 204 `ML-DSA-65`) and Pure Native Binary ZAP (`0x82`/`0x83`/`0x84`) over the `.zt`
+Zero-Trust fabric (`hanzo-dns` + RNS discovery).
 
 [hanzo.ai/s3](https://hanzo.ai/s3) · [docs.hanzo.ai/docs/s3](https://docs.hanzo.ai/docs/s3) · [platform.hanzo.ai](https://platform.hanzo.ai)
 
@@ -15,10 +16,10 @@ an S3 gateway, all in one Go binary called `s3`, with Pure-PQ mTLS 1.3 (`MLKEM10
 Every release is an image, tagged `v<X.Y.Z>`:
 
 ```bash
-docker pull ghcr.io/hanzoai/s3:v1.0.24
+docker pull ghcr.io/hanzoai/s3:v1.0.65
 ```
 
-Or build the `s3` binary from a clone:
+Or build the `s3` binary from a clone (canonical Factory SSH over Hanzo ZT: `git@git.hanzo.zt:hanzoai/s3.git`):
 
 ```bash
 git clone https://git.hanzo.ai/hanzoai/s3
@@ -85,19 +86,32 @@ local development and nothing else.
 
 ## Running it for real
 
-`s3 mini` is one process for convenience. In a cluster over the `.zt` Zero-Trust fabric,
-components communicate over fail-closed Pure-PQ mTLS 1.3 (`MLKEM1024` + `ML-DSA-65`, CA
-`/etc/hanzo/pki/ca.crt`) and native binary ZAP (`zap+pq://s3.zt:18901`):
+`s3 mini` is one process for convenience. In a cluster over the `.zt` Zero-Trust fabric
+(`hanzo-dns` + RNS discovery), components communicate over fail-closed Pure-PQ mTLS 1.3
+(`ML-KEM-1024` + `ML-DSA-65`, CA `/etc/hanzo/pki/ca.crt`, NIST P-256 banned) and Pure
+Native Zero-Copy Binary PQ ZAP (`0x82` OpRequest / `0x83` OpResponse / `0x84` StreamFrame;
+zero gRPC, zero `ZAP-HTTP`, zero `zap-stream/1`):
 
 ```bash
-s3 master -mdir=/data/master
-s3 volume -dir=/data/vol1 -master=s3-master.zt:9333 -port=8081
-s3 filer  -master=s3-master.zt:9333
-s3 s3     -filer=s3-filer.zt:8888 -port=18901
+s3 master -mdir=/data/master -port.zap=19333
+s3 volume -dir=/data/vol1 -master=s3-master.zt:9333 -port=8081 -port.zap=18081
+s3 filer  -master=s3-master.zt:9333 -port.zap=18888
+s3 s3     -filer=s3-filer.zt:8888 -port=18901 -s3.zap-edge.port=18902
 ```
 
-Clients inside the mesh address `https://s3.zt:18901` (with `/etc/hanzo/pki/ca.crt`) or
-native binary ZAP at `zap+pq://s3.zt:18901`.
+Canonical Pure-PQ ZAP ports and flags (replacing legacy `-*.port.grpc` flags):
+
+| Listener / Flag | Env / Default | Protocol |
+| --- | --- | --- |
+| `-port.zap` (and `-master.port.zap`, `-volume.port.zap`, `-filer.port.zap`, `-s3.port.zap`, `-admin.port.zap`) | component-specific | Internal Pure-PQ binary ZAP RPC (zero gRPC) |
+| `-s3.zap-edge.port` | `S3_ZAP_EDGE_PORT` / `:18902` (auto-enabled when `HANZO_PQ_TLS_DIR` certs exist) | Pure Native Binary PQ ZAP S3 API (`0x82`/`0x83`/`0x84`, streaming >64 KiB) |
+| `:18901` | `zap+pq://s3.zt:18901` | Pure-PQ native binary ZAP object/filer service |
+| Quasar coordination | `:9182` | Native Quasar consensus over Pure-PQ ZAP (zero `etcd`/`kine`) |
+
+Strict Pure-PQ is the default: plaintext S3 HTTP (`:9000` / `:8333`) is disabled unless
+explicitly opted in via `S3_ALLOW_PLAINTEXT_HTTP=true`. Clients inside the mesh address
+`zap+pq://s3.zt:18902` (S3 API) or `zap+pq://s3.zt:18901` (native object/filer service)
+with `/etc/hanzo/pki/ca.crt`.
 
 Add volume servers to add capacity — each one registers with the master and starts taking
 writes. `s3 -h` lists every command; `s3 <command> -h` lists its flags. `s3 scaffold`
@@ -162,4 +176,4 @@ Apache-2.0 — see [LICENSE](LICENSE).
 
 ## Hanzo HA & Quasar Consensus architecture
 
-Production requires a coordinated master peer group, redundant filers and gateways, durable metadata and replicated volumes across failure domains. Hanzo HA (`hanzoai/ha`, backed by native Quasar consensus from `github.com/luxfi/consensus/protocol/quasar`, with `hanzoai/kine` retained as the Kubernetes compatibility adapter) coordinates placement and lifecycle; Rendezvous hashing in `hanzoai/ha` is for placement preferences only while Quasar/Kine coordination provides fenced ownership. Hanzo Ingress (`hanzoai/ingress`, retiring and absorbing `hanzo-ha-proxy`) handles L4/L7 routing. Delegate internal roles to native S3 elections explicitly and do not impose one global object writer. Qualify object and metadata recovery and partition behavior. See [HIP-0125](https://github.com/hanzoai/hips/blob/main/HIPs/hip-0125-consensus-plugin-placement-platform.md). This is the target integration contract, not a claim of shipped implementation.
+Production requires a coordinated master peer group, redundant filers and gateways, durable metadata and replicated volumes across failure domains. Hanzo HA (`hanzoai/ha`, backed by native Quasar consensus from `lux.network/consensus/protocol/quasar` over Pure-PQ binary ZAP on `:9182`, zero `etcd`/`kine`) coordinates placement and lifecycle; Rendezvous hashing in `hanzoai/ha` is for placement preferences only while Quasar consensus provides fenced ownership over the `.zt` mesh (`hanzo-dns` + RNS discovery). Hanzo Ingress (`hanzoai/ingress`) handles L4/L7 routing. Delegate internal roles to native S3 elections explicitly and do not impose one global object writer. Qualify object and metadata recovery and partition behavior. See [HIP-0125](https://git.hanzo.ai/hanzoai/hips/src/branch/main/HIPs/hip-0125-consensus-plugin-placement-platform.md). This is the target integration contract, not a claim of shipped implementation.

@@ -33,6 +33,6 @@ deletion within the polling window.
 |----------------------|--------------------------|----------------------------|
 | `S3_BINARY`        | _required_               | path to `s3_binary`      |
 | `S3_ENDPOINT`        | `http://localhost:8333`  | S3 API URL                 |
-| `S3_GRPC_ENDPOINT`   | `localhost:18333`        | S3 gRPC for lifecycle dispatch |
+| `S3_GRPC_ENDPOINT`   | `localhost:18333`        | S3 Pure-PQ ZAP endpoint for lifecycle dispatch |
 | `MASTER_ENDPOINT`    | `http://localhost:9333`  | master HTTP                |
-| `FILER_GRPC_ADDRESS` | `localhost:18888`        | filer gRPC for `UpdateEntry` |
+| `FILER_GRPC_ADDRESS` | `localhost:18888`        | filer Pure-PQ ZAP endpoint for `UpdateEntry` |
