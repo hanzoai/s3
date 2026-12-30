@@ -30,6 +30,7 @@ import (
 	"hanzo.ai/s3/s3/wire/iamadapt"
 	s3wire "hanzo.ai/s3/s3/wire/s3"
 	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
+	"hanzo.ai/s3/s3/zaphttpserver"
 	"zap-proto.io/go/transport"
 )
 
@@ -51,6 +52,7 @@ type S3Options struct {
 	portGrpc                  *int
 	portIceberg               *int
 	zapPort                   *int
+	zapHttpPort               *int
 	config                    *string
 	iamConfig                 *string
 	domainName                *string
@@ -93,6 +95,7 @@ func init() {
 	s3StandaloneOptions.portGrpc = cmdS3.Flag.Int("port.grpc", 0, "s3 server grpc listen port")
 	s3StandaloneOptions.portIceberg = cmdS3.Flag.Int("port.iceberg", 8181, "Iceberg REST Catalog server listen port (0 to disable)")
 	s3StandaloneOptions.zapPort = cmdS3.Flag.Int("zap.port", 0, "native ZAP service-mesh listen port for in-cloud callers (0 disables; external S3 clients use the HTTPS S3 API)")
+	s3StandaloneOptions.zapHttpPort = cmdS3.Flag.Int("zap-http.port", 0, "Pure-PQ mTLS 1.3 ZAP-HTTP (ALPN zap-stream/1) listen port wrapping the S3 HTTP API (0 disables; env: S3_ZAP_HTTP_PORT)")
 	s3StandaloneOptions.domainName = cmdS3.Flag.String("domainName", "", "suffix of the host name in comma separated list, {bucket}.{domainName}")
 	s3StandaloneOptions.allowedOrigins = cmdS3.Flag.String("allowedOrigins", "*", "comma separated list of allowed origins")
 	s3StandaloneOptions.dataCenter = cmdS3.Flag.String("dataCenter", "", "prefer to read and write to volumes in this data center")
@@ -267,6 +270,11 @@ func (s3opt *S3Options) resolvePaths() {
 
 func (s3opt *S3Options) startS3Server() bool {
 
+	transportPolicy, policyErr := resolveS3TransportPolicy(s3opt)
+	if policyErr != nil {
+		glog.Fatalf("S3 API Server startup refused: %v", policyErr)
+	}
+
 	// Before the first filer dial below; gRPC caches conns and binds at dial time.
 	util.SetOutboundLocalIP(*s3opt.bindIp)
 
@@ -408,7 +416,22 @@ func (s3opt *S3Options) startS3Server() bool {
 		defer zapObjSrv.Close()
 	}
 
-	if runtime.GOOS != "windows" {
+	// Pure-PQ mTLS 1.3 ZAP-HTTP listener (ALPN "zap-stream/1") wrapping the
+	// exact same S3 HTTP API router (including /healthz, /readyz, /status, and
+	// streaming large GET/PUT object bodies).
+	var zapHttpSrv *zaphttpserver.Server
+	if transportPolicy.ZapHTTPPort > 0 {
+		var err error
+		zapHttpSrv, err = startS3ZapHTTPServer(*s3opt.bindIp, transportPolicy.ZapHTTPPort, router)
+		if err != nil {
+			glog.Fatalf("S3 Pure-PQ ZAP-HTTP server on %s:%d failed to start: %v", *s3opt.bindIp, transportPolicy.ZapHTTPPort, err)
+		}
+		defer zapHttpSrv.Close()
+		glog.V(0).Infof("Start Hanzo S3 API Server %s over Pure-PQ mTLS 1.3 ZAP-HTTP (MLKEM1024+ML-DSA-65, ALPN %s) at %s",
+			version.Version(), zaphttpserver.ALPN, zapHttpSrv.Addr().String())
+	}
+
+	if runtime.GOOS != "windows" && transportPolicy.StartPlaintextHTTP {
 		localSocket := *s3opt.localSocket
 		if localSocket == "" {
 			localSocket = fmt.Sprintf("/tmp/hanzo-s3-%d.sock", *s3opt.port)
@@ -428,11 +451,15 @@ func (s3opt *S3Options) startS3Server() bool {
 		}()
 	}
 
-	listenAddress := fmt.Sprintf("%s:%d", *s3opt.bindIp, *s3opt.port)
-	s3ApiListener, s3ApiLocalListener, err := util.NewIpAndLocalListeners(
-		*s3opt.bindIp, *s3opt.port, time.Duration(*s3opt.idleTimeout)*time.Second)
-	if err != nil {
-		glog.Fatalf("S3 API Server listener on %s error: %v", listenAddress, err)
+	var s3ApiListener, s3ApiLocalListener net.Listener
+	if transportPolicy.NeedMainPortListen {
+		var err error
+		listenAddress := fmt.Sprintf("%s:%d", *s3opt.bindIp, *s3opt.port)
+		s3ApiListener, s3ApiLocalListener, err = util.NewIpAndLocalListeners(
+			*s3opt.bindIp, *s3opt.port, time.Duration(*s3opt.idleTimeout)*time.Second)
+		if err != nil {
+			glog.Fatalf("S3 API Server listener on %s error: %v", listenAddress, err)
+		}
 	}
 
 	if len(*s3opt.auditLogConfig) > 0 {
@@ -470,16 +497,34 @@ func (s3opt *S3Options) startS3Server() bool {
 	// port is derived from the gRPC port so the propagating filer can find it via
 	// the cluster node list. Non-fatal: a cache-listener failure must never take
 	// down S3.
+	var iamCacheSrv *transport.Server
 	iamCacheAddr := iamadapt.CacheZapAddress(util.JoinHostPort(*s3opt.bindIp, grpcPort))
-	if iamCacheSrv, _, iamCacheErr := pb.ListenStreamZap(iamCacheAddr, "grpc.s3", func(env []byte) ([]byte, error) {
+	if srv, _, iamCacheErr := pb.ListenStreamZap(iamCacheAddr, "grpc.s3", func(env []byte) ([]byte, error) {
 		return s3wire.DispatchHanzoS3IamCache(s3ApiServer, env)
 	}, nil); iamCacheErr != nil {
 		glog.Errorf("s3 IAM cache ZAP listener on %s failed to start (S3 unaffected): %v", iamCacheAddr, iamCacheErr)
 	} else {
+		iamCacheSrv = srv
 		grace.OnInterrupt(func() { _ = iamCacheSrv.Close() })
 		glog.V(0).Infof("HanzoS3IamCache Pure-PQ mTLS 1.3 ZAP service listening on %s", iamCacheAddr)
 	}
 
+	stopAuxiliaryServers := func() {
+		if zapHttpSrv != nil {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = zapHttpSrv.Shutdown(shutdownCtx)
+			cancel()
+		}
+		lifecycleSrv.Close()
+		if iamCacheSrv != nil {
+			iamCacheSrv.Close()
+		}
+		if zapObjSrv != nil {
+			zapObjSrv.Close()
+		}
+	}
+
+	var httpsS *http.Server
 	if *s3opt.tlsPrivateKey != "" {
 		// Check for port conflict when both HTTP and HTTPS are enabled on the same port
 		if *s3opt.portHttps > 0 && *s3opt.portHttps == *s3opt.port {
@@ -492,14 +537,18 @@ func (s3opt *S3Options) startS3Server() bool {
 		}
 		grace.OnInterrupt(certProvider.Close)
 
+		cryptoPolicy := zaphttpserver.ResolveCryptoPolicy()
 		caCertPool := x509.NewCertPool()
 		if *s3opt.tlsCACertificate != "" {
-			// load CA certificate file and add it to list of client CAs
+			// load CA certificate file and validate against active crypto policy (P-256 strictly banned)
 			caCertFile, err := ioutil.ReadFile(*s3opt.tlsCACertificate)
 			if err != nil {
 				glog.Fatalf("error reading CA certificate: %v", err)
 			}
-			caCertPool.AppendCertsFromPEM(caCertFile)
+			caCertPool, err = zaphttpserver.ParseCAPool(caCertFile, cryptoPolicy)
+			if err != nil {
+				glog.Fatalf("error validating S3 HTTPS CA certificate: %v", err)
+			}
 		}
 
 		clientAuth := tls.NoClientCert
@@ -516,6 +565,12 @@ func (s3opt *S3Options) startS3Server() bool {
 		if err != nil {
 			glog.Fatalf("error with tls config: %v", err)
 		}
+		if err = zaphttpserver.HardenHTTPSTLS(tlsConfig, cryptoPolicy); err != nil {
+			glog.Fatalf("error hardening S3 HTTPS TLS config: %v", err)
+		}
+		if _, err = tlsConfig.GetCertificate(&tls.ClientHelloInfo{}); err != nil {
+			glog.Fatalf("S3 API Server HTTPS certificate rejected by crypto policy: %v", err)
+		}
 		if *s3opt.portHttps == 0 {
 			glog.V(0).Infof("Start Hanzo S3 API Server %s at https port %d", version.Version(), *s3opt.port)
 			if s3ApiLocalListener != nil {
@@ -530,15 +585,13 @@ func (s3opt *S3Options) startS3Server() bool {
 				go func() {
 					<-s3opt.shutdownCtx.Done()
 					httpS.Shutdown(context.Background())
-					lifecycleSrv.Close()
-					if zapObjSrv != nil {
-						zapObjSrv.Close()
-					}
+					stopAuxiliaryServers()
 				}()
 			}
 			if err = httpS.ServeTLS(s3ApiListener, "", ""); err != nil && err != http.ErrServerClosed {
 				glog.Fatalf("S3 API Server Fail to serve: %v", err)
 			}
+			return true
 		} else {
 			glog.V(0).Infof("Start Hanzo S3 API Server %s at https port %d", version.Version(), *s3opt.portHttps)
 			s3ApiListenerHttps, s3ApiLocalListenerHttps, err := util.NewIpAndLocalListeners(
@@ -548,19 +601,20 @@ func (s3opt *S3Options) startS3Server() bool {
 			}
 			if s3ApiLocalListenerHttps != nil {
 				go func() {
-					if err = newHttpServer(router, tlsConfig).ServeTLS(s3ApiLocalListenerHttps, "", ""); err != nil {
+					if err = newHttpServer(router, tlsConfig).ServeTLS(s3ApiLocalListenerHttps, "", ""); err != nil && err != http.ErrServerClosed {
 						glog.Fatalf("S3 API Server Fail to serve: %v", err)
 					}
 				}()
 			}
+			httpsS = newHttpServer(router, tlsConfig)
 			go func() {
-				if err = newHttpServer(router, tlsConfig).ServeTLS(s3ApiListenerHttps, "", ""); err != nil {
+				if err = httpsS.ServeTLS(s3ApiListenerHttps, "", ""); err != nil && err != http.ErrServerClosed {
 					glog.Fatalf("S3 API Server Fail to serve: %v", err)
 				}
 			}()
 		}
 	}
-	if *s3opt.tlsPrivateKey == "" || *s3opt.portHttps > 0 {
+	if transportPolicy.StartPlaintextHTTP {
 		glog.V(0).Infof("Start Hanzo S3 API Server %s at http port %d", version.Version(), *s3opt.port)
 		if s3ApiLocalListener != nil {
 			go func() {
@@ -574,14 +628,32 @@ func (s3opt *S3Options) startS3Server() bool {
 			go func() {
 				<-s3opt.shutdownCtx.Done()
 				httpS.Shutdown(context.Background())
-				lifecycleSrv.Close()
-				if zapObjSrv != nil {
-					zapObjSrv.Close()
+				if httpsS != nil {
+					httpsS.Shutdown(context.Background())
 				}
+				stopAuxiliaryServers()
 			}()
 		}
 		if err = httpS.Serve(s3ApiListener); err != nil && err != http.ErrServerClosed {
 			glog.Fatalf("S3 API Server Fail to serve: %v", err)
+		}
+	} else if transportPolicy.RequirePQ {
+		glog.V(0).Infof("Strict Pure-PQ default active (HANZO_ZAP_REQUIRE_PQ!=false): plaintext S3 HTTP listener on port %d disabled (set S3_ALLOW_PLAINTEXT_HTTP=true or HANZO_ZAP_REQUIRE_PQ=false to opt in); S3 API is served exclusively over Pure-PQ ZAP-HTTP (port %d, ALPN %s) and native binary ZAP (port %d)",
+			*s3opt.port, transportPolicy.ZapHTTPPort, zaphttpserver.ALPN, transportPolicy.ZapObjectPort)
+		if s3opt.shutdownCtx != nil {
+			<-s3opt.shutdownCtx.Done()
+			if httpsS != nil {
+				httpsS.Shutdown(context.Background())
+			}
+			stopAuxiliaryServers()
+		} else {
+			grace.OnInterrupt(func() {
+				if httpsS != nil {
+					httpsS.Shutdown(context.Background())
+				}
+				stopAuxiliaryServers()
+			})
+			select {}
 		}
 	}
 
