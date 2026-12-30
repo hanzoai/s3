@@ -122,6 +122,16 @@ func TestCollectHeartbeatRespectsLowDiskSpace(t *testing.T) {
 		}
 	})
 
+	t.Run("low disk space past its share", func(t *testing.T) {
+		location := newTestLocation(2, true, 3)
+		store := &Store{Locations: []*DiskLocation{location}}
+
+		hb := store.CollectHeartbeat()
+		if got := hb.MaxVolumeCounts[string(diskType)]; got != 2 {
+			t.Errorf("a low disk holding 3 volumes with a share of 2 reported %d", got)
+		}
+	})
+
 	t.Run("normal disk space", func(t *testing.T) {
 		location := newTestLocation(10, false, 3)
 		store := &Store{Locations: []*DiskLocation{location}}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hanzo.ai/s3/s3/util"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"strings"
@@ -331,8 +332,8 @@ func capacityByFreeVolumeCount(diskType types.DiskType) CapacityFunc {
 
 func (n *Node) localVolumeDensityRatio(capacityFunc DensityFunc) float64 {
 	capacity, selectedVolumes := capacityFunc(n.info)
-	if capacity == 0 {
-		return 0
+	if capacity <= 0 {
+		return math.Inf(1)
 	}
 	if selectedVolumes == 0 {
 		return countZeroSelectedVolumes / capacity
@@ -342,8 +343,8 @@ func (n *Node) localVolumeDensityRatio(capacityFunc DensityFunc) float64 {
 
 func (n *Node) localVolumeDensityNextRatio(capacityFunc DensityFunc) float64 {
 	capacity, selectedVolumes := capacityFunc(n.info)
-	if capacity == 0 {
-		return 0
+	if capacity <= 0 {
+		return math.Inf(1)
 	}
 	return float64(selectedVolumes+1) / capacity
 }
@@ -401,10 +402,11 @@ func balanceSelectedVolume(commandEnv *CommandEnv, diskType types.DiskType, volu
 	capacityFunc := capacityByMinVolumeDensity(diskType, volumeSizeLimitMb)
 	for _, dn := range nodes {
 		capacity, volumeCount := capacityFunc(dn.info)
-		if capacity > 0 {
+		// A node at or past its limit has no capacity to add, and is the first to give volumes up.
+		if capacity > 0 || volumeCount > 0 {
 			nodesWithCapacity = append(nodesWithCapacity, dn)
 		}
-		volumeCapacities += capacity
+		volumeCapacities += max(capacity, 0)
 		selectedVolumeCount += volumeCount
 	}
 	if volumeCapacities == 0 {

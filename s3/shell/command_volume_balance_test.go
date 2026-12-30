@@ -355,6 +355,53 @@ func TestBalanceDoesNotDrainOntoOneNode(t *testing.T) {
 	}
 }
 
+// A node holding more than its limit gives volumes up to nodes with room, and
+// takes none.
+func TestBalanceDrainsNodePastItsLimit(t *testing.T) {
+	const mb = 1024 * 1024
+	const volumeSizeLimitMb = uint64(100)
+
+	makeNode := func(id string, limit int64, volumes []*master_pb.VolumeInformationMessage) *Node {
+		return &Node{
+			info: &master_pb.DataNodeInfo{
+				Id: id,
+				DiskInfos: map[string]*master_pb.DiskInfo{
+					"": {MaxVolumeCount: limit, VolumeCount: int64(len(volumes)), VolumeInfos: volumes},
+				},
+			},
+			dc:   "dc1",
+			rack: id,
+		}
+	}
+	makeVolumes := func(from, to uint32) (volumes []*master_pb.VolumeInformationMessage) {
+		for id := from; id <= to; id++ {
+			volumes = append(volumes, &master_pb.VolumeInformationMessage{Id: id, Size: 100 * mb})
+		}
+		return volumes
+	}
+
+	past := makeNode("past", 4, makeVolumes(1, 10))
+	roomy := makeNode("roomy", 40, makeVolumes(11, 14))
+	nodes := []*Node{past, roomy}
+
+	volumeReplicas := map[uint32][]*VolumeReplica{}
+	for _, n := range nodes {
+		n.selectVolumes(func(v *master_pb.VolumeInformationMessage) bool { return true })
+		for _, v := range n.info.DiskInfos[""].VolumeInfos {
+			loc := newLocation("dc1", n.rack, n.info)
+			volumeReplicas[v.Id] = []*VolumeReplica{{location: &loc, info: v}}
+		}
+	}
+
+	if err := balanceSelectedVolume(nil, types.HardDriveType, volumeReplicas, nodes, sortWritableVolumes, volumeSizeLimitMb, false); err != nil {
+		t.Fatalf("balanceSelectedVolume: %v", err)
+	}
+	left, taken := len(past.info.DiskInfos[""].VolumeInfos), len(roomy.info.DiskInfos[""].VolumeInfos)
+	if left > 4 || left+taken != 14 {
+		t.Fatalf("a node with a limit of 4 kept %d of 10 volumes; the other holds %d", left, taken)
+	}
+}
+
 func TestVolumeSelection(t *testing.T) {
 	topologyInfo := parseOutput(topoData)
 

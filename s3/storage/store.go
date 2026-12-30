@@ -440,7 +440,9 @@ func (s *Store) CollectHeartbeat() *master_pb.Heartbeat {
 			usedSlots := int32(location.LocalVolumesLen())
 			ecShardCount := location.EcShardCount()
 			usedSlots += int32((ecShardCount + erasure_coding.DataShardsCount - 1) / erasure_coding.DataShardsCount)
-			effectiveMaxCount = usedSlots
+			// A low disk offers no free slot, and never more than its configured share:
+			// volume.balance moves data off a disk that holds more than its share.
+			effectiveMaxCount = min(effectiveMaxCount, usedSlots)
 		}
 		if effectiveMaxCount < 0 {
 			effectiveMaxCount = 0
