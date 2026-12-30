@@ -4,6 +4,7 @@
 package s3api_test
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/mldsa"
 	"crypto/rand"
@@ -11,22 +12,20 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"io"
 	"math/big"
 	"net"
 	"net/http"
+	"net/textproto"
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
 	"github.com/gorilla/mux"
-	"github.com/valyala/fasthttp"
+	zaplib "lux.network/zap"
 	"zap-proto.io/go/transport"
-	zaphttp "zap-proto.io/http"
 
 	"hanzo.ai/s3/s3/pb"
 	"hanzo.ai/s3/s3/s3api"
@@ -36,7 +35,7 @@ import (
 	util_http "hanzo.ai/s3/s3/util/http"
 	filerwire "hanzo.ai/s3/s3/wire/filer"
 	"hanzo.ai/s3/s3/wire/filer/filerstream"
-	"hanzo.ai/s3/s3/zaphttpserver"
+	"hanzo.ai/s3/s3/zapserver"
 )
 
 type pqTestFiles struct {
@@ -130,142 +129,114 @@ func mintPQTestFiles(t *testing.T) pqTestFiles {
 	}
 }
 
-func dialS3ZapHTTP(t *testing.T, addr string, cliTLS *tls.Config) transport.Conn {
+type nativeZapClient struct {
+	conn *tls.Conn
+	br   *bufio.Reader
+	rbuf []byte
+	wbuf []byte
+}
+
+func dialS3NativeZap(t *testing.T, addr string, cliTLS *tls.Config) *nativeZapClient {
 	t.Helper()
-	conn, err := transport.DialPurePQ("tcp", addr, cliTLS)
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", addr, cliTLS)
 	if err != nil {
-		t.Fatalf("DialPurePQ(%s): %v", addr, err)
+		t.Fatalf("tls.Dial(%s): %v", addr, err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	st := conn.TLS()
-	if err := transport.VerifyPurePQTLSState(st); err != nil {
+	st := conn.ConnectionState()
+	if err := transport.VerifyPurePQTLSState(&st); err != nil {
 		t.Fatalf("VerifyPurePQTLSState: %v", err)
 	}
 	if st.CurveID != tls.MLKEM1024 {
 		t.Fatalf("negotiated curve = %v, want MLKEM1024", st.CurveID)
 	}
-	if st.NegotiatedProtocol != zaphttpserver.ALPN {
-		t.Fatalf("negotiated ALPN = %q, want %q", st.NegotiatedProtocol, zaphttpserver.ALPN)
+	if st.NegotiatedProtocol != "" {
+		t.Fatalf("expected zero ALPN (native binary PQ ZAP), got %q", st.NegotiatedProtocol)
 	}
-	return conn
+	return &nativeZapClient{
+		conn: conn,
+		br:   bufio.NewReaderSize(conn, 16<<10),
+	}
 }
 
-func recvS3ZapHTTP(t *testing.T, st transport.Stream) (int, http.Header, []byte, bool) {
+func (c *nativeZapClient) do(t *testing.T, method, uri string, headers map[string]string, body []byte) (int, http.Header, []byte, bool) {
 	t.Helper()
-	head, err := st.Recv()
-	if err != nil {
-		t.Fatalf("Recv head: %v", err)
-	}
-	ft, err := zaphttp.FrameTypeOf(head)
-	if err != nil {
-		t.Fatalf("FrameTypeOf: %v", err)
-	}
-	fresp := fasthttp.AcquireResponse()
-	defer fasthttp.ReleaseResponse(fresp)
-
-	if ft == zaphttp.FrameResponseHead {
-		if err := zaphttp.UnmarshalResponseHead(head, fresp); err != nil {
-			t.Fatalf("UnmarshalResponseHead: %v", err)
-		}
-		hdr := make(http.Header)
-		fresp.Header.VisitAll(func(k, v []byte) { hdr.Add(string(k), string(v)) })
-		var out bytes.Buffer
-		for {
-			chunk, rerr := st.Recv()
-			if errors.Is(rerr, io.EOF) {
-				break
-			}
-			if rerr != nil {
-				t.Fatalf("Recv chunk: %v", rerr)
-			}
-			out.Write(chunk)
-		}
-		return fresp.StatusCode(), hdr, out.Bytes(), true
-	}
-
-	if err := zaphttp.UnmarshalResponse(head, fresp); err != nil {
-		t.Fatalf("UnmarshalResponse: %v", err)
-	}
-	hdr := make(http.Header)
-	fresp.Header.VisitAll(func(k, v []byte) { hdr.Add(string(k), string(v)) })
-	return fresp.StatusCode(), hdr, append([]byte(nil), fresp.Body()...), false
-}
-
-func doS3ZapHTTP(t *testing.T, conn transport.Conn, method, uri string, headers map[string]string, body []byte) (int, http.Header, []byte, bool) {
-	t.Helper()
-	freq := fasthttp.AcquireRequest()
-	defer fasthttp.ReleaseRequest(freq)
-	freq.Header.SetMethod(method)
-	freq.SetRequestURI(uri)
-	freq.Header.SetHost("s3.hanzo.svc")
+	_ = c.conn.SetDeadline(time.Now().Add(15 * time.Second))
+	pairs := make([]zapserver.HeaderPair, 0, len(headers)+1)
+	pairs = append(pairs, zapserver.HeaderPair{Key: "Host", Value: "s3.hanzo.svc"})
 	for k, v := range headers {
-		freq.Header.Set(k, v)
+		pairs = append(pairs, zapserver.HeaderPair{Key: k, Value: v})
 	}
-	if len(body) > 0 {
-		freq.SetBodyRaw(body)
-	}
-	reqFrame, err := zaphttp.MarshalRequest(freq)
+	reqBytes := zapserver.BuildOpRequestBytes(zapserver.OpRequest{
+		OpID:    method + " " + uri,
+		Headers: pairs,
+		Payload: body,
+	})
+	var err error
+	c.wbuf, err = zapserver.WriteFrame(c.conn, c.wbuf, reqBytes)
 	if err != nil {
-		t.Fatalf("MarshalRequest: %v", err)
+		t.Fatalf("WriteFrame: %v", err)
 	}
-	st, err := conn.OpenStream(zaphttpserver.MethodHTTP, reqFrame)
+	c.rbuf, err = zapserver.ReadFrameInto(c.br, c.rbuf, zapserver.DefaultMaxFrameSize)
 	if err != nil {
-		t.Fatalf("OpenStream: %v", err)
+		t.Fatalf("ReadFrameInto(OpResponse): %v", err)
 	}
-	defer func() { _ = st.CloseSend() }()
-	return recvS3ZapHTTP(t, st)
+	msg, err := zaplib.Parse(c.rbuf)
+	if err != nil {
+		t.Fatalf("zap.Parse(OpResponse): %v", err)
+	}
+	opResp, err := zapserver.ReadOpResponse(msg)
+	if err != nil {
+		t.Fatalf("ReadOpResponse: %v", err)
+	}
+	hdr := make(http.Header, len(opResp.Headers))
+	for _, kv := range opResp.Headers {
+		hdr.Add(textproto.CanonicalMIMEHeaderKey(kv.Key), kv.Value)
+	}
+	if opResp.EdgeFlags&zapserver.EdgeFlagStreaming == 0 {
+		return int(opResp.Status), hdr, append([]byte(nil), opResp.Payload...), false
+	}
+
+	var out bytes.Buffer
+	out.Write(opResp.Payload)
+	for {
+		c.rbuf, err = zapserver.ReadFrameInto(c.br, c.rbuf, zapserver.DefaultMaxFrameSize)
+		if err != nil {
+			t.Fatalf("ReadFrameInto(StreamFrame): %v", err)
+		}
+		fmsg, err := zaplib.Parse(c.rbuf)
+		if err != nil {
+			t.Fatalf("zap.Parse(StreamFrame): %v", err)
+		}
+		frame := zapserver.ReadStreamFrame(fmsg)
+		if len(frame.Data) > 0 {
+			out.Write(frame.Data)
+		}
+		if frame.Flags&zapserver.StreamFlagEnd != 0 {
+			break
+		}
+	}
+	return int(opResp.Status), hdr, out.Bytes(), true
 }
 
-func doS3ZapHTTPStreamPut(t *testing.T, conn transport.Conn, uri string, payload []byte, chunkSize int) (int, http.Header, []byte, bool) {
-	t.Helper()
-	freq := fasthttp.AcquireRequest()
-	defer fasthttp.ReleaseRequest(freq)
-	freq.Header.SetMethod(http.MethodPut)
-	freq.SetRequestURI(uri)
-	freq.Header.SetHost("s3.hanzo.svc")
-	freq.Header.Set(zaphttpserver.HeaderStreamContentLength, strconv.Itoa(len(payload)))
-	reqFrame, err := zaphttp.MarshalRequest(freq)
-	if err != nil {
-		t.Fatalf("MarshalRequest: %v", err)
-	}
-	st, err := conn.OpenStream(zaphttpserver.MethodHTTPStream, reqFrame)
-	if err != nil {
-		t.Fatalf("OpenStream(MethodHTTPStream): %v", err)
-	}
-	for off := 0; off < len(payload); off += chunkSize {
-		end := off + chunkSize
-		if end > len(payload) {
-			end = len(payload)
-		}
-		if err := st.Send(payload[off:end]); err != nil {
-			t.Fatalf("st.Send: %v", err)
-		}
-	}
-	if err := st.CloseSend(); err != nil {
-		t.Fatalf("CloseSend: %v", err)
-	}
-	return recvS3ZapHTTP(t, st)
-}
-
-// TestS3ApiServer_PurePQ_ZAPHTTP_EndToEnd verifies the real s3api.S3ApiServer
-// mux.Router served over Pure-PQ mTLS 1.3 ZAP-HTTP (ALPN "zap-stream/1"):
-//   - /healthz and /readyz probes
-//   - CreateBucket + >128 KiB unary PUT + >128 KiB streaming PUT
-//   - >128 KiB streaming GET (FrameResponseHead + <=64 KiB chunks) + Range GET
-//   - Cross-protocol read parity with native binary Pure-PQ ZAP (:18901)
-//   - Classical TLS, missing client cert, and plaintext HTTP rejected closed
-func TestS3ApiServer_PurePQ_ZAPHTTP_EndToEnd(t *testing.T) {
+// TestS3ApiServer_PurePQ_NativeZAP_EndToEnd verifies the real s3api.S3ApiServer
+// mux.Router served over 100% Pure Native Zero-Copy Binary PQ ZAP (:18902):
+//   - /healthz and /readyz probes (MsgTypeOpRequest 0x82 -> MsgTypeOpResponse 0x83, Status=200)
+//   - CreateBucket + HEAD bucket + >256 KiB PUT
+//   - >256 KiB streamed GET (EdgeFlagStreaming + MsgTypeStreamFrame 0x84 chunks) + Range GET
+//   - Cross-protocol read parity with native binary Pure-PQ ZAP object service (:18901)
+//   - Classical/P-256 curve, missing client cert, and plaintext HTTP rejected fail-closed
+func TestS3ApiServer_PurePQ_NativeZAP_EndToEnd(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
+	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "")
+	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
 	if util_http.GetGlobalHttpClient() == nil {
 		util_http.InitGlobalHttpClient()
 	}
 
 	pki := mintPQTestFiles(t)
 
-	// Wire Pure-PQ certs for the internal filer ZAP listener + client.
-	// Hold v.Lock() around v.Set because util.ViperProxy guards GetString with
-	// v.Mutex while embedded viper.Viper.Set does not acquire it.
 	v := util.GetViper()
 	prevVals := map[string]string{
 		"grpc.ca":          v.GetString("grpc.ca"),
@@ -317,8 +288,8 @@ func TestS3ApiServer_PurePQ_ZAPHTTP_EndToEnd(t *testing.T) {
 	}
 	t.Cleanup(s3a.Shutdown)
 
-	// Start Pure-PQ ZAP-HTTP listener wrapping the exact S3 API router.
-	zapHTTP, err := zaphttpserver.Listen(zaphttpserver.Config{
+	// Start Pure-PQ native binary ZAP listener (:18902 equivalent) wrapping S3 API router.
+	zapEdge, err := zapserver.Listen(zapserver.Config{
 		Addr:     "127.0.0.1:0",
 		CertFile: pki.srvCertFile,
 		KeyFile:  pki.srvKeyFile,
@@ -326,9 +297,9 @@ func TestS3ApiServer_PurePQ_ZAPHTTP_EndToEnd(t *testing.T) {
 		Handler:  router,
 	})
 	if err != nil {
-		t.Fatalf("zaphttpserver.Listen: %v", err)
+		t.Fatalf("zapserver.Listen: %v", err)
 	}
-	t.Cleanup(func() { _ = zapHTTP.Close() })
+	t.Cleanup(func() { _ = zapEdge.Close() })
 
 	// Also start native binary Pure-PQ ZAP object server (:18901 equivalent)
 	// sharing the same filerClient & readerCache for cross-protocol parity check.
@@ -353,11 +324,9 @@ func TestS3ApiServer_PurePQ_ZAPHTTP_EndToEnd(t *testing.T) {
 		Certificates: []tls.Certificate{pki.cliCert},
 		RootCAs:      pki.caPool,
 		ServerName:   "s3.hanzo.svc",
-		NextProtos:   []string{zaphttpserver.ALPN},
 	})
-	conn := dialS3ZapHTTP(t, zapHTTP.Addr().String(), cliTLS)
+	cli := dialS3NativeZap(t, zapEdge.Addr().String(), cliTLS)
 
-	// Dial native binary Pure-PQ ZAP object client (:18901 equivalent).
 	zapObjCli, err := object.DialPurePQ("tcp", zapObjSrv.Addr().String(), &tls.Config{
 		Certificates: []tls.Certificate{pki.cliCert},
 		RootCAs:      pki.caPool,
@@ -368,80 +337,77 @@ func TestS3ApiServer_PurePQ_ZAPHTTP_EndToEnd(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = zapObjCli.Close() })
 
-	// 1. Health probes (/healthz, /readyz) over Pure-PQ ZAP-HTTP.
+	// 1. Health probes (/healthz, /readyz) over native binary Pure-PQ ZAP.
 	for _, p := range []string{"/healthz", "/readyz"} {
-		st, _, _, _ := doS3ZapHTTP(t, conn, http.MethodGet, p, nil, nil)
+		st, _, _, _ := cli.do(t, http.MethodGet, p, nil, nil)
 		if st != http.StatusOK {
 			t.Fatalf("GET %s: status=%d, want 200", p, st)
 		}
 	}
 
-	// 2. Create bucket via native ZAP (memFilerServer stub) and verify HEAD bucket over ZAP-HTTP.
-	if err := zapObjCli.MakeBucket("pq-zap-http-bucket", "us-east-1"); err != nil {
+	// 2. Create bucket via native ZAP object service (:18901) and HEAD bucket over native ZAP API (:18902).
+	if err := zapObjCli.MakeBucket("pq-native-zap-bucket", "us-east-1"); err != nil {
 		t.Fatalf("MakeBucket: %v", err)
 	}
-	st, _, _, _ := doS3ZapHTTP(t, conn, http.MethodHead, "/pq-zap-http-bucket", nil, nil)
+	st, _, _, _ := cli.do(t, http.MethodHead, "/pq-native-zap-bucket", nil, nil)
 	if st != http.StatusOK {
-		t.Fatalf("HEAD /pq-zap-http-bucket: status=%d, want 200", st)
+		t.Fatalf("HEAD /pq-native-zap-bucket: status=%d, want 200", st)
 	}
 
-	// 3. Large (>128 KiB) unary PUT -> streamed GET (>64 KiB FrameResponseHead + chunks).
-	payloadA := makePatternBytes(256<<10+777, 1) // ~256.7 KiB
-	st, _, body, _ := doS3ZapHTTP(t, conn, http.MethodPut, "/pq-zap-http-bucket/unary-256k.bin", map[string]string{
+	// 3. Large (>256 KiB) PUT -> streamed GET (>64 KiB EdgeFlagStreaming + StreamFrames) + Range GET.
+	payloadA := makePatternBytes(256<<10+777, 1)
+	st, _, body, _ := cli.do(t, http.MethodPut, "/pq-native-zap-bucket/obj-256k.bin", map[string]string{
 		"Content-Type": "application/octet-stream",
 	}, payloadA)
 	if st != http.StatusOK {
-		t.Fatalf("PUT unary-256k: status=%d body=%s", st, body)
+		t.Fatalf("PUT obj-256k: status=%d body=%s", st, body)
 	}
 
-	st, _, gotA, streamed := doS3ZapHTTP(t, conn, http.MethodGet, "/pq-zap-http-bucket/unary-256k.bin", nil, nil)
+	st, _, gotA, streamed := cli.do(t, http.MethodGet, "/pq-native-zap-bucket/obj-256k.bin", nil, nil)
 	if st != http.StatusOK || !streamed || !bytes.Equal(gotA, payloadA) {
-		t.Fatalf("GET unary-256k: status=%d streamed=%v len=%d want=%d", st, streamed, len(gotA), len(payloadA))
+		t.Fatalf("GET obj-256k: status=%d streamed=%v len=%d want=%d", st, streamed, len(gotA), len(payloadA))
 	}
 
-	// 4. Large (>128 KiB) chunked streaming PUT (32 KiB frames) -> streamed GET + Range GET.
-	payloadB := makePatternBytes(300<<10+123, 2) // ~300.1 KiB
-	st, _, body, _ = doS3ZapHTTPStreamPut(t, conn, "/pq-zap-http-bucket/stream-300k.bin", payloadB, 32<<10)
-	if st != http.StatusOK {
-		t.Fatalf("PUT stream-300k: status=%d body=%s", st, body)
-	}
-
-	st, _, gotB, streamed := doS3ZapHTTP(t, conn, http.MethodGet, "/pq-zap-http-bucket/stream-300k.bin", nil, nil)
-	if st != http.StatusOK || !streamed || !bytes.Equal(gotB, payloadB) {
-		t.Fatalf("GET stream-300k: status=%d streamed=%v len=%d want=%d", st, streamed, len(gotB), len(payloadB))
-	}
-
-	st, _, partial, _ := doS3ZapHTTP(t, conn, http.MethodGet, "/pq-zap-http-bucket/stream-300k.bin", map[string]string{
+	st, _, partial, _ := cli.do(t, http.MethodGet, "/pq-native-zap-bucket/obj-256k.bin", map[string]string{
 		"Range": "bytes=1000-70000",
 	}, nil)
-	if st != http.StatusPartialContent || !bytes.Equal(partial, payloadB[1000:70001]) {
+	if st != http.StatusPartialContent || !bytes.Equal(partial, payloadA[1000:70001]) {
 		t.Fatalf("Range GET: status=%d len=%d want=%d", st, len(partial), 69001)
 	}
 
-	// 5. Cross-protocol parity: read stream-300k.bin via native binary Pure-PQ ZAP (:18901).
-	objRes, err := zapObjCli.GetObjectWithOptions("pq-zap-http-bucket", "stream-300k.bin", object.GetOptions{})
+	// 4. Cross-protocol parity: read obj-256k.bin via native binary Pure-PQ ZAP object service (:18901).
+	objRes, err := zapObjCli.GetObjectWithOptions("pq-native-zap-bucket", "obj-256k.bin", object.GetOptions{})
 	if err != nil {
 		t.Fatalf("native ZAP GetObject: %v", err)
 	}
-	if !bytes.Equal(objRes.Data, payloadB) {
-		t.Fatalf("native ZAP GetObject mismatch: got %d bytes, want %d", len(objRes.Data), len(payloadB))
+	if !bytes.Equal(objRes.Data, payloadA) {
+		t.Fatalf("native ZAP GetObject mismatch: got %d bytes, want %d", len(objRes.Data), len(payloadA))
 	}
 
-	// 6. Reject classical curve, missing client cert, and plaintext HTTP.
-	addr := zapHTTP.Addr().String()
+	// 5. Reject classical P-256 curve, missing client cert, and plaintext HTTP.
+	addr := zapEdge.Addr().String()
 	for _, tc := range []struct {
 		name string
 		cfg  *tls.Config
 	}{
 		{
-			name: "classical-P256",
+			name: "banned-P256",
 			cfg: &tls.Config{
 				Certificates:     []tls.Certificate{pki.cliCert},
 				RootCAs:          pki.caPool,
 				ServerName:       "s3.hanzo.svc",
 				MinVersion:       tls.VersionTLS13,
 				CurvePreferences: []tls.CurveID{tls.CurveP256},
-				NextProtos:       []string{zaphttpserver.ALPN},
+			},
+		},
+		{
+			name: "classical-X25519",
+			cfg: &tls.Config{
+				Certificates:     []tls.Certificate{pki.cliCert},
+				RootCAs:          pki.caPool,
+				ServerName:       "s3.hanzo.svc",
+				MinVersion:       tls.VersionTLS13,
+				CurvePreferences: []tls.CurveID{tls.X25519},
 			},
 		},
 		{
@@ -451,14 +417,13 @@ func TestS3ApiServer_PurePQ_ZAPHTTP_EndToEnd(t *testing.T) {
 				ServerName:       "s3.hanzo.svc",
 				MinVersion:       tls.VersionTLS13,
 				CurvePreferences: []tls.CurveID{tls.MLKEM1024},
-				NextProtos:       []string{zaphttpserver.ALPN},
 			},
 		},
 	} {
 		c, derr := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", addr, tc.cfg)
 		if derr == nil {
 			_ = c.SetDeadline(time.Now().Add(2 * time.Second))
-			_, _ = c.Write([]byte("probe"))
+			_, _ = zapserver.WriteFrame(c, nil, zapserver.BuildOpRequestBytes(zapserver.OpRequest{OpID: "GET /healthz"}))
 			buf := make([]byte, 16)
 			n, rerr := c.Read(buf)
 			_ = c.Close()
@@ -477,6 +442,6 @@ func TestS3ApiServer_PurePQ_ZAPHTTP_EndToEnd(t *testing.T) {
 	_, _ = raw.Write([]byte("GET /healthz HTTP/1.1\r\nHost: s3.hanzo.svc\r\n\r\n"))
 	rawResp, _ := io.ReadAll(raw)
 	if bytes.Contains(rawResp, []byte("HTTP/1.1")) {
-		t.Fatalf("plaintext HTTP succeeded against ZAP-HTTP port: %q", string(rawResp))
+		t.Fatalf("plaintext HTTP succeeded against native ZAP port: %q", string(rawResp))
 	}
 }

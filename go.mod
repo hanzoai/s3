@@ -81,6 +81,7 @@ require (
 	lux.network/database v1.21.7
 	lux.network/kms v1.12.30-0.20261227074043-4002c5c5b322
 	lux.network/log v1.6.5
+	lux.network/zap v1.2.15-0.20261227074439-9babd1952550
 	zap-proto.io/go v1.9.10
 )
 
@@ -211,7 +212,6 @@ require (
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/twpayne/go-geom v1.6.1 // indirect
-	github.com/valyala/fasthttp v1.72.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/xdg-go/pbkdf2 v1.0.0 // indirect
 	github.com/xdg-go/stringprep v1.0.4 // indirect
@@ -262,11 +262,9 @@ require (
 	lux.network/pulsar v1.9.8 // indirect
 	lux.network/sampler v1.2.1 // indirect
 	lux.network/threshold v1.12.19 // indirect
-	lux.network/zap v1.2.15-0.20261227074439-9babd1952550 // indirect
 	lux.network/zapdb v1.10.10-0.20261227083531-3d0a4312ee09 // indirect
 	modernc.org/libc v1.72.3 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 	modernc.org/sqlite v1.51.0 // indirect
-	zap-proto.io/http v0.3.14 // indirect
 )

@@ -26,14 +26,14 @@ func TestZapPortFlagsRegistered(t *testing.T) {
 		{
 			name:      "server",
 			cmd:       cmdServer,
-			wantFlags: []string{"master.port.zap", "filer.port.zap", "volume.port.zap", "s3.port.zap"},
-			banFlags:  []string{"master.port.grpc", "filer.port.grpc", "volume.port.grpc", "s3.port.grpc"},
+			wantFlags: []string{"master.port.zap", "filer.port.zap", "volume.port.zap", "s3.port.zap", "s3.zap-edge.port"},
+			banFlags:  []string{"master.port.grpc", "filer.port.grpc", "volume.port.grpc", "s3.port.grpc", "s3.zap-http.port"},
 		},
 		{
 			name:      "mini",
 			cmd:       cmdMini,
-			wantFlags: []string{"master.port.zap", "filer.port.zap", "volume.port.zap", "s3.port.zap", "admin.port.zap"},
-			banFlags:  []string{"master.port.grpc", "filer.port.grpc", "volume.port.grpc", "s3.port.grpc", "admin.port.grpc"},
+			wantFlags: []string{"master.port.zap", "filer.port.zap", "volume.port.zap", "s3.port.zap", "s3.zap-edge.port", "admin.port.zap"},
+			banFlags:  []string{"master.port.grpc", "filer.port.grpc", "volume.port.grpc", "s3.port.grpc", "s3.zap-http.port", "admin.port.grpc"},
 		},
 		{
 			name:      "master",
@@ -56,8 +56,8 @@ func TestZapPortFlagsRegistered(t *testing.T) {
 		{
 			name:      "filer",
 			cmd:       cmdFiler,
-			wantFlags: []string{"port.zap", "s3.port.zap"},
-			banFlags:  []string{"port.grpc", "s3.port.grpc"},
+			wantFlags: []string{"port.zap", "s3.port.zap", "s3.zap-edge.port"},
+			banFlags:  []string{"port.grpc", "s3.port.grpc", "s3.zap-http.port"},
 		},
 		{
 			name:      "s3",

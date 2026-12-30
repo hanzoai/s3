@@ -42,6 +42,6 @@ COPY --from=root --chown=65532:65532 /data /data
 COPY --from=build /out/s3 /usr/bin/s3
 USER 65532:65532
 VOLUME /data
-EXPOSE 9000 9333 8080 8888 18901
+EXPOSE 9000 9333 8080 8888 18901 18902
 ENTRYPOINT ["/usr/bin/s3"]
 CMD ["server", "-s3", "-s3.port=9000", "-s3.zap.port=18901", "-dir=/data"]

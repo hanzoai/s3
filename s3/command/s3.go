@@ -30,7 +30,7 @@ import (
 	"hanzo.ai/s3/s3/wire/iamadapt"
 	s3wire "hanzo.ai/s3/s3/wire/s3"
 	s3_lifecyclewire "hanzo.ai/s3/s3/wire/s3_lifecycle"
-	"hanzo.ai/s3/s3/zaphttpserver"
+	"hanzo.ai/s3/s3/zapserver"
 	"zap-proto.io/go/transport"
 )
 
@@ -52,7 +52,7 @@ type S3Options struct {
 	portGrpc                  *int
 	portIceberg               *int
 	zapPort                   *int
-	zapHttpPort               *int
+	zapEdgePort               *int
 	config                    *string
 	iamConfig                 *string
 	domainName                *string
@@ -95,7 +95,7 @@ func init() {
 	s3StandaloneOptions.portGrpc = cmdS3.Flag.Int("port.zap", 0, "s3 server internal ZAP listen port")
 	s3StandaloneOptions.portIceberg = cmdS3.Flag.Int("port.iceberg", 8181, "Iceberg REST Catalog server listen port (0 to disable)")
 	s3StandaloneOptions.zapPort = cmdS3.Flag.Int("zap.port", 0, "native ZAP service-mesh listen port for in-cloud callers (0 disables; external S3 clients use the HTTPS S3 API)")
-	s3StandaloneOptions.zapHttpPort = cmdS3.Flag.Int("zap-http.port", 0, "Pure-PQ mTLS 1.3 ZAP-HTTP (ALPN zap-stream/1) listen port wrapping the S3 HTTP API (0 disables; env: S3_ZAP_HTTP_PORT)")
+	s3StandaloneOptions.zapEdgePort = cmdS3.Flag.Int("zap-edge.port", 0, "Pure-PQ mTLS 1.3 native binary ZAP API listen port wrapping the S3 API router (0 auto-defaults to 18902 when HANZO_PQ_TLS_DIR certs exist; env: S3_ZAP_EDGE_PORT / S3_ZAP_API_PORT)")
 	s3StandaloneOptions.domainName = cmdS3.Flag.String("domainName", "", "suffix of the host name in comma separated list, {bucket}.{domainName}")
 	s3StandaloneOptions.allowedOrigins = cmdS3.Flag.String("allowedOrigins", "*", "comma separated list of allowed origins")
 	s3StandaloneOptions.dataCenter = cmdS3.Flag.String("dataCenter", "", "prefer to read and write to volumes in this data center")
@@ -416,19 +416,22 @@ func (s3opt *S3Options) startS3Server() bool {
 		defer zapObjSrv.Close()
 	}
 
-	// Pure-PQ mTLS 1.3 ZAP-HTTP listener (ALPN "zap-stream/1") wrapping the
+	// Pure-PQ mTLS 1.3 native binary ZAP listener (MsgTypeOpRequest 0x82 -> MsgTypeOpResponse 0x83) wrapping the
 	// exact same S3 HTTP API router (including /healthz, /readyz, /status, and
 	// streaming large GET/PUT object bodies).
-	var zapHttpSrv *zaphttpserver.Server
-	if transportPolicy.ZapHTTPPort > 0 {
+	var zapEdgeSrv *zapserver.Server
+	if transportPolicy.ZapEdgePort > 0 {
 		var err error
-		zapHttpSrv, err = startS3ZapHTTPServer(*s3opt.bindIp, transportPolicy.ZapHTTPPort, router)
-		if err != nil {
-			glog.Fatalf("S3 Pure-PQ ZAP-HTTP server on %s:%d failed to start: %v", *s3opt.bindIp, transportPolicy.ZapHTTPPort, err)
+		if transportPolicy.DeprecatedEnvAlias != "" {
+			glog.Warningf("S3 env %s is deprecated; use S3_ZAP_EDGE_PORT (or S3_ZAP_API_PORT) instead", transportPolicy.DeprecatedEnvAlias)
 		}
-		defer zapHttpSrv.Close()
-		glog.V(0).Infof("Start Hanzo S3 API Server %s over Pure-PQ mTLS 1.3 ZAP-HTTP (MLKEM1024+ML-DSA-65, ALPN %s) at %s",
-			version.Version(), zaphttpserver.ALPN, zapHttpSrv.Addr().String())
+		zapEdgeSrv, err = startS3ZapEdgeServer(*s3opt.bindIp, transportPolicy.ZapEdgePort, router)
+		if err != nil {
+			glog.Fatalf("S3 Pure-PQ native binary ZAP server on %s:%d failed to start: %v", *s3opt.bindIp, transportPolicy.ZapEdgePort, err)
+		}
+		defer zapEdgeSrv.Close()
+		glog.V(0).Infof("Start Hanzo S3 API Server %s over Pure-PQ mTLS 1.3 native binary ZAP (MLKEM1024+ML-DSA-65) at %s",
+			version.Version(), zapEdgeSrv.Addr().String())
 	}
 
 	if runtime.GOOS != "windows" && transportPolicy.StartPlaintextHTTP {
@@ -510,9 +513,9 @@ func (s3opt *S3Options) startS3Server() bool {
 	}
 
 	stopAuxiliaryServers := func() {
-		if zapHttpSrv != nil {
+		if zapEdgeSrv != nil {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = zapHttpSrv.Shutdown(shutdownCtx)
+			_ = zapEdgeSrv.Shutdown(shutdownCtx)
 			cancel()
 		}
 		lifecycleSrv.Close()
@@ -537,7 +540,7 @@ func (s3opt *S3Options) startS3Server() bool {
 		}
 		grace.OnInterrupt(certProvider.Close)
 
-		cryptoPolicy := zaphttpserver.ResolveCryptoPolicy()
+		cryptoPolicy := zapserver.ResolveCryptoPolicy()
 		caCertPool := x509.NewCertPool()
 		if *s3opt.tlsCACertificate != "" {
 			// load CA certificate file and validate against active crypto policy (P-256 strictly banned)
@@ -545,7 +548,7 @@ func (s3opt *S3Options) startS3Server() bool {
 			if err != nil {
 				glog.Fatalf("error reading CA certificate: %v", err)
 			}
-			caCertPool, err = zaphttpserver.ParseCAPool(caCertFile, cryptoPolicy)
+			caCertPool, err = zapserver.ParseCAPool(caCertFile, cryptoPolicy)
 			if err != nil {
 				glog.Fatalf("error validating S3 HTTPS CA certificate: %v", err)
 			}
@@ -565,7 +568,7 @@ func (s3opt *S3Options) startS3Server() bool {
 		if err != nil {
 			glog.Fatalf("error with tls config: %v", err)
 		}
-		if err = zaphttpserver.HardenHTTPSTLS(tlsConfig, cryptoPolicy); err != nil {
+		if err = zapserver.HardenHTTPSTLS(tlsConfig, cryptoPolicy); err != nil {
 			glog.Fatalf("error hardening S3 HTTPS TLS config: %v", err)
 		}
 		if _, err = tlsConfig.GetCertificate(&tls.ClientHelloInfo{}); err != nil {
@@ -638,8 +641,8 @@ func (s3opt *S3Options) startS3Server() bool {
 			glog.Fatalf("S3 API Server Fail to serve: %v", err)
 		}
 	} else if transportPolicy.RequirePQ {
-		glog.V(0).Infof("Strict Pure-PQ default active (HANZO_ZAP_REQUIRE_PQ!=false): plaintext S3 HTTP listener on port %d disabled (set S3_ALLOW_PLAINTEXT_HTTP=true or HANZO_ZAP_REQUIRE_PQ=false to opt in); S3 API is served exclusively over Pure-PQ ZAP-HTTP (port %d, ALPN %s) and native binary ZAP (port %d)",
-			*s3opt.port, transportPolicy.ZapHTTPPort, zaphttpserver.ALPN, transportPolicy.ZapObjectPort)
+		glog.V(0).Infof("Strict Pure-PQ default active (HANZO_ZAP_REQUIRE_PQ!=false): plaintext S3 HTTP listener on port %d disabled (set S3_ALLOW_PLAINTEXT_HTTP=true or HANZO_ZAP_REQUIRE_PQ=false to opt in); S3 API is served exclusively over Pure-PQ native binary ZAP API (port %d) and native binary ZAP object service (port %d)",
+			*s3opt.port, transportPolicy.ZapEdgePort, transportPolicy.ZapObjectPort)
 		if s3opt.shutdownCtx != nil {
 			<-s3opt.shutdownCtx.Done()
 			if httpsS != nil {
