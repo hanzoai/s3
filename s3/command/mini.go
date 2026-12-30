@@ -499,6 +499,7 @@ func initMiniS3Flags() {
 	miniS3Options.portGrpc = cmdMini.Flag.Int("s3.port.grpc", 0, "s3 server grpc listen port")
 	miniS3Options.portIceberg = cmdMini.Flag.Int("s3.port.iceberg", 8181, "Iceberg REST Catalog server listen port (0 to disable)")
 	miniS3Options.zapPort = cmdMini.Flag.Int("s3.zap.port", 0, "native ZAP service-mesh listen port for in-cloud callers (0 disables; external S3 clients use the HTTPS S3 API)")
+	miniS3Options.zapHttpPort = cmdMini.Flag.Int("s3.zap-http.port", 0, "Pure-PQ mTLS 1.3 ZAP-HTTP (ALPN zap-stream/1) listen port wrapping the S3 HTTP API (0 disables; env: S3_ZAP_HTTP_PORT)")
 	miniS3Options.domainName = cmdMini.Flag.String("s3.domainName", "", "suffix of the host name in comma separated list, {bucket}.{domainName}")
 	miniS3Options.allowedOrigins = cmdMini.Flag.String("s3.allowedOrigins", "*", "comma separated list of allowed origins")
 	miniS3Options.tlsPrivateKey = cmdMini.Flag.String("s3.key.file", "", "path to the TLS private key file")
