@@ -1,6 +1,7 @@
 package topology
 
 import (
+	"errors"
 	"math/rand/v2"
 	"time"
 
@@ -34,7 +35,9 @@ func (t *Topology) StartRefreshWritableVolumes(grpcDialOption pb.DialOption, gar
 					t.EnableVacuumByPlugin()
 				}
 				if !t.IsVacuumDisabled() {
-					t.Vacuum(grpcDialOption, garbageThreshold, concurrentVacuumLimitPerVolumeServer, 0, "", preallocate, true)
+					if err := t.Vacuum(grpcDialOption, garbageThreshold, concurrentVacuumLimitPerVolumeServer, 0, "", preallocate, true); err != nil && !errors.Is(err, ErrVacuumInProgress) {
+						glog.Warningf("automatic vacuum: %v", err)
+					}
 				}
 			} else {
 				stats.MasterReplicaPlacementMismatch.Reset()

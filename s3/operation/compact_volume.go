@@ -50,3 +50,52 @@ func CompactVolume(ctx context.Context, client volume_server_pb.VolumeServerClie
 		progress(response)
 	}
 }
+
+// CompactVolumeBounded runs VacuumVolumeCompact with BOTH a bounded per-progress
+// idle timeout (armed immediately before the first frame so a stalled ZAP stream
+// never wedges the master vacuum lock) AND a hard per-volume maximum duration.
+func CompactVolumeBounded(ctx context.Context, client volume_server_pb.VolumeServerClient,
+	request *volume_server_pb.VacuumVolumeCompactRequest,
+	idleTimeout, maxDuration time.Duration,
+	progress func(*volume_server_pb.VacuumVolumeCompactResponse),
+) error {
+	if maxDuration > 0 {
+		var maxCancel context.CancelFunc
+		ctx, maxCancel = context.WithTimeoutCause(ctx, maxDuration, errCompactStalled)
+		defer maxCancel()
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	var idleTimer *time.Timer
+	if idleTimeout > 0 {
+		idleTimer = time.AfterFunc(idleTimeout, func() { cancel(errCompactStalled) })
+		defer idleTimer.Stop()
+	}
+
+	stream, err := client.VacuumVolumeCompact(ctx, request)
+	if err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return err
+	}
+	for {
+		response, err := stream.Recv()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			return err
+		}
+		if idleTimer != nil {
+			idleTimer.Reset(idleTimeout)
+		}
+		if progress != nil {
+			progress(response)
+		}
+	}
+}

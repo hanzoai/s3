@@ -2,6 +2,7 @@ package s3server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -69,7 +70,14 @@ func (ms *MasterServer) volumeVacuumHandler(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	// glog.Infoln("garbageThreshold =", gcThreshold)
-	ms.Topo.Vacuum(ms.grpcDialOption, gcThreshold, ms.option.MaxParallelVacuumPerServer, 0, "", ms.preallocateSize, false)
+	if err := ms.Topo.Vacuum(ms.grpcDialOption, gcThreshold, ms.option.MaxParallelVacuumPerServer, 0, "", ms.preallocateSize, false); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, topology.ErrVacuumInProgress) {
+			status = http.StatusConflict
+		}
+		writeJsonError(w, r, status, err)
+		return
+	}
 	ms.dirStatusHandler(w, r)
 }
 

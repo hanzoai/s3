@@ -82,3 +82,51 @@ func TestCompactVolumeWaitsWhileThereIsProgress(t *testing.T) {
 		})
 	}
 }
+
+func TestCompactVolumeBoundedIdleAndMaxDuration(t *testing.T) {
+	const (
+		idle = 5 * time.Minute
+		maxD = 15 * time.Minute
+	)
+	for name, c := range map[string]struct {
+		frames []frameAfter
+		ended  time.Duration
+		err    error
+	}{
+		"stalled before first frame gives up at idle timeout": {
+			frames: []frameAfter{{time.Hour, 0}},
+			ended:  idle,
+			err:    errCompactStalled,
+		},
+		"stalled mid-stream gives up at idle timeout": {
+			frames: []frameAfter{{2 * time.Minute, 1 << 27}, {time.Hour, 2 << 27}},
+			ended:  2*time.Minute + idle,
+			err:    errCompactStalled,
+		},
+		"active progress completes before max duration": {
+			frames: []frameAfter{{4 * time.Minute, 1 << 27}, {4 * time.Minute, 2 << 27}, {4 * time.Minute, 3 << 27}},
+			ended:  12 * time.Minute,
+			err:    nil,
+		},
+		"continuous slow progress caps at max duration": {
+			frames: []frameAfter{{4 * time.Minute, 1 << 27}, {4 * time.Minute, 2 << 27}, {4 * time.Minute, 3 << 27}, {4 * time.Minute, 4 << 27}},
+			ended:  maxD,
+			err:    errCompactStalled,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				began := time.Now()
+				err := CompactVolumeBounded(context.Background(), &compactingServer{frames: c.frames},
+					&volume_server_pb.VacuumVolumeCompactRequest{VolumeId: 1}, idle, maxD,
+					func(*volume_server_pb.VacuumVolumeCompactResponse) {})
+				if !errors.Is(err, c.err) {
+					t.Fatalf("err = %v, want %v", err, c.err)
+				}
+				if took := time.Since(began); took != c.ended {
+					t.Fatalf("ended after %v, want %v", took, c.ended)
+				}
+			})
+		})
+	}
+}

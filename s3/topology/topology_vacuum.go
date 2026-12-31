@@ -2,6 +2,7 @@ package topology
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,37 +19,57 @@ import (
 	"hanzo.ai/s3/s3/pb/volume_server_pb"
 )
 
+// ErrVacuumInProgress is returned by Topology.Vacuum when another vacuum pass
+// already holds the topology vacuum lock.
+var ErrVacuumInProgress = errors.New("vacuum is already running")
+
+const (
+	defaultVacuumCheckTimeout       = 2 * time.Minute
+	defaultVacuumCompactIdleTimeout = 5 * time.Minute
+	defaultVacuumCompactMaxTimeout  = 15 * time.Minute
+	defaultVacuumCommitTimeout      = 2 * time.Minute
+	defaultVacuumCleanupTimeout     = 2 * time.Minute
+)
+
+// Package-level timeout knobs (swappable in tests).
+var (
+	vacuumCheckTimeout       = defaultVacuumCheckTimeout
+	vacuumCompactIdleTimeout = defaultVacuumCompactIdleTimeout
+	vacuumCompactMaxTimeout  = defaultVacuumCompactMaxTimeout
+	vacuumCommitTimeout      = defaultVacuumCommitTimeout
+	vacuumCleanupTimeout     = defaultVacuumCleanupTimeout
+)
+
 func (t *Topology) batchVacuumVolumeCheck(grpcDialOption pb.DialOption, vid needle.VolumeId,
 	locationlist *VolumeLocationList, garbageThreshold float64) (*VolumeLocationList, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), vacuumCheckTimeout)
+	defer cancel()
+
 	ch := make(chan int, locationlist.Length())
 	errCount := int32(0)
 	for index, dn := range locationlist.list {
 		go func(index int, url pb.ServerAddress, vid needle.VolumeId) {
+			result := -1
 			err := operation.WithVolumeServerClient(false, url, grpcDialOption, func(volumeServerClient volume_server_pb.VolumeServerClient) error {
-				resp, err := volumeServerClient.VacuumVolumeCheck(context.Background(), &volume_server_pb.VacuumVolumeCheckRequest{
+				resp, err := volumeServerClient.VacuumVolumeCheck(ctx, &volume_server_pb.VacuumVolumeCheckRequest{
 					VolumeId: uint32(vid),
 				})
 				if err != nil {
-					atomic.AddInt32(&errCount, 1)
-					ch <- -1
 					return err
 				}
 				if resp.GarbageRatio >= garbageThreshold {
-					ch <- index
-				} else {
-					ch <- -1
+					result = index
 				}
 				return nil
 			})
 			if err != nil {
+				atomic.AddInt32(&errCount, 1)
 				glog.V(0).Infof("Checking vacuuming %d on %s: %v", vid, url, err)
 			}
+			ch <- result
 		}(index, dn.ServerAddress(), vid)
 	}
 	vacuumLocationList := NewVolumeLocationList()
-
-	waitTimeout := time.NewTimer(time.Minute * time.Duration(t.volumeSizeLimit/1024/1024/1000+1))
-	defer waitTimeout.Stop()
 
 	for range locationlist.list {
 		select {
@@ -56,7 +77,8 @@ func (t *Topology) batchVacuumVolumeCheck(grpcDialOption pb.DialOption, vid need
 			if index != -1 {
 				vacuumLocationList.list = append(vacuumLocationList.list, locationlist.list[index])
 			}
-		case <-waitTimeout.C:
+		case <-ctx.Done():
+			glog.Warningf("Checking vacuuming %d timed out after %v", vid, vacuumCheckTimeout)
 			return vacuumLocationList, false
 		}
 	}
@@ -66,20 +88,24 @@ func (t *Topology) batchVacuumVolumeCheck(grpcDialOption pb.DialOption, vid need
 func (t *Topology) batchVacuumVolumeCompact(grpcDialOption pb.DialOption, vl *VolumeLayout, vid needle.VolumeId,
 	locationlist *VolumeLocationList, preallocate int64) bool {
 	// One replica that fails ends the others: a partly compacted volume is
-	// never committed.
+	// never committed. Bounded by both a per-progress idle timeout (5m) and a
+	// hard per-volume cap (15m) so a stalled ZAP stream can never wedge
+	// vacuumLockCounter for 93 minutes.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	total := 3 * time.Minute * time.Duration(t.volumeSizeLimit/1024/1024/1000+1)
+
+	idleTimeout := vacuumCompactIdleTimeout
+	maxTimeout := vacuumCompactMaxTimeout
 
 	ch := make(chan bool, locationlist.Length())
 	for index, dn := range locationlist.list {
 		go func(index int, url pb.ServerAddress, vid needle.VolumeId) {
 			glog.V(0).Infoln(index, "Start vacuuming", vid, "on", url)
 			err := operation.WithVolumeServerClient(true, url, grpcDialOption, func(volumeServerClient volume_server_pb.VolumeServerClient) error {
-				return operation.CompactVolume(ctx, volumeServerClient, &volume_server_pb.VacuumVolumeCompactRequest{
+				return operation.CompactVolumeBounded(ctx, volumeServerClient, &volume_server_pb.VacuumVolumeCompactRequest{
 					VolumeId:    uint32(vid),
 					Preallocate: preallocate,
-				}, total, func(resp *volume_server_pb.VacuumVolumeCompactResponse) {
+				}, idleTimeout, maxTimeout, func(resp *volume_server_pb.VacuumVolumeCompactResponse) {
 					glog.V(0).Infof("%d vacuum %d on %s processed %d bytes, loadAvg %.02f%%",
 						index, vid, url, resp.ProcessedBytes, resp.LoadAvg_1M*100)
 				})
@@ -110,7 +136,9 @@ func (t *Topology) batchVacuumVolumeCommit(grpcDialOption pb.DialOption, vl *Vol
 	for _, dn := range vacuumLocationList.list {
 		glog.V(0).Infoln("Start Committing vacuum", vid, "on", dn.Url())
 		err := operation.WithVolumeServerClient(false, dn.ServerAddress(), grpcDialOption, func(volumeServerClient volume_server_pb.VolumeServerClient) error {
-			resp, err := volumeServerClient.VacuumVolumeCommit(context.Background(), &volume_server_pb.VacuumVolumeCommitRequest{
+			ctx, cancel := context.WithTimeout(context.Background(), vacuumCommitTimeout)
+			defer cancel()
+			resp, err := volumeServerClient.VacuumVolumeCommit(ctx, &volume_server_pb.VacuumVolumeCommitRequest{
 				VolumeId: uint32(vid),
 			})
 			if resp != nil {
@@ -143,7 +171,9 @@ func (t *Topology) batchVacuumVolumeCommit(grpcDialOption pb.DialOption, vl *Vol
 			}
 			if !isFound {
 				err := operation.WithVolumeServerClient(false, dn.ServerAddress(), grpcDialOption, func(volumeServerClient volume_server_pb.VolumeServerClient) error {
-					resp, err := volumeServerClient.VolumeStatus(context.Background(), &volume_server_pb.VolumeStatusRequest{
+					ctx, cancel := context.WithTimeout(context.Background(), vacuumCommitTimeout)
+					defer cancel()
+					resp, err := volumeServerClient.VolumeStatus(ctx, &volume_server_pb.VolumeStatusRequest{
 						VolumeId: uint32(vid),
 					})
 					if resp != nil {
@@ -183,7 +213,9 @@ func (t *Topology) batchVacuumVolumeCleanup(grpcDialOption pb.DialOption, vl *Vo
 	for _, dn := range locationlist.list {
 		glog.V(0).Infoln("Start cleaning up", vid, "on", dn.Url())
 		err := operation.WithVolumeServerClient(false, dn.ServerAddress(), grpcDialOption, func(volumeServerClient volume_server_pb.VolumeServerClient) error {
-			_, err := volumeServerClient.VacuumVolumeCleanup(context.Background(), &volume_server_pb.VacuumVolumeCleanupRequest{
+			ctx, cancel := context.WithTimeout(context.Background(), vacuumCleanupTimeout)
+			defer cancel()
+			_, err := volumeServerClient.VacuumVolumeCleanup(ctx, &volume_server_pb.VacuumVolumeCleanupRequest{
 				VolumeId: uint32(vid),
 			})
 			return err
@@ -196,13 +228,13 @@ func (t *Topology) batchVacuumVolumeCleanup(grpcDialOption pb.DialOption, vl *Vo
 	}
 }
 
-func (t *Topology) Vacuum(grpcDialOption pb.DialOption, garbageThreshold float64, maxParallelVacuumPerServer int, volumeId uint32, collection string, preallocate int64, automatic bool) {
+func (t *Topology) Vacuum(grpcDialOption pb.DialOption, garbageThreshold float64, maxParallelVacuumPerServer int, volumeId uint32, collection string, preallocate int64, automatic bool) error {
 
-	// if there is vacuum going on, return immediately
+	// if there is vacuum going on, return ErrVacuumInProgress immediately
 	swapped := atomic.CompareAndSwapInt64(&t.vacuumLockCounter, 0, 1)
 	if !swapped {
 		glog.V(0).Infof("Vacuum is already running")
-		return
+		return ErrVacuumInProgress
 	}
 	defer atomic.StoreInt64(&t.vacuumLockCounter, 0)
 
@@ -242,6 +274,7 @@ func (t *Topology) Vacuum(grpcDialOption pb.DialOption, garbageThreshold float64
 			break
 		}
 	}
+	return nil
 }
 
 const (
