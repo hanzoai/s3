@@ -110,8 +110,11 @@ type S3ApiServer struct {
 	versionsHealQueue      *versionsHealQueue
 	versionsReconcilerStop func()
 
-	draining   atomic.Bool
-	readyCheck func(ctx context.Context) error
+	draining      atomic.Bool
+	readyCheck    func(ctx context.Context) error
+	readyz        readyzCache
+	readyzTimeout time.Duration
+	readyzTTL     time.Duration
 }
 
 type objectWriteLock interface {
@@ -458,6 +461,7 @@ func NewS3ApiServerWithStore(router *mux.Router, option *S3ApiServerOption, expl
 
 func (s3a *S3ApiServer) SetDraining() {
 	s3a.draining.Store(true)
+	s3a.readyz.invalidate()
 }
 
 func (s3a *S3ApiServer) IsDraining() bool {
