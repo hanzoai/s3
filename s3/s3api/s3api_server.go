@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -108,6 +109,9 @@ type S3ApiServer struct {
 
 	versionsHealQueue      *versionsHealQueue
 	versionsReconcilerStop func()
+
+	draining   atomic.Bool
+	readyCheck func(ctx context.Context) error
 }
 
 type objectWriteLock interface {
@@ -452,7 +456,16 @@ func NewS3ApiServerWithStore(router *mux.Router, option *S3ApiServerOption, expl
 	return s3ApiServer, nil
 }
 
+func (s3a *S3ApiServer) SetDraining() {
+	s3a.draining.Store(true)
+}
+
+func (s3a *S3ApiServer) IsDraining() bool {
+	return s3a.draining.Load()
+}
+
 func (s3a *S3ApiServer) Shutdown() {
+	s3a.SetDraining()
 	if s3a.versionsReconcilerStop != nil {
 		s3a.versionsReconcilerStop()
 	}
@@ -722,7 +735,7 @@ func (s3a *S3ApiServer) registerRouter(router *mux.Router) {
 	// Health probes
 	apiRouter.Methods(http.MethodGet, http.MethodHead).Path("/status").HandlerFunc(s3a.StatusHandler)
 	apiRouter.Methods(http.MethodGet, http.MethodHead).Path("/healthz").HandlerFunc(s3a.StatusHandler)
-	apiRouter.Methods(http.MethodGet, http.MethodHead).Path("/readyz").HandlerFunc(s3a.StatusHandler)
+	apiRouter.Methods(http.MethodGet, http.MethodHead).Path("/readyz").HandlerFunc(s3a.ReadyzHandler)
 
 	// Object path pattern with (?s) flag to match newlines in object keys
 	const objectPath = "/{object:(?s).+}"

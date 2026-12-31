@@ -382,6 +382,7 @@ func (s3opt *S3Options) startS3Server() bool {
 		glog.Fatalf("S3 API Server startup error: %v", s3ApiServer_err)
 	}
 	defer s3ApiServer.Shutdown()
+	grace.OnInterrupt(s3ApiServer.SetDraining)
 
 	// Native ZAP S3 object service (:18901) for the Hanzo mesh. Backed by the
 	// same chunked volume storage, filerClient/readerCache, and S3/IAM
@@ -630,6 +631,7 @@ func (s3opt *S3Options) startS3Server() bool {
 		if s3opt.shutdownCtx != nil {
 			go func() {
 				<-s3opt.shutdownCtx.Done()
+				s3ApiServer.SetDraining()
 				httpS.Shutdown(context.Background())
 				if httpsS != nil {
 					httpsS.Shutdown(context.Background())
@@ -645,12 +647,14 @@ func (s3opt *S3Options) startS3Server() bool {
 			*s3opt.port, transportPolicy.ZapEdgePort, transportPolicy.ZapObjectPort)
 		if s3opt.shutdownCtx != nil {
 			<-s3opt.shutdownCtx.Done()
+			s3ApiServer.SetDraining()
 			if httpsS != nil {
 				httpsS.Shutdown(context.Background())
 			}
 			stopAuxiliaryServers()
 		} else {
 			grace.OnInterrupt(func() {
+				s3ApiServer.SetDraining()
 				if httpsS != nil {
 					httpsS.Shutdown(context.Background())
 				}
