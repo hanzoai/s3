@@ -1,6 +1,6 @@
 module hanzo.ai/s3
 
-go 1.27.1
+go 1.27.5
 
 require (
 	github.com/Shopify/sarama v1.38.1

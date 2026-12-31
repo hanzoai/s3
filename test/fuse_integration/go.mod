@@ -1,6 +1,6 @@
 module s3-fuse-tests
 
-go 1.27.1
+go 1.27.5
 
 require github.com/stretchr/testify v1.8.4
 

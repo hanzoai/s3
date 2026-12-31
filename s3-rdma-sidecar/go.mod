@@ -1,6 +1,6 @@
 module s3-rdma-sidecar
 
-go 1.27.1
+go 1.27.5
 
 require (
 	github.com/sirupsen/logrus v1.9.4

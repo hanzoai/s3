@@ -6,7 +6,7 @@
 // inherited them.
 module hanzo.ai/s3/test/s3/spark
 
-go 1.27.1
+go 1.27.5
 
 // testutil lives in the parent repo; resolve it from the tree, not the registry.
 replace hanzo.ai/s3 => ../../..

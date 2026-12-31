@@ -1,6 +1,6 @@
 module s3-sftp-tests
 
-go 1.27.1
+go 1.27.5
 
 require (
 	github.com/pkg/sftp v1.13.7
