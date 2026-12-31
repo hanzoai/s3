@@ -105,6 +105,25 @@ func mintTelemetryPQPair(t *testing.T) (srvCfg, cliCfg *tls.Config) {
 	return srvCfg, cliCfg
 }
 
+func TestParseZAPEndpointDefaultPort(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"zap://dgx.zt", "dgx.zt:9999"},
+		{"zap+pq://dgx.zt/v1/collect", "dgx.zt:9999"},
+		{"zap+purepq://[::1]", "[::1]:9999"},
+		{"zap://dgx.zt:9182", "dgx.zt:9182"},
+		{"zap://dgx.zt:18901/v1/collect", "dgx.zt:18901"},
+	}
+	for _, tc := range cases {
+		got, ok := parseZAPEndpoint(tc.raw)
+		if !ok || got != tc.want {
+			t.Fatalf("parseZAPEndpoint(%q) = (%q, %v), want (%q, true)", tc.raw, got, ok, tc.want)
+		}
+	}
+}
+
 func TestClientSendTelemetry_PurePQZAP(t *testing.T) {
 	srvCfg, cliCfg := mintTelemetryPQPair(t)
 	rec := &recordingCollector{}

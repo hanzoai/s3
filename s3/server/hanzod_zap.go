@@ -40,6 +40,7 @@ const (
 	s3ZapReqFlagReq        uint32 = 1
 	s3ZapReqFlagResp       uint32 = 2
 	s3ZapMaxFrameSize             = 4 * 1024 * 1024
+	s3ZapDefaultPort              = "9999"
 )
 
 func isZAPSchemeEndpoint(ep string) bool {
@@ -48,7 +49,7 @@ func isZAPSchemeEndpoint(ep string) bool {
 		return true
 	}
 	if !strings.Contains(low, "://") {
-		if _, port, err := net.SplitHostPort(low); err == nil && port == "9182" {
+		if _, port, err := net.SplitHostPort(low); err == nil && (port == s3ZapDefaultPort || port == "9182") {
 			return true
 		}
 	}
@@ -75,10 +76,10 @@ func normalizeS3ZAPEndpoint(raw string) string {
 	}
 	host, port, err := net.SplitHostPort(ep)
 	if err != nil {
-		return net.JoinHostPort(ep, "9182")
+		return net.JoinHostPort(strings.Trim(ep, "[]"), s3ZapDefaultPort)
 	}
 	if port == "9183" || port == "2379" {
-		port = "9182"
+		port = s3ZapDefaultPort
 	}
 	return net.JoinHostPort(host, port)
 }

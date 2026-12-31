@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -60,7 +61,7 @@ func (c *Client) IsEnabled() bool {
 }
 
 // parseZAPEndpoint returns the host:port and true if raw uses a ZAP scheme
-// (zap://, zap+pq://, or zap+purepq://).
+// (zap://, zap+pq://, or zap+purepq://). Port-less endpoints default to :9999.
 func parseZAPEndpoint(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	low := strings.ToLower(trimmed)
@@ -70,7 +71,13 @@ func parseZAPEndpoint(raw string) (string, bool) {
 			if i := strings.IndexByte(addr, '/'); i >= 0 {
 				addr = addr[:i]
 			}
-			return strings.TrimSpace(addr), true
+			addr = strings.TrimSpace(addr)
+			if addr != "" {
+				if _, _, err := net.SplitHostPort(addr); err != nil {
+					addr = net.JoinHostPort(strings.Trim(addr, "[]"), "9999")
+				}
+			}
+			return addr, true
 		}
 	}
 	return "", false

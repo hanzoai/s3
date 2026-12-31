@@ -158,6 +158,35 @@ func serveTestS3PurePQZAP(ln net.Listener) {
 	}()
 }
 
+func TestHanzodNormalizeS3ZAPEndpoint(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"zap://dgx.zt", "dgx.zt:9999"},
+		{"zap+pq://dgx.zt", "dgx.zt:9999"},
+		{"zap+purepq://dgx.zt", "dgx.zt:9999"},
+		{"zap://dgx.zt/v1/ha", "dgx.zt:9999"},
+		{"zap://[::1]", "[::1]:9999"},
+		{"zap://dgx.zt:9182", "dgx.zt:9182"},
+		{"zap+pq://dgx.zt:9182", "dgx.zt:9182"},
+		{"zap://dgx.zt:18901", "dgx.zt:18901"},
+		{"zap://dgx.zt:9999", "dgx.zt:9999"},
+		{"zap://[::1]:9182", "[::1]:9182"},
+	}
+	for _, tc := range cases {
+		if !IsHanzodEndpoint(tc.raw) {
+			t.Fatalf("IsHanzodEndpoint(%q) = false, want true", tc.raw)
+		}
+		if got := normalizeS3ZAPEndpoint(tc.raw); got != tc.want {
+			t.Fatalf("normalizeS3ZAPEndpoint(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+	if !IsHanzodEndpoint("dgx.zt:9999") {
+		t.Fatal("expected bare :9999 to be recognized as HanzodEndpoint")
+	}
+}
+
 func TestHanzodStorePurePQZAP(t *testing.T) {
 	if !IsHanzodEndpoint("zap+pq://10.0.0.19:9182") {
 		t.Fatal("expected zap+pq:// to be recognized as HanzodEndpoint")
