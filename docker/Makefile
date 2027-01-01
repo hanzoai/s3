@@ -97,12 +97,6 @@ brokers: build
 agent: build
 	docker compose -f compose/local-mq-test.yml -p hanzo up
 
-filer_etcd: build
-	docker stack deploy -c compose/swarm-etcd.yml fs
-
-test_etcd: build
-	docker compose -f compose/test-etcd-filer.yml -p hanzo up
-
 test_ydb: tags = ydb
 test_ydb: build
 	docker compose -f compose/test-ydb-filer.yml -p hanzo up
