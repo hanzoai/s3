@@ -22,11 +22,11 @@ func TestPQTLSConfig_HanzoPQTlsDirFallback(t *testing.T) {
 	t.Cleanup(func() { defaultPQTLSPath = origDefault })
 	defaultPQTLSPath = filepath.Join(t.TempDir(), "nonexistent-default-bundle")
 
-	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "")
+	t.Setenv("ZAP_TLS_SERVER_NAME", "")
 
 	envPKI := generateTestMLDSA65PKI(t, DefaultPQTLSServerName)
 	envDir := stagePQBundleDir(t, envPKI)
-	t.Setenv("HANZO_PQ_TLS_DIR", envDir)
+	t.Setenv("ZAP_TLS_DIR", envDir)
 
 	emptyVP := &util.ViperProxy{Viper: viper.New()}
 	components := []string{"grpc.master", "grpc.volume", "grpc.filer", "grpc.s3", "grpc.client"}
@@ -34,7 +34,7 @@ func TestPQTLSConfig_HanzoPQTlsDirFallback(t *testing.T) {
 	for _, component := range components {
 		srvCfg, err := MustPQServerTLSConfig(emptyVP, component)
 		if err != nil {
-			t.Fatalf("MustPQServerTLSConfig(%s) via HANZO_PQ_TLS_DIR: %v", component, err)
+			t.Fatalf("MustPQServerTLSConfig(%s) via ZAP_TLS_DIR: %v", component, err)
 		}
 		if len(srvCfg.CurvePreferences) != 1 || srvCfg.CurvePreferences[0] != tls.MLKEM1024 {
 			t.Fatalf("server(%s) curves = %v, want [MLKEM1024]", component, srvCfg.CurvePreferences)
@@ -45,7 +45,7 @@ func TestPQTLSConfig_HanzoPQTlsDirFallback(t *testing.T) {
 
 		cliCfg, err := MustPQClientTLSConfig(emptyVP, component)
 		if err != nil {
-			t.Fatalf("MustPQClientTLSConfig(%s) via HANZO_PQ_TLS_DIR: %v", component, err)
+			t.Fatalf("MustPQClientTLSConfig(%s) via ZAP_TLS_DIR: %v", component, err)
 		}
 		if len(cliCfg.CurvePreferences) != 1 || cliCfg.CurvePreferences[0] != tls.MLKEM1024 {
 			t.Fatalf("client(%s) curves = %v, want [MLKEM1024]", component, cliCfg.CurvePreferences)
@@ -73,18 +73,18 @@ func TestPQTLSConfig_HanzoPQTlsDirFallback(t *testing.T) {
 		if err := cliConn.Handshake(); err != nil {
 			a.Close()
 			b.Close()
-			t.Fatalf("HANZO_PQ_TLS_DIR mTLS handshake(%s) client: %v", component, err)
+			t.Fatalf("ZAP_TLS_DIR mTLS handshake(%s) client: %v", component, err)
 		}
 		if err := <-done; err != nil {
 			a.Close()
 			b.Close()
-			t.Fatalf("HANZO_PQ_TLS_DIR mTLS handshake(%s) server: %v", component, err)
+			t.Fatalf("ZAP_TLS_DIR mTLS handshake(%s) server: %v", component, err)
 		}
 		st := cliConn.ConnectionState()
 		a.Close()
 		b.Close()
 		if st.CurveID != tls.MLKEM1024 || len(st.VerifiedChains) == 0 {
-			t.Fatalf("HANZO_PQ_TLS_DIR handshake(%s) did not negotiate verified MLKEM1024: %+v", component, st)
+			t.Fatalf("ZAP_TLS_DIR handshake(%s) did not negotiate verified MLKEM1024: %+v", component, st)
 		}
 	}
 }
@@ -96,8 +96,8 @@ func TestPQTLSConfig_ExplicitSecurityTomlTakesPrecedenceOverEnvDir(t *testing.T)
 
 	envPKI := generateTestMLDSA65PKI(t, "env.fallback.internal")
 	envDir := stagePQBundleDir(t, envPKI)
-	t.Setenv("HANZO_PQ_TLS_DIR", envDir)
-	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "")
+	t.Setenv("ZAP_TLS_DIR", envDir)
+	t.Setenv("ZAP_TLS_SERVER_NAME", "")
 
 	explicitPKI := generateTestMLDSA65PKI(t, "explicit.security.toml")
 	vp := &util.ViperProxy{Viper: viper.New()}
@@ -127,13 +127,13 @@ func TestPQTLSConfig_ExplicitSecurityTomlTakesPrecedenceOverEnvDir(t *testing.T)
 		t.Fatalf("client ServerName = %q, want explicit.security.toml", cliCfg.ServerName)
 	}
 
-	// Explicit security.toml must still win even if HANZO_PQ_TLS_DIR points to a nonexistent path.
-	t.Setenv("HANZO_PQ_TLS_DIR", filepath.Join(t.TempDir(), "does-not-exist"))
+	// Explicit security.toml must still win even if ZAP_TLS_DIR points to a nonexistent path.
+	t.Setenv("ZAP_TLS_DIR", filepath.Join(t.TempDir(), "does-not-exist"))
 	if _, err := MustPQServerTLSConfig(vp, "grpc.volume"); err != nil {
-		t.Fatalf("MustPQServerTLSConfig with broken HANZO_PQ_TLS_DIR: %v", err)
+		t.Fatalf("MustPQServerTLSConfig with broken ZAP_TLS_DIR: %v", err)
 	}
 	if _, err := MustPQClientTLSConfig(vp, "grpc.volume"); err != nil {
-		t.Fatalf("MustPQClientTLSConfig with broken HANZO_PQ_TLS_DIR: %v", err)
+		t.Fatalf("MustPQClientTLSConfig with broken ZAP_TLS_DIR: %v", err)
 	}
 }
 
@@ -143,9 +143,9 @@ func TestPQTLSConfig_FailClosedWhenNeitherConfiguredOrKeyMissing(t *testing.T) {
 
 	emptyVP := &util.ViperProxy{Viper: viper.New()}
 
-	// 1. Neither security.toml nor HANZO_PQ_TLS_DIR nor DefaultPQTLSPath configured.
+	// 1. Neither security.toml nor ZAP_TLS_DIR nor DefaultPQTLSPath configured.
 	defaultPQTLSPath = filepath.Join(t.TempDir(), "missing-default")
-	t.Setenv("HANZO_PQ_TLS_DIR", "")
+	t.Setenv("ZAP_TLS_DIR", "")
 	if cfg, err := MustPQServerTLSConfig(emptyVP, "grpc.volume"); !errors.Is(err, transport.ErrPurePQRequired) || cfg != nil {
 		t.Fatalf("unconfigured server = (%v, %v), want (nil, ErrPurePQRequired)", cfg, err)
 	}
@@ -153,7 +153,7 @@ func TestPQTLSConfig_FailClosedWhenNeitherConfiguredOrKeyMissing(t *testing.T) {
 		t.Fatalf("unconfigured client = (%v, %v), want (nil, ErrPurePQRequired)", cfg, err)
 	}
 
-	// 2. HANZO_PQ_TLS_DIR set to a directory missing tls.key must fail closed
+	// 2. ZAP_TLS_DIR set to a directory missing tls.key must fail closed
 	//    even when defaultPQTLSPath holds a valid bundle (no silent fallthrough).
 	validPKI := generateTestMLDSA65PKI(t, DefaultPQTLSServerName)
 	defaultPQTLSPath = stagePQBundleDir(t, validPKI)
@@ -162,7 +162,7 @@ func TestPQTLSConfig_FailClosedWhenNeitherConfiguredOrKeyMissing(t *testing.T) {
 	if err := os.Remove(filepath.Join(missingKeyDir, "tls.key")); err != nil {
 		t.Fatalf("remove tls.key: %v", err)
 	}
-	t.Setenv("HANZO_PQ_TLS_DIR", missingKeyDir)
+	t.Setenv("ZAP_TLS_DIR", missingKeyDir)
 	if cfg, err := MustPQServerTLSConfig(emptyVP, "grpc.volume"); !errors.Is(err, transport.ErrPurePQRequired) || cfg != nil {
 		t.Fatalf("missing tls.key server = (%v, %v), want (nil, ErrPurePQRequired)", cfg, err)
 	}
@@ -170,13 +170,13 @@ func TestPQTLSConfig_FailClosedWhenNeitherConfiguredOrKeyMissing(t *testing.T) {
 		t.Fatalf("missing tls.key client = (%v, %v), want (nil, ErrPurePQRequired)", cfg, err)
 	}
 
-	// 3. Classical non-ML-DSA bundle in HANZO_PQ_TLS_DIR must also fail closed.
+	// 3. Classical non-ML-DSA bundle in ZAP_TLS_DIR must also fail closed.
 	classicalDir := stagePQBundleDir(t, generateTestPKI(t, DefaultPQTLSServerName))
-	t.Setenv("HANZO_PQ_TLS_DIR", classicalDir)
+	t.Setenv("ZAP_TLS_DIR", classicalDir)
 	if cfg, err := MustPQServerTLSConfig(emptyVP, "grpc.volume"); !errors.Is(err, transport.ErrPurePQRequired) || cfg != nil {
-		t.Fatalf("classical HANZO_PQ_TLS_DIR server = (%v, %v), want (nil, ErrPurePQRequired)", cfg, err)
+		t.Fatalf("classical ZAP_TLS_DIR server = (%v, %v), want (nil, ErrPurePQRequired)", cfg, err)
 	}
 	if cfg, err := MustPQClientTLSConfig(emptyVP, "grpc.master"); !errors.Is(err, transport.ErrPurePQRequired) || cfg != nil {
-		t.Fatalf("classical HANZO_PQ_TLS_DIR client = (%v, %v), want (nil, ErrPurePQRequired)", cfg, err)
+		t.Fatalf("classical ZAP_TLS_DIR client = (%v, %v), want (nil, ErrPurePQRequired)", cfg, err)
 	}
 }

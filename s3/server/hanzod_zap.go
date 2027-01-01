@@ -49,9 +49,10 @@ func isZAPSchemeEndpoint(ep string) bool {
 		return true
 	}
 	if !strings.Contains(low, "://") {
-		if _, port, err := net.SplitHostPort(low); err == nil && (port == s3ZapDefaultPort || port == "9182") {
-			return true
+		if _, port, err := net.SplitHostPort(low); err == nil {
+			return port == s3ZapDefaultPort
 		}
+		return strings.HasSuffix(low, ".zt")
 	}
 	return false
 }
@@ -77,9 +78,6 @@ func normalizeS3ZAPEndpoint(raw string) string {
 	host, port, err := net.SplitHostPort(ep)
 	if err != nil {
 		return net.JoinHostPort(strings.Trim(ep, "[]"), s3ZapDefaultPort)
-	}
-	if port == "9183" || port == "2379" {
-		port = s3ZapDefaultPort
 	}
 	return net.JoinHostPort(host, port)
 }

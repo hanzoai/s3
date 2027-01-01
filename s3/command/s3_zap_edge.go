@@ -18,23 +18,21 @@ import (
 )
 
 // DefaultS3ZapEdgePort is the canonical Pure-PQ native binary ZAP API listen
-// port (:18902) used by Hanzo S3 when HANZO_PQ_TLS_DIR certificates exist.
+// port (:18902) used by S3 when ZAP_TLS_DIR certificates exist.
 const DefaultS3ZapEdgePort = zapserver.DefaultEdgePort
 
 // s3TransportPolicy captures the resolved S3 gateway listener policy after
-// combining CLI flags with S3_ZAP_EDGE_PORT / S3_ZAP_API_PORT (plus deprecated
-// alias S3_ZAP_HTTP_PORT), HANZO_ZAP_REQUIRE_PQ (default true: Strict Pure-PQ),
-// S3_ALLOW_PLAINTEXT_HTTP (default false), HANZO_ALLOW_HYBRID_CRYPTO (default
-// false), and HANZO_ALLOW_LEGACY_CRYPTO (default false).
+// combining CLI flags with S3_ZAP_EDGE_PORT, ZAP_REQUIRE_PQ (default true:
+// Strict Pure-PQ), S3_ALLOW_PLAINTEXT_HTTP (default false), ALLOW_HYBRID_CRYPTO
+// (default false), and ALLOW_LEGACY_CRYPTO (default false).
 //
 // Strict Pure-PQ is the default: plaintext S3 HTTP (:9000 / :8333) is DISABLED
 // unless explicitly opted in via S3_ALLOW_PLAINTEXT_HTTP=true or
-// HANZO_ZAP_REQUIRE_PQ=false. NIST P-256 remains strictly banned
-// unconditionally under ALL crypto modes.
+// ZAP_REQUIRE_PQ=false. NIST P-256 remains strictly banned unconditionally
+// under ALL crypto modes.
 type s3TransportPolicy struct {
 	ZapEdgePort        int
 	ZapObjectPort      int
-	DeprecatedEnvAlias string
 	RequirePQ          bool
 	AllowPlaintextHTTP bool
 	AllowHybridCrypto  bool
@@ -61,45 +59,38 @@ var hasPQTLSBundleFn = zapserver.HasPQTLSBundle
 
 // resolveZapEdgePort returns the Pure-PQ native binary ZAP API listen port
 // from the CLI flag (-s3.zap-edge.port / -zap-edge.port), falling back to
-// S3_ZAP_EDGE_PORT, S3_ZAP_API_PORT, deprecated alias S3_ZAP_HTTP_PORT, and
-// finally defaulting to 18902 when HANZO_PQ_TLS_DIR certificates exist.
-func (s3opt *S3Options) resolveZapEdgePort() (port int, deprecatedAlias string, err error) {
+// S3_ZAP_EDGE_PORT, and finally defaulting to 18902 when ZAP_TLS_DIR
+// certificates exist.
+func (s3opt *S3Options) resolveZapEdgePort() (port int, err error) {
 	if s3opt.zapEdgePort != nil && *s3opt.zapEdgePort != 0 {
 		if *s3opt.zapEdgePort < 0 || *s3opt.zapEdgePort > 65535 {
-			return 0, "", fmt.Errorf("invalid zap-edge.port %d: must be in [0, 65535]", *s3opt.zapEdgePort)
+			return 0, fmt.Errorf("invalid zap-edge.port %d: must be in [0, 65535]", *s3opt.zapEdgePort)
 		}
-		return *s3opt.zapEdgePort, "", nil
+		return *s3opt.zapEdgePort, nil
 	}
-	for _, envKey := range []string{"S3_ZAP_EDGE_PORT", "S3_ZAP_API_PORT", "S3_ZAP_HTTP_PORT"} {
-		raw := strings.TrimSpace(os.Getenv(envKey))
-		if raw == "" {
-			continue
-		}
+	if raw := strings.TrimSpace(os.Getenv("S3_ZAP_EDGE_PORT")); raw != "" {
 		p, perr := strconv.Atoi(raw)
 		if perr != nil || p < 0 || p > 65535 {
-			return 0, "", fmt.Errorf("invalid %s %q: must be an integer in [0, 65535]", envKey, raw)
+			return 0, fmt.Errorf("invalid S3_ZAP_EDGE_PORT %q: must be an integer in [0, 65535]", raw)
 		}
-		if envKey == "S3_ZAP_HTTP_PORT" {
-			return p, envKey, nil
-		}
-		return p, "", nil
+		return p, nil
 	}
 	if hasPQTLSBundleFn() {
-		return DefaultS3ZapEdgePort, "", nil
+		return DefaultS3ZapEdgePort, nil
 	}
-	return 0, "", nil
+	return 0, nil
 }
 
 // resolveS3TransportPolicy evaluates listener requirements and enforces
 // fail-closed startup under the default Strict Pure-PQ policy
-// (HANZO_ZAP_REQUIRE_PQ defaults to true; plaintext S3 HTTP is disabled unless
-// S3_ALLOW_PLAINTEXT_HTTP=true or HANZO_ZAP_REQUIRE_PQ=false).
+// (ZAP_REQUIRE_PQ defaults to true; plaintext S3 HTTP is disabled unless
+// S3_ALLOW_PLAINTEXT_HTTP=true or ZAP_REQUIRE_PQ=false).
 func resolveS3TransportPolicy(s3opt *S3Options) (s3TransportPolicy, error) {
 	if s3opt == nil {
 		return s3TransportPolicy{}, errors.New("s3 options are nil")
 	}
 
-	zapEdgePort, deprecatedAlias, err := s3opt.resolveZapEdgePort()
+	zapEdgePort, err := s3opt.resolveZapEdgePort()
 	if err != nil {
 		return s3TransportPolicy{}, err
 	}
@@ -112,7 +103,7 @@ func resolveS3TransportPolicy(s3opt *S3Options) (s3TransportPolicy, error) {
 		zapObjectPort = *s3opt.zapPort
 	}
 
-	requirePQ := envBoolDefaultTrue("HANZO_ZAP_REQUIRE_PQ")
+	requirePQ := envBoolDefaultTrue("ZAP_REQUIRE_PQ")
 	allowPlaintext := envBoolTrue("S3_ALLOW_PLAINTEXT_HTTP")
 	cryptoPolicy := zapserver.ResolveCryptoPolicy()
 	hasHTTPS := s3opt.tlsPrivateKey != nil && strings.TrimSpace(*s3opt.tlsPrivateKey) != ""
@@ -127,7 +118,7 @@ func resolveS3TransportPolicy(s3opt *S3Options) (s3TransportPolicy, error) {
 
 	if requirePQ && !allowPlaintext && zapEdgePort == 0 && zapObjectPort == 0 {
 		return s3TransportPolicy{}, errors.New(
-			"strict Pure-PQ is enabled by default (HANZO_ZAP_REQUIRE_PQ!=false) and requires -s3.zap-edge.port (or S3_ZAP_EDGE_PORT / S3_ZAP_API_PORT / HANZO_PQ_TLS_DIR) and/or -s3.zap.port to be configured; refusing to start with zero Pure-PQ ZAP listeners (set S3_ALLOW_PLAINTEXT_HTTP=true or HANZO_ZAP_REQUIRE_PQ=false to opt in to plaintext S3 HTTP)",
+			"strict Pure-PQ is enabled by default (ZAP_REQUIRE_PQ!=false) and requires -s3.zap-edge.port (or S3_ZAP_EDGE_PORT / ZAP_TLS_DIR) and/or -s3.zap.port to be configured; refusing to start with zero Pure-PQ ZAP listeners (set S3_ALLOW_PLAINTEXT_HTTP=true or ZAP_REQUIRE_PQ=false to opt in to plaintext S3 HTTP)",
 		)
 	}
 
@@ -150,7 +141,6 @@ func resolveS3TransportPolicy(s3opt *S3Options) (s3TransportPolicy, error) {
 	return s3TransportPolicy{
 		ZapEdgePort:        zapEdgePort,
 		ZapObjectPort:      zapObjectPort,
-		DeprecatedEnvAlias: deprecatedAlias,
 		RequirePQ:          requirePQ,
 		AllowPlaintextHTTP: allowPlaintext,
 		AllowHybridCrypto:  cryptoPolicy.AllowHybrid,
@@ -166,8 +156,7 @@ func resolveS3TransportPolicy(s3opt *S3Options) (s3TransportPolicy, error) {
 // Pure-PQ by default; hybrid/legacy require explicit opt-in; NIST P-256 is
 // banned unconditionally). It prefers grpc.s3 credentials in viper/security.toml
 // (sharing identity material with -s3.zap.port=18901) when configured, and
-// otherwise falls back to S3_ZAP_TLS_*, HANZO_ZAP_TLS_*, HANZO_PQ_TLS_DIR, and
-// /etc/hanzo/pq-zap-tls.
+// otherwise falls back to S3_ZAP_TLS_*, ZAP_TLS_DIR, and /etc/hanzo/pq-zap-tls.
 func resolveS3ZapEdgeTLS() (*tls.Config, error) {
 	policy := zapserver.ResolveCryptoPolicy()
 	v := util.GetViper()

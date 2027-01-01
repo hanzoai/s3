@@ -99,10 +99,10 @@ func init() {
 	m.raftResumeState = cmdMaster.Flag.Bool("resumeState", true, "resume previous state on start master server")
 	m.heartbeatInterval = cmdMaster.Flag.Duration("heartbeatInterval", 300*time.Millisecond, "heartbeat interval of master servers, and will be randomly multiplied by [1, 1.25)")
 	m.electionTimeout = cmdMaster.Flag.Duration("electionTimeout", 10*time.Second, "election timeout of master servers")
-	m.quasarEndpoints = cmdMaster.Flag.String("quasar.endpoints", "", "comma-separated hanzod Quasar Pure-PQ ZAP (zap+pq://...:9182) endpoints for zero-Raft HA master election and fencing (env: HANZO_QUASAR_ENDPOINTS)")
+	m.quasarEndpoints = cmdMaster.Flag.String("quasar.endpoints", "", "comma-separated Quasar Pure-PQ ZAP (zap+pq://<host>.zt:9999) endpoints for HA master election and fencing (env: HA_ENDPOINTS)")
 	m.quasarLeaseKey = cmdMaster.Flag.String("quasar.leaseKey", s3server.DefaultQuasarMasterLeaseKey, "Quasar Pure-PQ ZAP lease key for S3 master coordination")
 	m.quasarLeaseTTL = cmdMaster.Flag.Duration("quasar.leaseTTL", 15*time.Second, "Quasar master writer lease TTL")
-	m.quasarRequire = cmdMaster.Flag.Bool("quasar.require", false, "require Quasar HA coordinator; fail closed if -quasar.endpoints / HANZO_QUASAR_ENDPOINTS is empty (env: HANZO_HA_BACKEND=quasar)")
+	m.quasarRequire = cmdMaster.Flag.Bool("quasar.require", false, "require Quasar HA coordinator; fail closed if -quasar.endpoints / HA_ENDPOINTS is empty (env: HA_BACKEND=quasar)")
 	m.telemetryUrl = cmdMaster.Flag.String("telemetry.url", "", "telemetry server URL to send usage statistics")
 	m.telemetryEnabled = cmdMaster.Flag.Bool("telemetry", false, "enable telemetry reporting")
 	m.debug = cmdMaster.Flag.Bool("debug", false, "serves runtime profiling data via pprof on the port specified by -debug.port")
@@ -208,7 +208,7 @@ func startMaster(masterOption MasterOptions, masterWhiteList []string) {
 		glog.Fatalf("Master startup error: %v", e)
 	}
 
-	// Zero-Raft coordination: prefer hanzoai/ha Quasar Pure-PQ ZAP (:9182) when configured,
+	// Prefer hanzoai/ha Quasar Pure-PQ ZAP (:9999) when configured,
 	// then schain ZAP coordinator, otherwise in-process LocalCoordinator.
 	if len(qEndpoints) > 0 {
 		leaseKey := s3server.DefaultQuasarMasterLeaseKey
@@ -363,17 +363,13 @@ func schainEndpoint() string {
 	return strings.TrimSpace(util.GetViper().GetString("master.coordinator.schain_endpoint"))
 }
 
-// resolveHATokenFile returns the bearer token file path for hanzod `/v1/ha/leases`.
+// resolveHATokenFile returns the bearer token file path from HA_TOKEN_FILE.
 func resolveHATokenFile() string {
-	if v := strings.TrimSpace(os.Getenv("HA_TOKEN_FILE")); v != "" {
-		return v
-	}
-	return strings.TrimSpace(os.Getenv("HANZO_HA_TOKEN_FILE"))
+	return strings.TrimSpace(os.Getenv("HA_TOKEN_FILE"))
 }
 
-// resolveQuasarEndpoints returns configured hanzod Quasar endpoints from CLI
-// flag, Viper (master.coordinator.quasar_endpoints), or environment
-// (HA_ENDPOINTS, HANZO_HA_ENDPOINTS, HANZO_HA_URL, HANZO_QUASAR_ENDPOINTS, HANZO_HA_KINE_ENDPOINTS).
+// resolveQuasarEndpoints returns configured Quasar endpoints from CLI flag,
+// Viper (master.coordinator.quasar_endpoints), or HA_ENDPOINTS.
 func resolveQuasarEndpoints(flagVal *string) []string {
 	var raw string
 	if flagVal != nil && strings.TrimSpace(*flagVal) != "" {
@@ -381,14 +377,6 @@ func resolveQuasarEndpoints(flagVal *string) []string {
 	} else if v := strings.TrimSpace(util.GetViper().GetString("master.coordinator.quasar_endpoints")); v != "" {
 		raw = v
 	} else if env := strings.TrimSpace(os.Getenv("HA_ENDPOINTS")); env != "" {
-		raw = env
-	} else if env := strings.TrimSpace(os.Getenv("HANZO_HA_ENDPOINTS")); env != "" {
-		raw = env
-	} else if env := strings.TrimSpace(os.Getenv("HANZO_HA_URL")); env != "" {
-		raw = env
-	} else if env := strings.TrimSpace(os.Getenv("HANZO_QUASAR_ENDPOINTS")); env != "" {
-		raw = env
-	} else if env := strings.TrimSpace(os.Getenv("HANZO_HA_KINE_ENDPOINTS")); env != "" {
 		raw = env
 	}
 	if raw == "" {
@@ -404,8 +392,8 @@ func resolveQuasarEndpoints(flagVal *string) []string {
 }
 
 // requireQuasarCoordinator reports whether strict Quasar HA coordination is
-// required (no fallback to local/legacy coordination) via -quasar.require=true,
-// viper master.coordinator.quasar_require, or HANZO_HA_BACKEND=quasar.
+// required (no fallback to local coordination) via -quasar.require=true,
+// viper master.coordinator.quasar_require, or HA_BACKEND=quasar.
 func requireQuasarCoordinator(flagVal *bool) bool {
 	if flagVal != nil && *flagVal {
 		return true
@@ -413,15 +401,15 @@ func requireQuasarCoordinator(flagVal *bool) bool {
 	if util.GetViper().GetBool("master.coordinator.quasar_require") {
 		return true
 	}
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("HANZO_HA_BACKEND")), "quasar")
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("HA_BACKEND")), "quasar")
 }
 
 // validateQuasarConfig resolves Quasar endpoints and fails closed if Quasar HA
-// is required (HANZO_HA_BACKEND=quasar or -quasar.require=true) with no endpoints.
+// is required (HA_BACKEND=quasar or -quasar.require=true) with no endpoints.
 func validateQuasarConfig(flagEndpoints *string, flagRequire *bool) ([]string, error) {
 	eps := resolveQuasarEndpoints(flagEndpoints)
 	if len(eps) == 0 && requireQuasarCoordinator(flagRequire) {
-		return nil, fmt.Errorf("quasar HA required (HANZO_HA_BACKEND=quasar or -quasar.require=true) but no Quasar endpoints configured (-quasar.endpoints / HANZO_QUASAR_ENDPOINTS / HANZO_HA_KINE_ENDPOINTS); refusing to fall back to local/legacy coordination")
+		return nil, fmt.Errorf("quasar HA required (HA_BACKEND=quasar or -quasar.require=true) but no Quasar endpoints configured (-quasar.endpoints / HA_ENDPOINTS); refusing to fall back to local coordination")
 	}
 	return eps, nil
 }

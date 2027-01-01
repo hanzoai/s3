@@ -49,10 +49,10 @@ func tlsBundleExists(dir string) bool {
 }
 
 // DefaultPQTLSBundleDir returns the Pure-PQ mTLS 1.3 bundle directory used
-// when security.toml does not set explicit cert/key/CA paths: HANZO_PQ_TLS_DIR
+// when security.toml does not set explicit cert/key/CA paths: ZAP_TLS_DIR
 // when non-empty, otherwise DefaultPQTLSPath (/etc/hanzo/pq-zap-tls).
 func DefaultPQTLSBundleDir() string {
-	if dir := strings.TrimSpace(os.Getenv("HANZO_PQ_TLS_DIR")); dir != "" {
+	if dir := strings.TrimSpace(os.Getenv("ZAP_TLS_DIR")); dir != "" {
 		return dir
 	}
 	return defaultPQTLSPath
@@ -249,7 +249,7 @@ func applyCommonNameVerification(cfg *tls.Config, config *util.ViperProxy, compo
 // MustPQServerTLSConfig unconditionally returns a strict Pure-PQ mTLS 1.3
 // server *tls.Config (MLKEM1024 + ML-DSA-65 leaf + ML-DSA-65/87 CA +
 // RequireAndVerifyClientCert). When <component>.cert/.key and grpc.ca are all
-// unset, it falls back to HANZO_PQ_TLS_DIR (when set) or the canonical fleet
+// unset, it falls back to ZAP_TLS_DIR (when set) or the canonical fleet
 // bundle at /etc/hanzo/pq-zap-tls/ ({ca.crt,tls.crt,tls.key}) if present on
 // disk. Fails closed with transport.ErrPurePQRequired if certs/CA are missing,
 // unreadable, or non-ML-DSA-65.
@@ -289,10 +289,10 @@ func mustPQServerTLSConfig(config *util.ViperProxy, component, defaultDir string
 // MustPQClientTLSConfig unconditionally returns a strict Pure-PQ mTLS 1.3
 // client *tls.Config (MLKEM1024 + ML-DSA-65 leaf + ML-DSA-65/87 CA). When
 // <component>.cert/.key and grpc.ca are all unset, it falls back to
-// HANZO_PQ_TLS_DIR (when set) or the canonical fleet bundle at
+// ZAP_TLS_DIR (when set) or the canonical fleet bundle at
 // /etc/hanzo/pq-zap-tls/{ca.crt,tls.crt,tls.key} if present on disk (defaulting
 // ServerName to hanzo-pq-zap.internal unless overridden via grpc.server_name or
-// HANZO_ZAP_TLS_SERVER_NAME). Fails closed with transport.ErrPurePQRequired if
+// ZAP_TLS_SERVER_NAME). Fails closed with transport.ErrPurePQRequired if
 // certs/CA are missing, unreadable, or non-ML-DSA-65.
 func MustPQClientTLSConfig(config *util.ViperProxy, component string) (*tls.Config, error) {
 	return mustPQClientTLSConfig(config, component, DefaultPQTLSBundleDir())
@@ -327,7 +327,7 @@ func mustPQClientTLSConfig(config *util.ViperProxy, component, defaultDir string
 	}
 	if sn := strings.TrimSpace(config.GetString("grpc.server_name")); sn != "" {
 		cfg.ServerName = sn
-	} else if sn := strings.TrimSpace(os.Getenv("HANZO_ZAP_TLS_SERVER_NAME")); sn != "" {
+	} else if sn := strings.TrimSpace(os.Getenv("ZAP_TLS_SERVER_NAME")); sn != "" {
 		cfg.ServerName = sn
 	} else if autoLoaded {
 		cfg.ServerName = DefaultPQTLSServerName

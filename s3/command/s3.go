@@ -95,7 +95,7 @@ func init() {
 	s3StandaloneOptions.portGrpc = cmdS3.Flag.Int("port.zap", 0, "s3 server internal ZAP listen port")
 	s3StandaloneOptions.portIceberg = cmdS3.Flag.Int("port.iceberg", 8181, "Iceberg REST Catalog server listen port (0 to disable)")
 	s3StandaloneOptions.zapPort = cmdS3.Flag.Int("zap.port", 0, "native ZAP service-mesh listen port for in-cloud callers (0 disables; external S3 clients use the HTTPS S3 API)")
-	s3StandaloneOptions.zapEdgePort = cmdS3.Flag.Int("zap-edge.port", 0, "Pure-PQ mTLS 1.3 native binary ZAP API listen port wrapping the S3 API router (0 auto-defaults to 18902 when HANZO_PQ_TLS_DIR certs exist; env: S3_ZAP_EDGE_PORT / S3_ZAP_API_PORT)")
+	s3StandaloneOptions.zapEdgePort = cmdS3.Flag.Int("zap-edge.port", 0, "Pure-PQ mTLS 1.3 native binary ZAP API listen port wrapping the S3 API router (0 auto-defaults to 18902 when ZAP_TLS_DIR certs exist; env: S3_ZAP_EDGE_PORT)")
 	s3StandaloneOptions.domainName = cmdS3.Flag.String("domainName", "", "suffix of the host name in comma separated list, {bucket}.{domainName}")
 	s3StandaloneOptions.allowedOrigins = cmdS3.Flag.String("allowedOrigins", "*", "comma separated list of allowed origins")
 	s3StandaloneOptions.dataCenter = cmdS3.Flag.String("dataCenter", "", "prefer to read and write to volumes in this data center")
@@ -422,9 +422,6 @@ func (s3opt *S3Options) startS3Server() bool {
 	var zapEdgeSrv *zapserver.Server
 	if transportPolicy.ZapEdgePort > 0 {
 		var err error
-		if transportPolicy.DeprecatedEnvAlias != "" {
-			glog.Warningf("S3 env %s is deprecated; use S3_ZAP_EDGE_PORT (or S3_ZAP_API_PORT) instead", transportPolicy.DeprecatedEnvAlias)
-		}
 		zapEdgeSrv, err = startS3ZapEdgeServer(*s3opt.bindIp, transportPolicy.ZapEdgePort, router)
 		if err != nil {
 			glog.Fatalf("S3 Pure-PQ native binary ZAP server on %s:%d failed to start: %v", *s3opt.bindIp, transportPolicy.ZapEdgePort, err)
@@ -649,7 +646,7 @@ func (s3opt *S3Options) startS3Server() bool {
 			glog.Fatalf("S3 API Server Fail to serve: %v", err)
 		}
 	} else if transportPolicy.RequirePQ {
-		glog.V(0).Infof("Strict Pure-PQ default active (HANZO_ZAP_REQUIRE_PQ!=false): plaintext S3 HTTP listener on port %d disabled (set S3_ALLOW_PLAINTEXT_HTTP=true or HANZO_ZAP_REQUIRE_PQ=false to opt in); S3 API is served exclusively over Pure-PQ native binary ZAP API (port %d) and native binary ZAP object service (port %d)",
+		glog.V(0).Infof("Strict Pure-PQ default active (ZAP_REQUIRE_PQ!=false): plaintext S3 HTTP listener on port %d disabled (set S3_ALLOW_PLAINTEXT_HTTP=true or ZAP_REQUIRE_PQ=false to opt in); S3 API is served exclusively over Pure-PQ native binary ZAP API (port %d) and native binary ZAP object service (port %d)",
 			*s3opt.port, transportPolicy.ZapEdgePort, transportPolicy.ZapObjectPort)
 		if s3opt.shutdownCtx != nil {
 			<-s3opt.shutdownCtx.Done()

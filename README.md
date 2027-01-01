@@ -104,9 +104,9 @@ Canonical Pure-PQ ZAP ports and flags (replacing legacy `-*.port.grpc` flags):
 | Listener / Flag | Env / Default | Protocol |
 | --- | --- | --- |
 | `-port.zap` (and `-master.port.zap`, `-volume.port.zap`, `-filer.port.zap`, `-s3.port.zap`, `-admin.port.zap`) | component-specific | Internal Pure-PQ binary ZAP RPC (zero gRPC) |
-| `-s3.zap-edge.port` | `S3_ZAP_EDGE_PORT` / `:18902` (auto-enabled when `HANZO_PQ_TLS_DIR` certs exist) | Pure Native Binary PQ ZAP S3 API (`0x82`/`0x83`/`0x84`, streaming >64 KiB) |
+| `-s3.zap-edge.port` | `S3_ZAP_EDGE_PORT` / `:18902` (auto-enabled when `ZAP_TLS_DIR` certs exist) | Pure Native Binary PQ ZAP S3 API (`0x82`/`0x83`/`0x84`, streaming >64 KiB) |
 | `:18901` | `zap+pq://s3.zt:18901` | Pure-PQ native binary ZAP object/filer service |
-| Quasar coordination | `:9182` | Native Quasar consensus over Pure-PQ ZAP (zero `etcd`/`kine`) |
+| Quasar coordination | `<host>.zt:9999` | Native Quasar consensus over Pure-PQ ZAP |
 
 Strict Pure-PQ is the default: plaintext S3 HTTP (`:9000` / `:8333`) is disabled unless
 explicitly opted in via `S3_ALLOW_PLAINTEXT_HTTP=true`. Clients inside the mesh address
@@ -176,4 +176,4 @@ Apache-2.0 — see [LICENSE](LICENSE).
 
 ## Hanzo HA & Quasar Consensus architecture
 
-Production requires a coordinated master peer group, redundant filers and gateways, durable metadata and replicated volumes across failure domains. Hanzo HA (`hanzoai/ha`, backed by native Quasar consensus from `lux.network/consensus/protocol/quasar` over Pure-PQ binary ZAP on `:9182`, zero `etcd`/`kine`) coordinates placement and lifecycle; Rendezvous hashing in `hanzoai/ha` is for placement preferences only while Quasar consensus provides fenced ownership over the `.zt` mesh (`hanzo-dns` + RNS discovery). Hanzo Ingress (`hanzoai/ingress`) handles L4/L7 routing. Delegate internal roles to native S3 elections explicitly and do not impose one global object writer. Qualify object and metadata recovery and partition behavior. See [HIP-0125](https://git.hanzo.ai/hanzoai/hips/src/branch/main/HIPs/hip-0125-consensus-plugin-placement-platform.md). This is the target integration contract, not a claim of shipped implementation.
+Production requires a coordinated master peer group, redundant filers and gateways, durable metadata and replicated volumes across failure domains. Hanzo HA (`hanzoai/ha`, backed by native Quasar consensus from `lux.network/consensus/protocol/quasar` over Pure-PQ binary ZAP on `<host>.zt:9999`) coordinates placement and lifecycle; Rendezvous hashing in `hanzoai/ha` is for placement preferences only while Quasar consensus provides fenced ownership over the `.zt` mesh (`hanzo-dns` + RNS discovery). Hanzo Ingress (`hanzoai/ingress`) handles L4/L7 routing. Delegate internal roles to native S3 elections explicitly and do not impose one global object writer. Qualify object and metadata recovery and partition behavior. See [HIP-0125](https://git.hanzo.ai/hanzoai/hips/src/branch/main/HIPs/hip-0125-consensus-plugin-placement-platform.md). This is the target integration contract, not a claim of shipped implementation.

@@ -76,22 +76,21 @@ func TestCheckPeersAllowEvenWithQuasar(t *testing.T) {
 }
 
 func TestResolveQuasarEndpoints(t *testing.T) {
-	t.Setenv("HANZO_QUASAR_ENDPOINTS", "10.0.0.19:2379, 10.0.0.235:2379")
+	t.Setenv("HA_ENDPOINTS", "dgx.zt:9999, evo.zt:9999")
 	eps := resolveQuasarEndpoints(nil)
-	if len(eps) != 2 || eps[0] != "10.0.0.19:2379" || eps[1] != "10.0.0.235:2379" {
+	if len(eps) != 2 || eps[0] != "dgx.zt:9999" || eps[1] != "evo.zt:9999" {
 		t.Fatalf("unexpected env endpoints: %+v", eps)
 	}
-	flagVal := "127.0.0.1:2379"
+	flagVal := "dgx.zt"
 	epsFlag := resolveQuasarEndpoints(&flagVal)
-	if len(epsFlag) != 1 || epsFlag[0] != "127.0.0.1:2379" {
+	if len(epsFlag) != 1 || epsFlag[0] != "dgx.zt" {
 		t.Fatalf("unexpected flag endpoints: %+v", epsFlag)
 	}
 }
 
 func TestValidateQuasarConfig_FailClosed(t *testing.T) {
-	t.Setenv("HANZO_QUASAR_ENDPOINTS", "")
-	t.Setenv("HANZO_HA_KINE_ENDPOINTS", "")
-	t.Setenv("HANZO_HA_BACKEND", "")
+	t.Setenv("HA_ENDPOINTS", "")
+	t.Setenv("HA_BACKEND", "")
 
 	// Default (not required): empty endpoints allowed.
 	eps, err := validateQuasarConfig(nil, nil)
@@ -99,24 +98,24 @@ func TestValidateQuasarConfig_FailClosed(t *testing.T) {
 		t.Fatalf("validateQuasarConfig(default) = (%+v, %v), want ([], nil)", eps, err)
 	}
 
-	// HANZO_HA_BACKEND=quasar with empty endpoints: MUST fail closed.
-	t.Setenv("HANZO_HA_BACKEND", "quasar")
+	// HA_BACKEND=quasar with empty endpoints: MUST fail closed.
+	t.Setenv("HA_BACKEND", "quasar")
 	if _, err := validateQuasarConfig(nil, nil); err == nil {
-		t.Fatal("expected validateQuasarConfig to fail closed when HANZO_HA_BACKEND=quasar and endpoints are empty")
+		t.Fatal("expected validateQuasarConfig to fail closed when HA_BACKEND=quasar and endpoints are empty")
 	}
 
 	// -quasar.require=true with empty endpoints: MUST fail closed.
-	t.Setenv("HANZO_HA_BACKEND", "")
+	t.Setenv("HA_BACKEND", "")
 	reqTrue := true
 	if _, err := validateQuasarConfig(nil, &reqTrue); err == nil {
 		t.Fatal("expected validateQuasarConfig to fail closed when -quasar.require=true and endpoints are empty")
 	}
 
 	// Required + endpoints configured: succeeds.
-	t.Setenv("HANZO_HA_BACKEND", "quasar")
-	t.Setenv("HANZO_QUASAR_ENDPOINTS", "127.0.0.1:2379")
+	t.Setenv("HA_BACKEND", "quasar")
+	t.Setenv("HA_ENDPOINTS", "dgx.zt:9999")
 	eps, err = validateQuasarConfig(nil, &reqTrue)
-	if err != nil || len(eps) != 1 || eps[0] != "127.0.0.1:2379" {
-		t.Fatalf("validateQuasarConfig(required+endpoints) = (%+v, %v), want ([127.0.0.1:2379], nil)", eps, err)
+	if err != nil || len(eps) != 1 || eps[0] != "dgx.zt:9999" {
+		t.Fatalf("validateQuasarConfig(required+endpoints) = (%+v, %v), want ([dgx.zt:9999], nil)", eps, err)
 	}
 }

@@ -229,8 +229,8 @@ func (c *nativeZapClient) do(t *testing.T, method, uri string, headers map[strin
 func TestS3ApiServer_PurePQ_NativeZAP_EndToEnd(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
-	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "")
-	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
+	t.Setenv("ALLOW_HYBRID_CRYPTO", "")
+	t.Setenv("ALLOW_LEGACY_CRYPTO", "")
 	if util_http.GetGlobalHttpClient() == nil {
 		util_http.InitGlobalHttpClient()
 	}

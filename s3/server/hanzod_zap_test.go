@@ -163,16 +163,16 @@ func TestHanzodNormalizeS3ZAPEndpoint(t *testing.T) {
 		raw  string
 		want string
 	}{
+		{"dgx.zt", "dgx.zt:9999"},
 		{"zap://dgx.zt", "dgx.zt:9999"},
 		{"zap+pq://dgx.zt", "dgx.zt:9999"},
 		{"zap+purepq://dgx.zt", "dgx.zt:9999"},
 		{"zap://dgx.zt/v1/ha", "dgx.zt:9999"},
 		{"zap://[::1]", "[::1]:9999"},
-		{"zap://dgx.zt:9182", "dgx.zt:9182"},
-		{"zap+pq://dgx.zt:9182", "dgx.zt:9182"},
+		{"zap+pq://dgx.zt:9999", "dgx.zt:9999"},
 		{"zap://dgx.zt:18901", "dgx.zt:18901"},
 		{"zap://dgx.zt:9999", "dgx.zt:9999"},
-		{"zap://[::1]:9182", "[::1]:9182"},
+		{"zap://[::1]:9999", "[::1]:9999"},
 	}
 	for _, tc := range cases {
 		if !IsHanzodEndpoint(tc.raw) {
@@ -185,14 +185,17 @@ func TestHanzodNormalizeS3ZAPEndpoint(t *testing.T) {
 	if !IsHanzodEndpoint("dgx.zt:9999") {
 		t.Fatal("expected bare :9999 to be recognized as HanzodEndpoint")
 	}
+	if IsHanzodEndpoint("10.0.0.19:8080") {
+		t.Fatal("expected non-9999 bare host:port not to be recognized as HanzodEndpoint")
+	}
 }
 
 func TestHanzodStorePurePQZAP(t *testing.T) {
-	if !IsHanzodEndpoint("zap+pq://10.0.0.19:9182") {
+	if !IsHanzodEndpoint("zap+pq://dgx.zt:9999") {
 		t.Fatal("expected zap+pq:// to be recognized as HanzodEndpoint")
 	}
-	if !IsHanzodEndpoint("10.0.0.19:9182") {
-		t.Fatal("expected :9182 to be recognized as HanzodEndpoint")
+	if !IsHanzodEndpoint("dgx.zt") {
+		t.Fatal("expected bare .zt host to be recognized as HanzodEndpoint")
 	}
 
 	pki := mintServerTestMLDSA65PKI(t, "hanzo-pq-zap.internal")

@@ -31,7 +31,7 @@ import (
 
 const (
 	// DefaultQuasarMasterLeaseKey is the canonical key used for S3 master
-	// single-writer lease election over shared hanzod Quasar Pure-PQ ZAP (:9182),
+	// single-writer lease election over shared Quasar Pure-PQ ZAP (:9999),
 	// matching adapters.DataPlaneByName("s3").LeaseKey.
 	DefaultQuasarMasterLeaseKey = "/hanzo/ha/s3/master"
 	defaultQuasarLeaseTTL       = 15 * time.Second
@@ -103,20 +103,20 @@ func validateMLDSATLSCert(cert tls.Certificate) error {
 
 // LoadKinePQTLSConfigFromEnv unconditionally builds a strict Pure-PQ mTLS 1.3
 // *tls.Config (MLKEM1024 + ML-DSA-65 leaf / ML-DSA-65/87 CA) for Quasar HA
-// connections. When HANZO_HA_TLS_{CERT,KEY,CA} are all unset, it falls back to
-// HANZO_PQ_TLS_DIR (when set) or the canonical fleet bundle at
+// connections. When HA_TLS_{CERT,KEY,CA} are all unset, it falls back to
+// ZAP_TLS_DIR (when set) or the canonical fleet bundle at
 // /etc/hanzo/pq-zap-tls/{ca.crt,tls.crt,tls.key} when present on disk
 // (defaulting ServerName to hanzo-pq-zap.internal unless overridden via
-// HANZO_ZAP_TLS_SERVER_NAME). Fails closed if TLS materials are missing or
+// ZAP_TLS_SERVER_NAME). Fails closed if TLS materials are missing or
 // non-ML-DSA-65.
 func LoadKinePQTLSConfigFromEnv() (*tls.Config, bool, error) {
 	return loadKinePQTLSConfigFromEnv(pb.DefaultPQTLSBundleDir())
 }
 
 func loadKinePQTLSConfigFromEnv(defaultDir string) (*tls.Config, bool, error) {
-	certFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CERT"))
-	keyFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_KEY"))
-	caFile := strings.TrimSpace(os.Getenv("HANZO_HA_TLS_CA"))
+	certFile := strings.TrimSpace(os.Getenv("HA_TLS_CERT"))
+	keyFile := strings.TrimSpace(os.Getenv("HA_TLS_KEY"))
+	caFile := strings.TrimSpace(os.Getenv("HA_TLS_CA"))
 	autoLoaded := false
 
 	if certFile == "" && keyFile == "" && caFile == "" {
@@ -127,7 +127,7 @@ func loadKinePQTLSConfigFromEnv(defaultDir string) (*tls.Config, bool, error) {
 		}
 	}
 	if (certFile == "") != (keyFile == "") {
-		return nil, true, fmt.Errorf("quasar kine TLS: HANZO_HA_TLS_CERT and HANZO_HA_TLS_KEY must both be set")
+		return nil, true, fmt.Errorf("quasar kine TLS: HA_TLS_CERT and HA_TLS_KEY must both be set")
 	}
 
 	cfg := &tls.Config{
@@ -177,7 +177,7 @@ func loadKinePQTLSConfigFromEnv(defaultDir string) (*tls.Config, bool, error) {
 		}
 		cfg.RootCAs = pool
 	}
-	if sn := strings.TrimSpace(os.Getenv("HANZO_ZAP_TLS_SERVER_NAME")); sn != "" {
+	if sn := strings.TrimSpace(os.Getenv("ZAP_TLS_SERVER_NAME")); sn != "" {
 		cfg.ServerName = sn
 	} else if autoLoaded {
 		cfg.ServerName = pb.DefaultPQTLSServerName
@@ -571,9 +571,9 @@ type QuasarCoordinatorConfig struct {
 	Now             func() time.Time
 }
 
-// QuasarCoordinator replaces HashiCorp Raft and advisory lowest-address pinning
-// with linearizable, monotonically epoch-fenced master election and shared
-// allocation history backed by hanzoai/ha over shared hanzod Quasar Pure-PQ ZAP (:9182).
+// QuasarCoordinator provides linearizable, monotonically epoch-fenced master
+// election and shared allocation history backed by hanzoai/ha over shared
+// Quasar Pure-PQ ZAP (:9999).
 type QuasarCoordinator struct {
 	topo          *topology.Topology
 	store         lease.Store
@@ -717,7 +717,7 @@ func NewQuasarCoordinator(cfg QuasarCoordinatorConfig) (*QuasarCoordinator, erro
 			ownsState = true
 		}
 	} else {
-		return nil, fmt.Errorf("quasar coordinator: either Store or Endpoints (Pure-PQ ZAP :9182) is required")
+		return nil, fmt.Errorf("quasar coordinator: either Store or Endpoints (Pure-PQ ZAP :9999) is required")
 	}
 
 	selfMember := ha.Member{ID: string(cfg.Self), Addr: string(cfg.Self)}

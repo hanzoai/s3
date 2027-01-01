@@ -348,8 +348,8 @@ func (c *testClient) do(t *testing.T, req OpRequest) (resp OpResponse, body []by
 }
 
 func TestNativeBinaryPQZAP_HealthzAndPersistentReuse(t *testing.T) {
-	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "")
-	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
+	t.Setenv("ALLOW_HYBRID_CRYPTO", "")
+	t.Setenv("ALLOW_LEGACY_CRYPTO", "")
 
 	pki := makeMLDSA65PKI(t)
 	mux := http.NewServeMux()
@@ -455,8 +455,8 @@ func TestNativeBinaryPQZAP_HealthzAndPersistentReuse(t *testing.T) {
 }
 
 func TestNativeBinaryPQZAP_StreamingLargeResponseAndFlush(t *testing.T) {
-	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "")
-	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
+	t.Setenv("ALLOW_HYBRID_CRYPTO", "")
+	t.Setenv("ALLOW_LEGACY_CRYPTO", "")
 
 	pki := makeMLDSA65PKI(t)
 	bigPayload := make([]byte, 256<<10+777)
@@ -525,8 +525,8 @@ func TestNativeBinaryPQZAP_StreamingLargeResponseAndFlush(t *testing.T) {
 }
 
 func TestNativeBinaryPQZAP_FailClosedRejectsClassicalP256UnauthAndPlaintext(t *testing.T) {
-	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "")
-	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
+	t.Setenv("ALLOW_HYBRID_CRYPTO", "")
+	t.Setenv("ALLOW_LEGACY_CRYPTO", "")
 
 	pki := makeMLDSA65PKI(t)
 	untrustedPKI := makeMLDSA65PKI(t)
@@ -654,8 +654,8 @@ func TestNativeBinaryPQZAP_FailClosedRejectsClassicalP256UnauthAndPlaintext(t *t
 }
 
 func TestNativeBinaryPQZAP_P256BannedEvenWithLegacyOptIn(t *testing.T) {
-	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "true")
-	t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "true")
+	t.Setenv("ALLOW_LEGACY_CRYPTO", "true")
+	t.Setenv("ALLOW_HYBRID_CRYPTO", "true")
 
 	p256PKI := makeECDSAPKI(t, elliptic.P256())
 	if _, err := LoadServerTLS(p256PKI.srvCert, p256PKI.srvKey, p256PKI.caFile); !errors.Is(err, ErrP256Banned) {
@@ -679,7 +679,7 @@ func TestNativeBinaryPQZAP_P256BannedEvenWithLegacyOptIn(t *testing.T) {
 	}
 	defer func() { _ = srv.Close() }()
 
-	// P-256 curve MUST STILL FAIL even under HANZO_ALLOW_LEGACY_CRYPTO=true.
+	// P-256 curve MUST STILL FAIL even under ALLOW_LEGACY_CRYPTO=true.
 	c, derr := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", srv.Addr().String(), &tls.Config{
 		Certificates:     []tls.Certificate{edPKI.cliCert},
 		RootCAs:          edPKI.caPool,
@@ -694,7 +694,7 @@ func TestNativeBinaryPQZAP_P256BannedEvenWithLegacyOptIn(t *testing.T) {
 		n, rerr := c.Read(buf)
 		_ = c.Close()
 		if rerr == nil && n > 0 {
-			t.Fatalf("P-256 curve must stay banned even with HANZO_ALLOW_LEGACY_CRYPTO=true")
+			t.Fatalf("P-256 curve must stay banned even with ALLOW_LEGACY_CRYPTO=true")
 		}
 	}
 
@@ -719,8 +719,7 @@ func TestNativeBinaryPQZAP_HanzoPQTlsDirAndGracefulShutdown(t *testing.T) {
 
 	for _, k := range []string{
 		"S3_ZAP_TLS_CERT", "S3_ZAP_TLS_KEY", "S3_ZAP_TLS_CA",
-		"HANZO_ZAP_TLS_CERT", "HANZO_ZAP_TLS_KEY", "HANZO_ZAP_TLS_CA",
-		"HANZO_PQ_TLS_DIR", "HANZO_ALLOW_HYBRID_CRYPTO", "HANZO_ALLOW_LEGACY_CRYPTO",
+		"ZAP_TLS_DIR", "ALLOW_HYBRID_CRYPTO", "ALLOW_LEGACY_CRYPTO",
 	} {
 		t.Setenv(k, "")
 	}
@@ -733,9 +732,9 @@ func TestNativeBinaryPQZAP_HanzoPQTlsDirAndGracefulShutdown(t *testing.T) {
 	}
 
 	pki := makeMLDSA65PKI(t)
-	t.Setenv("HANZO_PQ_TLS_DIR", pki.dir)
+	t.Setenv("ZAP_TLS_DIR", pki.dir)
 	if !HasPQTLSBundle() {
-		t.Fatal("HasPQTLSBundle() = false with staged HANZO_PQ_TLS_DIR, want true")
+		t.Fatal("HasPQTLSBundle() = false with staged ZAP_TLS_DIR, want true")
 	}
 
 	entered := make(chan struct{})
@@ -752,7 +751,7 @@ func TestNativeBinaryPQZAP_HanzoPQTlsDirAndGracefulShutdown(t *testing.T) {
 		}),
 	})
 	if err != nil {
-		t.Fatalf("Listen(HANZO_PQ_TLS_DIR): %v", err)
+		t.Fatalf("Listen(ZAP_TLS_DIR): %v", err)
 	}
 
 	cliTLS := transport.PurePQTLSConfig(&tls.Config{

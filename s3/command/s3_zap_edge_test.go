@@ -39,14 +39,12 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 	clearEnv := func(t *testing.T) {
 		t.Helper()
 		hasPQTLSBundleFn = func() bool { return false }
-		t.Setenv("HANZO_ZAP_REQUIRE_PQ", "")
+		t.Setenv("ZAP_REQUIRE_PQ", "")
 		t.Setenv("S3_ALLOW_PLAINTEXT_HTTP", "")
 		t.Setenv("S3_ZAP_EDGE_PORT", "")
-		t.Setenv("S3_ZAP_API_PORT", "")
-		t.Setenv("S3_ZAP_HTTP_PORT", "")
-		t.Setenv("HANZO_PQ_TLS_DIR", "")
-		t.Setenv("HANZO_ALLOW_HYBRID_CRYPTO", "")
-		t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
+		t.Setenv("ZAP_TLS_DIR", "")
+		t.Setenv("ALLOW_HYBRID_CRYPTO", "")
+		t.Setenv("ALLOW_LEGACY_CRYPTO", "")
 	}
 
 	t.Run("default_unset_env_is_strict_pure_pq_and_fails_closed_without_zap_ports", func(t *testing.T) {
@@ -59,16 +57,16 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 			tlsPrivateKey: strPtr(""),
 		}
 		_, err := resolveS3TransportPolicy(opts)
-		if err == nil || !strings.Contains(err.Error(), "HANZO_ZAP_REQUIRE_PQ") {
+		if err == nil || !strings.Contains(err.Error(), "ZAP_REQUIRE_PQ") {
 			t.Fatalf("expected fail-closed Strict Pure-PQ default error when unset env and zero ZAP ports, got %v", err)
 		}
 	})
 
-	t.Run("defaults_to_18902_when_HANZO_PQ_TLS_DIR_certs_exist", func(t *testing.T) {
+	t.Run("defaults_to_18902_when_ZAP_TLS_DIR_certs_exist", func(t *testing.T) {
 		clearEnv(t)
 		dir, _, _, _, _, _ := makeCommandMLDSA65PKI(t)
 		hasPQTLSBundleFn = zapserver.HasPQTLSBundle
-		t.Setenv("HANZO_PQ_TLS_DIR", dir)
+		t.Setenv("ZAP_TLS_DIR", dir)
 		opts := &S3Options{
 			port:          intPtr(9000),
 			portHttps:     intPtr(0),
@@ -88,9 +86,8 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("env_precedence_S3_ZAP_EDGE_PORT_API_PORT_and_deprecated_HTTP_PORT", func(t *testing.T) {
+	t.Run("env_precedence_S3_ZAP_EDGE_PORT_and_cli_flag", func(t *testing.T) {
 		clearEnv(t)
-		t.Setenv("S3_ZAP_HTTP_PORT", "18902")
 		opts := &S3Options{
 			port:          intPtr(9000),
 			portHttps:     intPtr(0),
@@ -98,35 +95,17 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 			zapEdgePort:   intPtr(0),
 			tlsPrivateKey: strPtr(""),
 		}
-		p, err := resolveS3TransportPolicy(opts)
-		if err != nil {
-			t.Fatalf("deprecated alias error: %v", err)
-		}
-		if p.ZapEdgePort != 18902 || p.DeprecatedEnvAlias != "S3_ZAP_HTTP_PORT" {
-			t.Fatalf("expected deprecated alias S3_ZAP_HTTP_PORT -> 18902, got %+v", p)
-		}
 
-		// S3_ZAP_API_PORT takes precedence over deprecated S3_ZAP_HTTP_PORT.
-		t.Setenv("S3_ZAP_API_PORT", "18903")
-		p, err = resolveS3TransportPolicy(opts)
-		if err != nil {
-			t.Fatalf("S3_ZAP_API_PORT error: %v", err)
-		}
-		if p.ZapEdgePort != 18903 || p.DeprecatedEnvAlias != "" {
-			t.Fatalf("expected S3_ZAP_API_PORT=18903, got %+v", p)
-		}
-
-		// S3_ZAP_EDGE_PORT takes precedence over S3_ZAP_API_PORT.
 		t.Setenv("S3_ZAP_EDGE_PORT", "18904")
-		p, err = resolveS3TransportPolicy(opts)
+		p, err := resolveS3TransportPolicy(opts)
 		if err != nil {
 			t.Fatalf("S3_ZAP_EDGE_PORT error: %v", err)
 		}
-		if p.ZapEdgePort != 18904 || p.DeprecatedEnvAlias != "" {
+		if p.ZapEdgePort != 18904 {
 			t.Fatalf("expected S3_ZAP_EDGE_PORT=18904, got %+v", p)
 		}
 
-		// Explicit CLI flag overrides all env vars.
+		// Explicit CLI flag overrides env var.
 		opts.zapEdgePort = intPtr(18905)
 		p, err = resolveS3TransportPolicy(opts)
 		if err != nil {
@@ -171,9 +150,9 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("opt_in_HANZO_ZAP_REQUIRE_PQ_false_enables_plaintext_http", func(t *testing.T) {
+	t.Run("opt_in_ZAP_REQUIRE_PQ_false_enables_plaintext_http", func(t *testing.T) {
 		clearEnv(t)
-		t.Setenv("HANZO_ZAP_REQUIRE_PQ", "false")
+		t.Setenv("ZAP_REQUIRE_PQ", "false")
 		opts := &S3Options{
 			port:          intPtr(9000),
 			portHttps:     intPtr(0),
@@ -186,7 +165,7 @@ func TestResolveS3TransportPolicy(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if p.RequirePQ || !p.StartPlaintextHTTP || !p.NeedMainPortListen || p.ZapEdgePort != 0 {
-			t.Fatalf("expected plaintext HTTP enabled under HANZO_ZAP_REQUIRE_PQ=false, got %+v", p)
+			t.Fatalf("expected plaintext HTTP enabled under ZAP_REQUIRE_PQ=false, got %+v", p)
 		}
 	})
 
@@ -290,8 +269,7 @@ func TestStartS3ZapEdgeServer_NativePQHealthzAndFailClosed(t *testing.T) {
 	setViper("", "", "")
 	for _, k := range []string{
 		"S3_ZAP_TLS_CERT", "S3_ZAP_TLS_KEY", "S3_ZAP_TLS_CA",
-		"HANZO_ZAP_TLS_CERT", "HANZO_ZAP_TLS_KEY", "HANZO_ZAP_TLS_CA",
-		"HANZO_PQ_TLS_DIR", "HANZO_ALLOW_HYBRID_CRYPTO", "HANZO_ALLOW_LEGACY_CRYPTO",
+		"ZAP_TLS_DIR", "ALLOW_HYBRID_CRYPTO", "ALLOW_LEGACY_CRYPTO",
 	} {
 		t.Setenv(k, "")
 	}
@@ -299,8 +277,8 @@ func TestStartS3ZapEdgeServer_NativePQHealthzAndFailClosed(t *testing.T) {
 		t.Fatalf("startS3ZapEdgeServer(no certs) = %v, want ErrPurePQRequired", err)
 	}
 
-	// 2. Load from HANZO_PQ_TLS_DIR and complete native binary PQ ZAP /healthz -> Status=200.
-	t.Setenv("HANZO_PQ_TLS_DIR", dir)
+	// 2. Load from ZAP_TLS_DIR and complete native binary PQ ZAP /healthz -> Status=200.
+	t.Setenv("ZAP_TLS_DIR", dir)
 	srv, err := startS3ZapEdgeServer("127.0.0.1", 0, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
 			w.WriteHeader(http.StatusOK)
@@ -310,7 +288,7 @@ func TestStartS3ZapEdgeServer_NativePQHealthzAndFailClosed(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	if err != nil {
-		t.Fatalf("startS3ZapEdgeServer(HANZO_PQ_TLS_DIR): %v", err)
+		t.Fatalf("startS3ZapEdgeServer(ZAP_TLS_DIR): %v", err)
 	}
 	defer func() { _ = srv.Close() }()
 
@@ -345,9 +323,9 @@ func TestStartS3ZapEdgeServer_NativePQHealthzAndFailClosed(t *testing.T) {
 		t.Fatalf("OpResponse = (status=%d payload=%q), want (200, \"healthy\")", opResp.Status, string(opResp.Payload))
 	}
 
-	// 3. Reject P-256 certs even when HANZO_ALLOW_LEGACY_CRYPTO=true.
-	t.Setenv("HANZO_PQ_TLS_DIR", "")
-	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "true")
+	// 3. Reject P-256 certs even when ALLOW_LEGACY_CRYPTO=true.
+	t.Setenv("ZAP_TLS_DIR", "")
+	t.Setenv("ALLOW_LEGACY_CRYPTO", "true")
 	p256Key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	p256Tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(99),
@@ -373,7 +351,7 @@ func TestStartS3ZapEdgeServer_NativePQHealthzAndFailClosed(t *testing.T) {
 	}
 
 	// 4. Explicit viper grpc.s3 certs work under Strict Pure-PQ.
-	t.Setenv("HANZO_ALLOW_LEGACY_CRYPTO", "")
+	t.Setenv("ALLOW_LEGACY_CRYPTO", "")
 	setViper(srvCert, srvKey, caFile)
 	srv2, err := startS3ZapEdgeServer("127.0.0.1", 0, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

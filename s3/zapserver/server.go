@@ -11,7 +11,7 @@
 // issuers) in mutual TLS, session tickets disabled, and persistent pooled
 // connections. Hybrid (X25519MLKEM768) and legacy/classical
 // (X25519/P-384/P-521, non-P-256 certs) require explicit opt-in via
-// HANZO_ALLOW_HYBRID_CRYPTO=true or HANZO_ALLOW_LEGACY_CRYPTO=true. NIST P-256
+// ALLOW_HYBRID_CRYPTO=true or ALLOW_LEGACY_CRYPTO=true. NIST P-256
 // (tls.CurveP256, tls.SecP256r1MLKEM768, and elliptic.P256() ECDSA/ECDH leaf or
 // CA certs) is strictly banned unconditionally under ALL modes.
 package zapserver
@@ -47,7 +47,7 @@ import (
 )
 
 // DefaultEdgePort is the canonical Pure-PQ native binary ZAP API listen port
-// for Hanzo S3 when HANZO_PQ_TLS_DIR certificates are present.
+// for S3 when ZAP_TLS_DIR certificates are present.
 const DefaultEdgePort = 18902
 
 // DefaultPQTLSPath is the canonical fleet Pure-PQ mTLS 1.3 bundle directory.
@@ -58,7 +58,7 @@ var defaultPQTLSPath = DefaultPQTLSPath
 // ErrP256Banned is returned whenever NIST P-256 (tls.CurveP256,
 // tls.SecP256r1MLKEM768, or elliptic.P256() ECDSA/ECDH certificates) is
 // encountered. P-256 is strictly banned under ALL crypto modes, including when
-// HANZO_ALLOW_HYBRID_CRYPTO=true or HANZO_ALLOW_LEGACY_CRYPTO=true is set.
+// ALLOW_HYBRID_CRYPTO=true or ALLOW_LEGACY_CRYPTO=true is set.
 var ErrP256Banned = errors.New("zapserver: NIST P-256 (CurveP256 / ECDSA P-256) is strictly banned")
 
 // CryptoPolicy captures the resolved TLS cryptographic policy.
@@ -119,13 +119,12 @@ func (p CryptoPolicy) ValidateCurve(curve tls.CurveID) error {
 	return fmt.Errorf("%w: negotiated curve %v not permitted by active policy (%v)", transport.ErrPQRequired, curve, p.CurvePreferences())
 }
 
-// ResolveCryptoPolicy reads HANZO_ALLOW_HYBRID_CRYPTO and
-// HANZO_ALLOW_LEGACY_CRYPTO from the environment. Both default to false
-// (Strict Pure-PQ).
+// ResolveCryptoPolicy reads ALLOW_HYBRID_CRYPTO and ALLOW_LEGACY_CRYPTO from
+// the environment. Both default to false (Strict Pure-PQ).
 func ResolveCryptoPolicy() CryptoPolicy {
 	return CryptoPolicy{
-		AllowHybrid: envBoolTrue("HANZO_ALLOW_HYBRID_CRYPTO"),
-		AllowLegacy: envBoolTrue("HANZO_ALLOW_LEGACY_CRYPTO"),
+		AllowHybrid: envBoolTrue("ALLOW_HYBRID_CRYPTO"),
+		AllowLegacy: envBoolTrue("ALLOW_LEGACY_CRYPTO"),
 	}
 }
 
@@ -153,8 +152,7 @@ type Config struct {
 	Addr string
 	// CertFile, KeyFile, and CAFile locate the FIPS 204 ML-DSA-65 server
 	// keypair and client CA bundle (file paths or inline PEM). Empty fields
-	// fall back to S3_ZAP_TLS_*, HANZO_ZAP_TLS_*, HANZO_PQ_TLS_DIR, and
-	// DefaultPQTLSPath.
+	// fall back to S3_ZAP_TLS_*, ZAP_TLS_DIR, and DefaultPQTLSPath.
 	CertFile string
 	KeyFile  string
 	CAFile   string
@@ -863,37 +861,37 @@ func tlsBundleExists(dir string) bool {
 }
 
 // HasPQTLSBundle reports whether a complete Pure-PQ TLS bundle
-// ({tls.crt,tls.key,ca.crt}) exists in HANZO_PQ_TLS_DIR (or DefaultPQTLSPath
-// when HANZO_PQ_TLS_DIR is unset).
+// ({tls.crt,tls.key,ca.crt}) exists in ZAP_TLS_DIR (or DefaultPQTLSPath
+// when ZAP_TLS_DIR is unset).
 func HasPQTLSBundle() bool {
-	if dir := strings.TrimSpace(os.Getenv("HANZO_PQ_TLS_DIR")); dir != "" {
+	if dir := strings.TrimSpace(os.Getenv("ZAP_TLS_DIR")); dir != "" {
 		return tlsBundleExists(dir)
 	}
 	return tlsBundleExists(defaultPQTLSPath)
 }
 
 // LoadPurePQTLS loads a Strict Pure-PQ mTLS 1.3 server *tls.Config from file
-// paths or inline PEM strings, falling back to S3_ZAP_TLS_*, HANZO_ZAP_TLS_*,
-// HANZO_PQ_TLS_DIR, and DefaultPQTLSPath. Every workload cert must use FIPS 204
-// ML-DSA-65 and every CA cert must use ML-DSA-65 or ML-DSA-87.
+// paths or inline PEM strings, falling back to S3_ZAP_TLS_*, ZAP_TLS_DIR,
+// and DefaultPQTLSPath. Every workload cert must use FIPS 204 ML-DSA-65 and
+// every CA cert must use ML-DSA-65 or ML-DSA-87.
 func LoadPurePQTLS(certFile, keyFile, caFile string) (*tls.Config, error) {
 	return loadServerTLSWithPolicy(certFile, keyFile, caFile, CryptoPolicy{})
 }
 
 // LoadServerTLS loads an mTLS 1.3 server *tls.Config governed by
 // ResolveCryptoPolicy() (Strict Pure-PQ by default; hybrid/legacy opt-in via
-// HANZO_ALLOW_HYBRID_CRYPTO / HANZO_ALLOW_LEGACY_CRYPTO; NIST P-256 strictly
-// banned unconditionally).
+// ALLOW_HYBRID_CRYPTO / ALLOW_LEGACY_CRYPTO; NIST P-256 strictly banned
+// unconditionally).
 func LoadServerTLS(certFile, keyFile, caFile string) (*tls.Config, error) {
 	return loadServerTLSWithPolicy(certFile, keyFile, caFile, ResolveCryptoPolicy())
 }
 
 func loadServerTLSWithPolicy(certFile, keyFile, caFile string, policy CryptoPolicy) (*tls.Config, error) {
-	certVal := firstNonEmpty(certFile, os.Getenv("S3_ZAP_TLS_CERT"), os.Getenv("HANZO_ZAP_TLS_CERT"))
-	keyVal := firstNonEmpty(keyFile, os.Getenv("S3_ZAP_TLS_KEY"), os.Getenv("HANZO_ZAP_TLS_KEY"))
-	caVal := firstNonEmpty(caFile, os.Getenv("S3_ZAP_TLS_CA"), os.Getenv("HANZO_ZAP_TLS_CA"))
+	certVal := firstNonEmpty(certFile, os.Getenv("S3_ZAP_TLS_CERT"))
+	keyVal := firstNonEmpty(keyFile, os.Getenv("S3_ZAP_TLS_KEY"))
+	caVal := firstNonEmpty(caFile, os.Getenv("S3_ZAP_TLS_CA"))
 
-	if dir := strings.TrimSpace(os.Getenv("HANZO_PQ_TLS_DIR")); dir != "" {
+	if dir := strings.TrimSpace(os.Getenv("ZAP_TLS_DIR")); dir != "" {
 		if certVal == "" {
 			certVal = filepath.Join(dir, "tls.crt")
 		}
@@ -910,7 +908,7 @@ func loadServerTLSWithPolicy(certFile, keyFile, caFile string, policy CryptoPoli
 	}
 
 	if certVal == "" || keyVal == "" || caVal == "" {
-		return nil, fmt.Errorf("%w: zapserver requires Pure-PQ mTLS cert, key, and CA (set grpc.s3.{cert,key}+grpc.ca, S3_ZAP_TLS_{CERT,KEY,CA}, HANZO_ZAP_TLS_{CERT,KEY,CA}, or HANZO_PQ_TLS_DIR)",
+		return nil, fmt.Errorf("%w: zapserver requires Pure-PQ mTLS cert, key, and CA (set grpc.s3.{cert,key}+grpc.ca, S3_ZAP_TLS_{CERT,KEY,CA}, or ZAP_TLS_DIR)",
 			transport.ErrPurePQRequired)
 	}
 

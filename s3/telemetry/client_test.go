@@ -113,7 +113,7 @@ func TestParseZAPEndpointDefaultPort(t *testing.T) {
 		{"zap://dgx.zt", "dgx.zt:9999"},
 		{"zap+pq://dgx.zt/v1/collect", "dgx.zt:9999"},
 		{"zap+purepq://[::1]", "[::1]:9999"},
-		{"zap://dgx.zt:9182", "dgx.zt:9182"},
+		{"zap://dgx.zt:9999", "dgx.zt:9999"},
 		{"zap://dgx.zt:18901/v1/collect", "dgx.zt:18901"},
 	}
 	for _, tc := range cases {

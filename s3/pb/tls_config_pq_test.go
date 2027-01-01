@@ -136,7 +136,7 @@ func TestMustPQClientTLSConfig_ServerName(t *testing.T) {
 	v2.Set("grpc.ca", pki.caPath)
 	v2.Set("grpc.master.cert", pki.certPath)
 	v2.Set("grpc.master.key", pki.keyPath)
-	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "hanzo-pq-zap.internal")
+	t.Setenv("ZAP_TLS_SERVER_NAME", "hanzo-pq-zap.internal")
 	cfg2, err := MustPQClientTLSConfig(&util.ViperProxy{Viper: v2}, "grpc.master")
 	if err != nil {
 		t.Fatalf("MustPQClientTLSConfig env fallback: %v", err)
@@ -749,7 +749,7 @@ func TestDefaultPQTLSBundle_ZeroEnvResolution(t *testing.T) {
 		t.Fatalf("DefaultPQTLSServerName = %q, want hanzo-pq-zap.internal", DefaultPQTLSServerName)
 	}
 
-	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "")
+	t.Setenv("ZAP_TLS_SERVER_NAME", "")
 	pki := generateTestMLDSA65PKI(t, DefaultPQTLSServerName)
 	bundleDir := stagePQBundleDir(t, pki)
 
@@ -826,14 +826,14 @@ func TestDefaultPQTLSBundle_ZeroEnvResolution(t *testing.T) {
 		t.Fatalf("override leaf CN = %q (err=%v), want custom.s3.override", parsedLeaf.Subject.CommonName, err)
 	}
 
-	// 3. Explicit HANZO_ZAP_TLS_SERVER_NAME overrides default ServerName when auto-loading.
-	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "override.hanzo.internal")
+	// 3. Explicit ZAP_TLS_SERVER_NAME overrides default ServerName when auto-loading.
+	t.Setenv("ZAP_TLS_SERVER_NAME", "override.internal")
 	envSNCli, err := mustPQClientTLSConfig(emptyVP, "grpc.client", bundleDir)
 	if err != nil {
 		t.Fatalf("mustPQClientTLSConfig env ServerName: %v", err)
 	}
-	if envSNCli.ServerName != "override.hanzo.internal" {
-		t.Fatalf("env override ServerName = %q, want override.hanzo.internal", envSNCli.ServerName)
+	if envSNCli.ServerName != "override.internal" {
+		t.Fatalf("env override ServerName = %q, want override.internal", envSNCli.ServerName)
 	}
 
 	// 4. Missing or incomplete default bundle fails closed.

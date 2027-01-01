@@ -54,7 +54,7 @@ func (ms *MasterServer) ClusterHealthzHandler(w http.ResponseWriter, r *http.Req
 }
 
 // ClusterWriterHandler is the strict writer-authority probe for hanzod
-// LeaseCoordinator (`HANZO_HA_S3_HEALTH_URL=http://127.0.0.1:9333/cluster/writer`):
+// LeaseCoordinator (`HA_S3_HEALTH_URL=http://127.0.0.1:9333/cluster/writer`):
 // returns 200 OK only when this master is the active fenced writer (and unlocked),
 // 423 Locked when admin-locked, and 503 Service Unavailable on standbys.
 func (ms *MasterServer) ClusterWriterHandler(w http.ResponseWriter, r *http.Request) {

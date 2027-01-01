@@ -883,9 +883,9 @@ func TestQuasarCoordinator_KineRequirePQ_FailClosedAndPQTLS(t *testing.T) {
 	}
 
 	// 2. No explicit credentials and no bundle in the default directory.
-	t.Setenv("HANZO_HA_TLS_CERT", "")
-	t.Setenv("HANZO_HA_TLS_KEY", "")
-	t.Setenv("HANZO_HA_TLS_CA", "")
+	t.Setenv("HA_TLS_CERT", "")
+	t.Setenv("HA_TLS_KEY", "")
+	t.Setenv("HA_TLS_CA", "")
 	if cfg, req, envErr := loadKinePQTLSConfigFromEnv(t.TempDir()); !errors.Is(envErr, kine.ErrPQConfigRequired) || !req || cfg != nil {
 		t.Fatalf("missing Kine TLS bundle: config present=%t, required=%t, err=%v, want kine.ErrPQConfigRequired", cfg != nil, req, envErr)
 	}
@@ -986,10 +986,10 @@ func TestQuasarCoordinator_DemoteOnQuorumLossHook(t *testing.T) {
 }
 
 func TestLoadKinePQTLSConfigFromEnv_ZeroEnvDefaultBundle(t *testing.T) {
-	t.Setenv("HANZO_HA_TLS_CERT", "")
-	t.Setenv("HANZO_HA_TLS_KEY", "")
-	t.Setenv("HANZO_HA_TLS_CA", "")
-	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "")
+	t.Setenv("HA_TLS_CERT", "")
+	t.Setenv("HA_TLS_KEY", "")
+	t.Setenv("HA_TLS_CA", "")
+	t.Setenv("ZAP_TLS_SERVER_NAME", "")
 
 	pki := mintServerTestMLDSA65PKI(t, pb.DefaultPQTLSServerName)
 	bundleDir := t.TempDir()
@@ -1022,22 +1022,22 @@ func TestLoadKinePQTLSConfigFromEnv_ZeroEnvDefaultBundle(t *testing.T) {
 		t.Fatalf("ServerName = %q, want %q", cfg.ServerName, pb.DefaultPQTLSServerName)
 	}
 
-	// 2. Explicit HANZO_ZAP_TLS_SERVER_NAME overrides default ServerName.
-	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "custom-ha.hanzo.internal")
+	// 2. Explicit ZAP_TLS_SERVER_NAME overrides default ServerName.
+	t.Setenv("ZAP_TLS_SERVER_NAME", "custom-ha.internal")
 	cfgSN, _, err := loadKinePQTLSConfigFromEnv(bundleDir)
 	if err != nil {
 		t.Fatalf("loadKinePQTLSConfigFromEnv(custom SN): %v", err)
 	}
-	if cfgSN.ServerName != "custom-ha.hanzo.internal" {
-		t.Fatalf("ServerName = %q, want custom-ha.hanzo.internal", cfgSN.ServerName)
+	if cfgSN.ServerName != "custom-ha.internal" {
+		t.Fatalf("ServerName = %q, want custom-ha.internal", cfgSN.ServerName)
 	}
-	t.Setenv("HANZO_ZAP_TLS_SERVER_NAME", "")
+	t.Setenv("ZAP_TLS_SERVER_NAME", "")
 
-	// 3. Explicit HANZO_HA_TLS_{CERT,KEY,CA} overrides the default bundle.
+	// 3. Explicit HA_TLS_{CERT,KEY,CA} overrides the default bundle.
 	overridePKI := mintServerTestMLDSA65PKI(t, "override.ha.test")
-	t.Setenv("HANZO_HA_TLS_CERT", overridePKI.certPath)
-	t.Setenv("HANZO_HA_TLS_KEY", overridePKI.keyPath)
-	t.Setenv("HANZO_HA_TLS_CA", overridePKI.caPath)
+	t.Setenv("HA_TLS_CERT", overridePKI.certPath)
+	t.Setenv("HA_TLS_KEY", overridePKI.keyPath)
+	t.Setenv("HA_TLS_CA", overridePKI.caPath)
 	cfgOver, _, err := loadKinePQTLSConfigFromEnv(bundleDir)
 	if err != nil {
 		t.Fatalf("loadKinePQTLSConfigFromEnv(explicit override): %v", err)
@@ -1048,9 +1048,9 @@ func TestLoadKinePQTLSConfigFromEnv_ZeroEnvDefaultBundle(t *testing.T) {
 	}
 
 	// 4. Missing or incomplete default bundle fails closed when env vars are unset.
-	t.Setenv("HANZO_HA_TLS_CERT", "")
-	t.Setenv("HANZO_HA_TLS_KEY", "")
-	t.Setenv("HANZO_HA_TLS_CA", "")
+	t.Setenv("HA_TLS_CERT", "")
+	t.Setenv("HA_TLS_KEY", "")
+	t.Setenv("HA_TLS_CA", "")
 	if badCfg, badReq, badErr := loadKinePQTLSConfigFromEnv(filepath.Join(t.TempDir(), "absent")); !errors.Is(badErr, kine.ErrPQConfigRequired) || !badReq || badCfg != nil {
 		t.Fatalf("loadKinePQTLSConfigFromEnv(absent) = (%v, %v, %v), want kine.ErrPQConfigRequired", badCfg, badReq, badErr)
 	}
