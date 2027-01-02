@@ -16,6 +16,7 @@ var (
 	shellInitialFiler *string
 	shellCluster      *string
 	shellDebug        *bool
+	shellCommand      *string
 )
 
 func init() {
@@ -25,6 +26,7 @@ func init() {
 	shellInitialFiler = cmdShell.Flag.String("filer", "", "filer host and port for initial connection, e.g. localhost:8888")
 	shellCluster = cmdShell.Flag.String("cluster", "", "cluster defined in shell.toml")
 	shellDebug = cmdShell.Flag.Bool("debug", false, "print informational logs to stderr")
+	shellCommand = cmdShell.Flag.String("c", "", "non-interactive command(s) separated by ';' or newline; exits non-zero on error")
 }
 
 var cmdShell = &Command{
@@ -64,11 +66,14 @@ func runShell(command *Command, args []string) bool {
 	}
 	shellOptions.FilerAddress = pb.ServerAddress(filerAddress)
 	shellOptions.Debug = *shellDebug
+	shellOptions.Command = *shellCommand
 	if shellOptions.Debug {
 		fmt.Fprintf(os.Stderr, "master: %s filer: %s\n", *shellOptions.Masters, shellOptions.FilerAddress)
 	}
 
-	shell.RunShell(shellOptions)
+	if err := shell.RunShellWithError(shellOptions); err != nil {
+		return false
+	}
 
 	return true
 

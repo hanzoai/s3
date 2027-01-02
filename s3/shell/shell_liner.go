@@ -25,6 +25,10 @@ import (
 var historyPath = path.Join(os.TempDir(), "s3-shell")
 
 func RunShell(options ShellOptions) {
+	_ = RunShellWithError(options)
+}
+
+func RunShellWithError(options ShellOptions) error {
 	slices.SortFunc(Commands, func(a, b command) int {
 		return strings.Compare(a.Name(), b.Name())
 	})
@@ -34,7 +38,7 @@ func RunShell(options ShellOptions) {
 		flag.Set("logtostderr", "false")
 	}
 
-	interactive := liner.TerminalSupported() && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+	interactive := options.Command == "" && liner.TerminalSupported() && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 
 	var line *liner.State
 	if interactive {
@@ -87,6 +91,10 @@ func RunShell(options ShellOptions) {
 		}
 	}
 
+	if options.Command != "" {
+		return runScript(options.Command, commandEnv)
+	}
+
 	if interactive {
 		for {
 			cmd, err := line.Prompt("> ")
@@ -94,7 +102,7 @@ func RunShell(options ShellOptions) {
 				if err != io.EOF {
 					fmt.Fprintf(os.Stderr, "%v\n", err)
 				}
-				return
+				return nil
 			}
 
 			if strings.TrimSpace(cmd) != "" {
@@ -103,7 +111,7 @@ func RunShell(options ShellOptions) {
 
 			for _, c := range util.StringSplit(cmd, ";") {
 				if processEachCmd(c, commandEnv) {
-					return
+					return nil
 				}
 			}
 		}
@@ -113,47 +121,75 @@ func RunShell(options ShellOptions) {
 			cmd := scanner.Text()
 			for _, c := range util.StringSplit(cmd, ";") {
 				if processEachCmd(c, commandEnv) {
-					return
+					return nil
 				}
 			}
 		}
 		if err := scanner.Err(); err != nil {
 			fmt.Fprintf(os.Stderr, "error reading stdin: %v\n", err)
+			return err
 		}
 	}
+	return nil
+}
+
+func runScript(script string, commandEnv *CommandEnv) error {
+	for _, line := range strings.Split(script, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		for _, c := range util.StringSplit(trimmed, ";") {
+			exit, err := processEachCmdErr(c, commandEnv)
+			if err != nil {
+				return err
+			}
+			if exit {
+				return nil
+			}
+		}
+	}
+	return nil
 }
 
 func processEachCmd(cmd string, commandEnv *CommandEnv) bool {
+	exit, _ := processEachCmdErr(cmd, commandEnv)
+	return exit
+}
+
+func processEachCmdErr(cmd string, commandEnv *CommandEnv) (bool, error) {
 	cmds := splitCommandLine(cmd)
 
 	if len(cmds) == 0 {
-		return false
-	} else {
+		return false, nil
+	}
 
-		args := cmds[1:]
+	args := cmds[1:]
+	name := cmds[0]
+	if name == "help" || name == "?" {
+		printHelp(cmds)
+		return false, nil
+	}
+	if name == "exit" || name == "quit" {
+		return true, nil
+	}
 
-		cmd := cmds[0]
-		if cmd == "help" || cmd == "?" {
-			printHelp(cmds)
-		} else if cmd == "exit" || cmd == "quit" {
-			return true
-		} else {
-			foundCommand := false
-			for _, c := range Commands {
-				if c.Name() == cmd || c.Name() == "fs."+cmd {
-					if err := c.Do(args, commandEnv, os.Stdout); err != nil {
-						fmt.Fprintf(os.Stderr, "error: %v\n", err)
-					}
-					foundCommand = true
-				}
-			}
-			if !foundCommand {
-				fmt.Fprintf(os.Stderr, "unknown command: %v\n", cmd)
+	foundCommand := false
+	for _, c := range Commands {
+		if c.Name() == name || c.Name() == "fs."+name {
+			foundCommand = true
+			if err := c.Do(args, commandEnv, os.Stdout); err != nil {
+				fmt.Fprintf(os.Stderr, "error: %v\n", err)
+				return false, err
 			}
 		}
-
 	}
-	return false
+	if !foundCommand {
+		err := fmt.Errorf("unknown command: %v", name)
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return false, err
+	}
+	return false, nil
 }
 
 func splitCommandLine(line string) []string {

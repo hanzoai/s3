@@ -27,6 +27,7 @@ type ShellOptions struct {
 	FilerAddress pb.ServerAddress
 	Directory    string
 	Debug        bool
+	Command      string
 }
 
 type CommandEnv struct {
