@@ -105,13 +105,12 @@ Canonical Pure-PQ ZAP ports and flags (replacing legacy `-*.port.grpc` flags):
 | --- | --- | --- |
 | `-port.zap` (and `-master.port.zap`, `-volume.port.zap`, `-filer.port.zap`, `-s3.port.zap`, `-admin.port.zap`) | component-specific | Internal Pure-PQ binary ZAP RPC (zero gRPC) |
 | `-s3.zap-edge.port` | `S3_ZAP_EDGE_PORT` / `:18902` (auto-enabled when `ZAP_TLS_DIR` certs exist) | Pure Native Binary PQ ZAP S3 API (`0x82`/`0x83`/`0x84`, streaming >64 KiB) |
-| `:18901` | `zap+pq://s3.zt:18901` | Pure-PQ native binary ZAP object/filer service |
-| Quasar coordination | `<host>.zt:9999` | Native Quasar consensus over Pure-PQ ZAP |
+| `:9999` | `zap://s3.zt` | Pure-PQ native binary ZAP object/filer service (default port `:9999`) |
+| Quasar coordination | `zap://<host>.zt` (`:9999`) | Native Quasar consensus over Pure-PQ ZAP |
 
 Strict Pure-PQ is the default: plaintext S3 HTTP (`:9000` / `:8333`) is disabled unless
 explicitly opted in via `S3_ALLOW_PLAINTEXT_HTTP=true`. Clients inside the mesh address
-`zap+pq://s3.zt:18902` (S3 API) or `zap+pq://s3.zt:18901` (native object/filer service)
-with `/etc/hanzo/pki/ca.crt`.
+`zap://s3.zt` (unified Pure-PQ ZAP `:9999`) with `/etc/hanzo/pki/ca.crt`.
 
 Add volume servers to add capacity — each one registers with the master and starts taking
 writes. `s3 -h` lists every command; `s3 <command> -h` lists its flags. `s3 scaffold`
